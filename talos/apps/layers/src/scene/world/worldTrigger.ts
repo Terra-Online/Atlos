@@ -265,10 +265,13 @@ function buildBoard(surfaces: Surface[]) {
     return { geometry, tree: new MeshBVH(geometry, { indirect: true, targetLeafSize: 48 }), faceOwner, represented };
 }
 
-export function createWorldTrigger(onRebuild?: () => void) {
+type Board = NonNullable<ReturnType<typeof buildBoard>>;
+export type TriggerCache = Map<string, { sources: Map<string, Surface>; board: Board }>;
+
+export function createWorldTrigger(onRebuild?: () => void, previous?: TriggerCache) {
     const boards = new Map<string, Map<string, Surface>>();
     const ownerBoard = new Map<string, string>();
-    const built = new Map<string, NonNullable<ReturnType<typeof buildBoard>>>();
+    const built = new Map<string, Board>();
     const ready = new Set<string>();
     const pendingOwners = new Set<string>();
     const dirty = new Set<string>();
@@ -284,7 +287,15 @@ export function createWorldTrigger(onRebuild?: () => void) {
 
     function rebuild(board: string) {
         const surfaces = [...boards.get(board)!.values()];
-        const next = buildBoard(surfaces);
+        const saved = previous?.get(board);
+        previous?.delete(board);
+        // Network completion order can change between visits. Require the same complete
+        // set of owners, original meshes and world transforms before reusing their hit map.
+        const unchanged = saved && saved.sources.size === surfaces.length && surfaces.every(({ owner, geometry, matrix }) => {
+            const prior = saved.sources.get(owner);
+            return prior?.geometry === geometry && prior.matrix.equals(matrix);
+        });
+        const next = unchanged ? saved.board : buildBoard(surfaces);
         built.get(board)?.geometry.dispose();
         if (next) built.set(board, next);
         else built.delete(board);
@@ -365,15 +376,21 @@ export function createWorldTrigger(onRebuild?: () => void) {
             }
             return owner;
         },
-        dispose() {
+        dispose(retain = false) {
             cancelScheduled();
-            for (const { geometry } of built.values()) geometry.dispose();
+            previous?.clear();
+            const reusable: TriggerCache = new Map();
+            for (const [key, board] of built) {
+                board.geometry.dispose();
+                if (retain && !dirty.has(key)) reusable.set(key, { sources: boards.get(key)!, board });
+            }
             built.clear();
             boards.clear();
             ownerBoard.clear();
             ready.clear();
             pendingOwners.clear();
             dirty.clear();
+            return reusable;
         },
     };
 }

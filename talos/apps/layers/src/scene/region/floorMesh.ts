@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Sphere, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from '../../model/elevation.ts';
 import { elevationGap, heightScale } from './layerCameraFrame.ts';
 import { defaultCameraDirection } from './regionComposition.ts';
@@ -95,12 +95,16 @@ export function resolveCameraFrame(region: Terrain, view: LayerView): LayerView 
 
 const rimDepth = 1.25;
 const rimsByBatch = new WeakMap<Region['batches'][number], Uint32Array>();
-const fitPoints = new WeakMap<BufferGeometry, readonly Vector3[]>();
 const fitIndices = new WeakMap<Region['batches'][number], ReadonlySet<number>>();
 const compressedFitIndices = new WeakMap<Region['batches'][number], ReadonlySet<number>>();
 type FitCell = { bounds: Box3; offsets: Uint32Array };
 type FitGroup = { bounds: Box3; cells: FitCell[] };
-const fitGroups = new WeakMap<BufferGeometry, FitGroup[]>();
+const fitSources = new WeakMap<BufferGeometry, {
+    batch: Region['batches'][number];
+    positions: Float32Array;
+    points?: readonly Vector3[];
+    groups?: FitGroup[];
+}>();
 const viewRight = new Vector3(0, 1, 0).cross(cameraDirection).normalize();
 const viewUp = cameraDirection.clone().cross(viewRight);
 const defaultAxes = [viewRight, viewUp, cameraDirection];
@@ -137,10 +141,15 @@ function getFitIndices(batch: Region['batches'][number], positions: Float32Array
 }
 
 export function getFloorFitPoints(geometry: BufferGeometry) {
-    return fitPoints.get(geometry);
+    const source = fitSources.get(geometry);
+    if (!source) return;
+    // Region entrance uses its own hull. Only individual floor focus needs these projections.
+    const { batch, positions } = source;
+    return source.points ??= Array.from(getFitIndices(batch, positions, batch.positions.length, geometry.hasAttribute('gameElevation')),
+        (i) => new Vector3().fromArray(positions, i));
 }
 
-function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, surface: number, { min, max }: Box3) {
+function groupFitCells(positions: Float32Array, surface: number, { min, max }: Box3) {
     const groupSize = 4;
     const divisions = groupSize ** 2;
     const scale = (extent: number) => (divisions - 1e-6) / (extent || 1);
@@ -166,7 +175,7 @@ function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, surfac
         group.bounds.union(cell.bounds);
         group.cells.push({ bounds: cell.bounds, offsets: new Uint32Array(cell.offsets) });
     });
-    fitGroups.set(geometry, groups.filter((group) => group !== undefined));
+    return groups.filter((group) => group !== undefined);
 }
 
 function canExtendFit({ min: lo, max: hi }: Box3, x: number, y: number, z: number, min: number, max: number) {
@@ -175,13 +184,14 @@ function canExtendFit({ min: lo, max: hi }: Box3, x: number, y: number, z: numbe
 }
 
 export function refineFloorFitBounds(geometry: BufferGeometry, projected: Box3, { elements }: Matrix4) {
-    const groups = fitGroups.get(geometry);
-    if (!groups) return;
-    const positions = geometry.getAttribute('position').array;
+    const source = fitSources.get(geometry);
+    if (!source) return;
+    const { positions, batch } = source;
     for (let axis = 0; axis < 3; axis++) {
         const x = elements[axis], y = elements[axis + 4], z = elements[axis + 8];
         const basis = defaultAxes[axis];
         if (Math.abs(x - basis.x) + Math.abs(y - basis.y) + Math.abs(z - basis.z) < 1e-12) continue;
+        const groups = source.groups ??= groupFitCells(positions, batch.positions.length, geometry.boundingBox!);
         const offset = elements[axis + 12];
         let min = projected.min.getComponent(axis) - offset, max = projected.max.getComponent(axis) - offset;
         // The sampled hull is exact in the default view. At other angles only inspect cells
@@ -207,41 +217,38 @@ function rimEdges(batch: Region['batches'][number]): Uint32Array {
     const cached = rimsByBatch.get(batch);
     if (cached) return cached;
     const { positions, indices } = batch;
-    const capacity = 2 ** Math.ceil(Math.log2(Math.max(1, Math.ceil(1.5 * indices.length))));
-    const table = new Uint32Array(capacity);
-    const survives = new Uint8Array(indices.length);
+    const capacity = 2 ** Math.ceil(Math.log2(Math.max(1, indices.length / 2)));
+    // Buckets chain one-based edge IDs. The low bit of each link marks a single occurrence.
+    // Keep repeated edges in the chain so a third face cannot make them exposed again.
+    const heads = new Uint32Array(capacity);
+    const links = new Uint32Array(indices.length);
     const nextEdgeVertex = (edge: number) => edge % 3 === 2 ? edge - 2 : edge + 1;
     let count = 0;
-    for (let edge = 0; edge < indices.length; edge++) {
+    edges: for (let edge = 0; edge < indices.length; edge++) {
         const a = indices[edge], b = indices[nextEdgeVertex(edge)];
         const i = a * 3, j = b * 3;
         const dx = positions[i] - positions[j], dy = positions[i + 1] - positions[j + 1];
         const dz = positions[i + 2] - positions[j + 2];
         // Leave short navigation slivers alone. Only give the larger exposed edges a rim.
         if (dx * dx + dy * dy + dz * dz < 1) continue;
-        const lo = Math.min(a, b), hi = Math.max(a, b);
-        const hash = Math.imul(lo, 0x9e3779b1) ^ Math.imul(hi, 0x85ebca77);
-        let slot = (hash ^ (hash >>> 16)) & (capacity - 1);
-        while (table[slot]) {
-            const first = table[slot] - 1;
+        const hi = Math.max(a, b);
+        const bucket = ((Math.min(a, b) + hi * 3) ^ (hi >>> 5)) & (capacity - 1);
+        for (let n = heads[bucket]; n; n = links[n - 1] >>> 1) {
+            const first = n - 1;
             const a0 = indices[first], b0 = indices[nextEdgeVertex(first)];
-            if (Math.min(a0, b0) === lo && Math.max(a0, b0) === hi) {
-                count -= survives[first];
-                survives[first] = 0;
-                break;
-            }
-            slot = (slot + 1) & (capacity - 1);
+            if ((a0 !== a || b0 !== b) && (a0 !== b || b0 !== a)) continue;
+            count -= links[first] & 1;
+            links[first] &= ~1;
+            continue edges;
         }
-        if (!table[slot]) {
-            table[slot] = edge + 1;
-            survives[edge] = 1;
-            count++;
-        }
+        links[edge] = (heads[bucket] << 1) | 1;
+        heads[bucket] = edge + 1;
+        count++;
     }
     const rims = new Uint32Array(count * 2);
     let offset = 0;
-    for (let edge = 0; edge < survives.length; edge++) {
-        if (!survives[edge]) continue;
+    for (let edge = 0; edge < indices.length; edge++) {
+        if (!(links[edge] & 1)) continue;
         rims[offset++] = indices[edge];
         rims[offset++] = indices[nextEdgeVertex(edge)];
     }
@@ -249,7 +256,7 @@ function rimEdges(batch: Region['batches'][number]): Uint32Array {
     return rims;
 }
 
-function indexedNormals(positions: Float32Array, indices: Uint16Array | Uint32Array) {
+export function indexedNormals(positions: Float32Array, indices: Uint16Array | Uint32Array) {
     const normals = new Float32Array(positions.length);
     for (let i = 0; i < indices.length; i += 3) {
         const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
@@ -272,6 +279,18 @@ function indexedNormals(positions: Float32Array, indices: Uint16Array | Uint32Ar
         normals[i + 2] = z * inverse;
     }
     return normals;
+}
+
+export function setMeshBounds(geometry: BufferGeometry, positions: Float32Array) {
+    // Both bounds use the same center. Avoid another full pass over BufferAttributes.
+    geometry.boundingBox = new Box3().setFromArray(positions);
+    const center = geometry.boundingBox.getCenter(new Vector3());
+    let square = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+        const dx = positions[i] - center.x, dy = positions[i + 1] - center.y, dz = positions[i + 2] - center.z;
+        square = Math.max(square, dx * dx + dy * dy + dz * dz);
+    }
+    geometry.boundingSphere = new Sphere(center, Math.sqrt(square));
 }
 
 export function createFloorGeometry(batch: Region['batches'][number],
@@ -300,39 +319,41 @@ export function createFloorGeometry(batch: Region['batches'][number],
     if (elevations) geometry.setAttribute('gameElevation', new BufferAttribute(elevations, 1));
     const IndexArray = positions.length / 3 <= 0xffff ? Uint16Array : Uint32Array;
     const triangles = new IndexArray(batch.indices.length + rims.length * 3);
-    triangles.set(batch.indices);
     // Reflecting Z also reflects the triangle winding. Restore upward normals.
     for (let i = 0; i < batch.indices.length; i += 3) {
-        [triangles[i + 1], triangles[i + 2]] = [triangles[i + 2], triangles[i + 1]];
+        triangles[i] = batch.indices[i];
+        triangles[i + 1] = batch.indices[i + 2];
+        triangles[i + 2] = batch.indices[i + 1];
     }
     for (let i = 0; i < rims.length; i += 2) {
         const start = surface + i * 6;
         const vertex = start / 3;
-        for (let corner = 0; corner < 4; corner += 1) {
-            const source = rims[i + (corner % 2)] * 3;
-            const target = start + corner * 3;
-            const underside = corner >= 2;
-            const shade = underside ? 0.43 : 0.72;
-            for (let axis = 0; axis < 3; axis += 1) {
-                positions[target + axis] = positions[source + axis];
-                colors[target + axis] = colors[source + axis] * shade;
+        for (let corner = 0; corner < 2; corner++) {
+            const source = rims[i + corner] * 3;
+            const top = start + corner * 3;
+            const bottom = top + 6;
+            for (let axis = 0; axis < 3; axis++) {
+                positions[top + axis] = positions[bottom + axis] = positions[source + axis];
+                colors[top + axis] = colors[source + axis] * 0.72;
+                colors[bottom + axis] = colors[source + axis] * 0.43;
             }
-            if (underside) positions[target + 1] -= rimDepth;
+            positions[bottom + 1] -= rimDepth;
             if (elevations && frame) {
-                elevations[target / 3] = underside ? frame.gameY(positions[target + 1]) : elevations[source / 3];
+                elevations[top / 3] = elevations[source / 3];
+                elevations[bottom / 3] = frame.gameY(positions[bottom + 1]);
             }
         }
         // The source half-edge reverses the reflected top edge, so these separate rim normals face out.
-        triangles.set([vertex, vertex + 1, vertex + 2, vertex + 1, vertex + 3, vertex + 2], batch.indices.length + i * 3);
+        const k = batch.indices.length + i * 3;
+        triangles[k] = vertex;
+        triangles[k + 1] = triangles[k + 3] = vertex + 1;
+        triangles[k + 2] = triangles[k + 5] = vertex + 2;
+        triangles[k + 4] = vertex + 3;
     }
     geometry.setIndex(new BufferAttribute(triangles, 1));
     geometry.setAttribute('normal', new BufferAttribute(indexedNormals(positions, triangles), 3));
-    geometry.computeBoundingBox();
-    if (positions.length) {
-        fitPoints.set(geometry, Array.from(getFitIndices(batch, positions, surface, Boolean(elevations)),
-            (i) => new Vector3().fromArray(positions, i)));
-        cacheFitCells(geometry, positions, surface, geometry.boundingBox!);
-    }
+    setMeshBounds(geometry, positions);
+    if (positions.length) fitSources.set(geometry, { batch, positions });
     return geometry;
 }
 

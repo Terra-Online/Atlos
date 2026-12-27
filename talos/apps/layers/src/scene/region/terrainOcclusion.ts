@@ -1,5 +1,5 @@
-import { Box3, DoubleSide, Matrix3, Matrix4, Mesh, Ray, Vector3, type BufferGeometry, type Material, type OrthographicCamera } from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
+import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Matrix3, Matrix4, Mesh, Ray, Vector3, type Material, type OrthographicCamera } from 'three';
+import { MeshBVH, type SerializedBVH } from 'three-mesh-bvh';
 
 // Authored anchor positions can lie just inside the rendered walking surface.
 export const anchorClearance = 1.6;
@@ -65,8 +65,69 @@ function boundsDistance(ray: Ray, near: number, far: number, bounds: Box3, point
     return distance >= near && distance <= far ? distance : undefined;
 }
 
-export function createFloorQueries(floors: readonly Mesh[]) {
-    let trees = new WeakMap<BufferGeometry, MeshBVH>();
+const treeOptions = { indirect: true, targetLeafSize: 48 };
+type Trees = WeakMap<BufferGeometry, MeshBVH>;
+type Build = { steps: Generator<void, MeshBVH>; users: number };
+const builds = new WeakMap<Trees, WeakMap<BufferGeometry, Build>>();
+
+function* warmTree(geometry: BufferGeometry): Generator<void, MeshBVH> {
+    const { index, boundingBox: bounds, drawRange, groups } = geometry;
+    const position = geometry.getAttribute('position');
+    if (!index || index.count <= 3 * 200_000 || index.count % 3 || !bounds || groups.length || drawRange.start || drawRange.count < index.count ||
+        !(position instanceof BufferAttribute) || !(position.array instanceof Float32Array) || position.itemSize !== 3 || position.normalized) {
+        return new MeshBVH(geometry, treeOptions);
+    }
+
+    // Split the largest floors spatially. Contiguous index ranges mix distant surfaces and rims,
+    // forcing most sightlines to traverse every root. Each triangle stays whole, even at seams.
+    const count = index.count / 3, indices = index.array, vertices = position.array;
+    const cells = new Uint8Array(count);
+    const sizes = new Uint32Array(6);
+    const third = (bounds.max.x - bounds.min.x) / 3;
+    const middle = (bounds.min.z + bounds.max.z) / 2;
+    for (let i = 0; i < count; i++) {
+        const a = indices[i * 3] * 3, b = indices[i * 3 + 1] * 3, c = indices[i * 3 + 2] * 3;
+        const x = (vertices[a] + vertices[b] + vertices[c]) / 3;
+        const z = (vertices[a + 2] + vertices[b + 2] + vertices[c + 2]) / 3;
+        const column = x < bounds.min.x + third ? 0 : x < bounds.max.x - third ? 1 : 2;
+        cells[i] = column + (z < middle ? 0 : 3);
+        sizes[cells[i]]++;
+    }
+    const largest = Math.max(...sizes);
+    // For highly skewed data an expanded copy would cost more memory than it saves.
+    if (largest > count / 2) return new MeshBVH(geometry, treeOptions);
+    const positions = new Float32Array(largest * 9);
+    const faces = new Uint32Array(largest);
+    const indirectBuffer = new Uint32Array(count);
+    let merged: SerializedBVH | undefined;
+    let offset = 0;
+    for (const [cell, size] of sizes.entries()) {
+        if (!size) continue;
+        yield;
+        for (let i = 0, face = 0, p = 0; i < count; i++) {
+            if (cells[i] !== cell) continue;
+            faces[face++] = i;
+            for (let corner = 0; corner < 3; corner++) {
+                const v = indices[i * 3 + corner] * 3;
+                positions[p++] = vertices[v];
+                positions[p++] = vertices[v + 1];
+                positions[p++] = vertices[v + 2];
+            }
+        }
+        // Allow the builder to reorder only this temporary, unindexed copy. Its first vertex
+        // identifies the original face, which support queries use to distinguish rims.
+        const part = new BufferGeometry().setAttribute('position', new BufferAttribute(positions.subarray(0, size * 9), 3));
+        const tree = new MeshBVH(part, { targetLeafSize: treeOptions.targetLeafSize, setBoundingBox: false });
+        tree.shiftPrimitiveOffsets(offset);
+        const data = MeshBVH.serialize(tree, { cloneBuffers: false });
+        merged ??= { ...data, roots: [], index: null, indirectBuffer };
+        merged.roots.push(...data.roots);
+        for (let j = 0; j < size; j++) indirectBuffer[offset++] = faces[Math.floor(data.index![j * 3] / 3)];
+    }
+    return MeshBVH.deserialize(merged!, geometry, { setIndex: false });
+}
+
+export function createFloorQueries(floors: readonly Mesh[], trees: Trees = new WeakMap()) {
     let entries = new Map<Mesh, Entry>();
     let previews: readonly Mesh[] = [];
     let band: Band | null = null;
@@ -76,10 +137,20 @@ export function createFloorQueries(floors: readonly Mesh[]) {
     let landmarks: readonly Mesh[] = [];
     let localClipping = false;
     const warmups = new Set<() => void>();
-    const treeFor = (geometry: BufferGeometry) => {
+    const pending = builds.get(trees) ?? new WeakMap<BufferGeometry, Build>();
+    builds.set(trees, pending);
+    const treeFor = (geometry: BufferGeometry, pause = false) => {
         let tree = trees.get(geometry);
         if (!tree) {
-            tree = new MeshBVH(geometry, { indirect: true, targetLeafSize: 48 });
+            const job = pending.get(geometry);
+            if (job) {
+                // A pick during warmup needs all roots now. Finish only the outstanding cells.
+                let result = job.steps.next();
+                while (!result.done && !pause) result = job.steps.next();
+                if (!result.done) return;
+                pending.delete(geometry);
+                tree = result.value;
+            } else tree = new MeshBVH(geometry, treeOptions);
             trees.set(geometry, tree);
         }
         return tree;
@@ -176,7 +247,7 @@ export function createFloorQueries(floors: readonly Mesh[]) {
             const scale = localRay.direction.length();
             if (!scale) continue;
             localRay.direction.divideScalar(scale);
-            const tree = treeFor(entry.geometry);
+            const tree = treeFor(entry.geometry)!;
             const near = candidate.near * scale;
             const far = Math.min(candidate.far, first?.distance ?? Infinity) * scale;
             const material = entry.mesh.material;
@@ -247,19 +318,27 @@ export function createFloorQueries(floors: readonly Mesh[]) {
         },
         warm(geometries: Iterable<BufferGeometry>) {
             const queue = geometries[Symbol.iterator]();
+            let current: BufferGeometry | undefined;
             let cancel: (() => void) | undefined;
             const stop = () => {
+                if (!warmups.delete(stop)) return;
                 cancel?.();
-                warmups.delete(stop);
+                const job = current && pending.get(current);
+                if (current && job && --job.users === 0) pending.delete(current);
             };
             const build = () => {
-                for (let next = queue.next(); !next.done; next = queue.next()) {
-                    if (trees.has(next.value)) continue;
-                    treeFor(next.value);
-                    schedule();
-                    return;
+                if (!warmups.has(stop)) return;
+                while (!current || trees.has(current)) {
+                    const next = queue.next();
+                    if (next.done) return stop();
+                    current = next.value;
+                    if (trees.has(current)) continue;
+                    const job = pending.get(current);
+                    if (job) job.users++;
+                    else pending.set(current, { steps: warmTree(current), users: 1 });
                 }
-                stop();
+                treeFor(current, true);
+                schedule();
             };
             const schedule = () => {
                 if (typeof requestIdleCallback === 'function') {

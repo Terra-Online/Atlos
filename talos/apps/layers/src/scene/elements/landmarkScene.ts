@@ -1,6 +1,6 @@
 import { createMaterialFade } from '../shared/materialFade.ts';
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3 } from 'three';
-import { heightScale, worldZDirection } from '../region/floorMesh.ts';
+import { heightScale, indexedNormals, setMeshBounds, worldZDirection } from '../region/floorMesh.ts';
 import { createLandmarkMaterial } from './landmarkMaterial.ts';
 import type { Geometry, Landmark } from '../../model/region';
 
@@ -17,8 +17,8 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         const geometry = new BufferGeometry();
         geometry.setAttribute('position', new BufferAttribute(positions, 3));
         geometry.setIndex(new BufferAttribute(indices, 1));
-        geometry.computeVertexNormals();
-        geometry.computeBoundingSphere();
+        geometry.setAttribute('normal', new BufferAttribute(indexedNormals(positions, indices), 3));
+        setMeshBounds(geometry, positions);
         geometries.push(geometry);
         if (styles?.length) {
             let end = 0;

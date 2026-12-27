@@ -132,6 +132,32 @@ test('readiness drops owners absent from the published trigger mesh', () => {
     trigger.dispose();
 });
 
+test('an overview can reclaim a completed trigger only for the same owners, geometry and placements', (t) => {
+    const cast = t.mock.method(MeshBVH.prototype, 'raycastFirst', MeshBVH.prototype.raycastFirst);
+    const geometry = rectangles([[0, 0, 64, 64]]);
+    const origin = new Matrix4();
+    const offset = new Matrix4().makeTranslation(256, 0, 0);
+    const initial = createWorldTrigger();
+    initial.register('west', 'board', geometry, origin);
+    initial.register('east', 'board', geometry, offset);
+    initial.flush();
+    assert.equal(initial.pick(down(32, 32)), 'west');
+    const again = createWorldTrigger(undefined, initial.dispose(true));
+    again.register('east', 'board', geometry, offset);
+    again.register('west', 'board', geometry, origin);
+    again.flush();
+    assert.equal(again.pick(down(288, 32)), 'east');
+    assert.equal(cast.mock.calls[0].this, cast.mock.calls[1].this);
+    const moved = createWorldTrigger(undefined, again.dispose(true));
+    moved.register('west', 'board', geometry, offset);
+    moved.register('east', 'board', geometry, origin);
+    moved.flush();
+    assert.equal(moved.pick(down(32, 32)), 'east');
+    assert.notEqual(cast.mock.calls[0].this, cast.mock.calls[2].this);
+    moved.register('north', 'board', geometry, new Matrix4().makeTranslation(0, 0, -200));
+    assert.equal(moved.dispose(true).size, 0, 'a pending replacement invalidates the last complete board');
+});
+
 test('idle rebuilds yield between boards and keep pending replacements unready', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let next = 0;

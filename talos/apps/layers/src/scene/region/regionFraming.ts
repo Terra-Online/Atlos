@@ -19,6 +19,10 @@ type Geometry = { outline: Point[]; bounds: Rect; reference: Rect; portals: { id
 // Cache the projection independent of the scene's origin and world-board translation.
 const geometries = new WeakMap<Region, Geometry>();
 
+export function prepareRegionFraming(region: Region, world: Project) {
+    projectedGeometry(region, world, world([0, 0, 0]), regionComposition(region.level)?.terrainOnly === true);
+}
+
 function projectedGeometry(region: Region, world: Project, origin: Vector3, terrainOnly: boolean) {
     const cached = geometries.get(region);
     if (cached) return cached;
@@ -42,11 +46,38 @@ function projectedGeometry(region: Region, world: Project, origin: Vector3, terr
         return { id, at: { x: point.dot(axes.right), y: point.dot(axes.down) } };
     };
     const rect = (): Rect => ({ left: -support[8], right: support[0], top: -support[12], bottom: support[4] });
+    function projectionBound({ min, max }: Box3, axis: Vector3, upper: boolean) {
+        return axis.x * ((axis.x > 0) === upper ? max.x : min.x) +
+            axis.y * ((axis.y > 0) === upper ? max.y : min.y) +
+            axis.z * ((axis.z > 0) === upper ? max.z : min.z);
+    }
+    function canExtend(block: Box3) {
+        if (projectionBound(block, axes.depth, false) < lowDepth || projectionBound(block, axes.depth, true) > highDepth) return true;
+        const left = projectionBound(block, axes.right, false), right = projectionBound(block, axes.right, true);
+        const top = projectionBound(block, axes.down, false), bottom = projectionBound(block, axes.down, true);
+        for (let i = 0; i < framingNormals.length; i++) {
+            const { x, y } = framingNormals[i];
+            if (x * (x > 0 ? right : left) + y * (y > 0 ? bottom : top) > support[i]) return true;
+        }
+        return false;
+    }
+    // Layer transforms act independently and monotonically on each axis, including
+    // compressed elevations. Their two opposite corners therefore bound each block.
+    const block = new Box3();
+    const stride = 64 * 3;
     for (const { positions } of region.batches) {
-        for (let i = 0; i < positions.length; i += 3) {
-            const point = world([positions[i], positions[i + 1], positions[i + 2]]).sub(origin);
-            bounds3D.expandByPoint(point);
-            include(point);
+        const includeVertex = (i: number) => include(world([positions[i], positions[i + 1], positions[i + 2]]).sub(origin));
+        // Seed the outline across the batch, then skip only blocks contained in every support plane.
+        for (let i = 0; i < positions.length; i += stride) includeVertex(i);
+        for (let start = 0; start < positions.length; start += stride) {
+            const end = Math.min(start + stride, positions.length);
+            block.setFromArray(positions.subarray(start, end));
+            const a = world(block.min.toArray()).sub(origin);
+            const b = world(block.max.toArray()).sub(origin);
+            block.makeEmpty().expandByPoint(a).expandByPoint(b);
+            bounds3D.union(block);
+            if (!canExtend(block)) continue;
+            for (let i = start + 3; i < end; i += 3) includeVertex(i);
         }
     }
     const portals = region.portals.map(toPlane);

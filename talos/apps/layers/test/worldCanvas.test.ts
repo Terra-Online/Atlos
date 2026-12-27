@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import * as THREE from 'three';
-import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
+import { acceleratedRaycast, estimateMemoryInBytes, MeshBVH } from 'three-mesh-bvh';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import { importModule, setGlobal } from './importModule.ts';
 import * as mechanismPath from '../src/scene/elements/mechanismPath.ts';
+import * as elevation from '../src/model/elevation.ts';
 import * as floorMesh from '../src/scene/region/floorMesh.ts';
 import * as orbitControls from '../src/scene/region/orbitControls.ts';
 import * as terrainOcclusion from '../src/scene/region/terrainOcclusion.ts';
@@ -172,7 +173,7 @@ async function setupWorld(t: TestContext) {
         return {
             mode, refresh() { onLabels(labels, 800, 600); },
             snapshotView: () => view,
-            setPaused() {}, setHover() {}, setBridgeTheme() {}, addTerrain() {}, addArea, complete() {},
+            setPaused() {}, setHover() {}, setBridgeTheme() {}, readyTerrain: () => undefined, addTerrain() {}, addArea, complete() {},
             ready: Promise.resolve(new Set(regionKey === 'Valley_4' ? valley.map(({ subregion }) => subregion) : [])),
             dispose() { canvas.remove(); dispositions.push(mode + ':' + regionKey); },
         };
@@ -416,17 +417,18 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
                 }
             },
         },
-        'three-mesh-bvh': { acceleratedRaycast: rawRaycast, MeshBVH },
+        'three-mesh-bvh': { acceleratedRaycast: rawRaycast, estimateMemoryInBytes, MeshBVH },
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
         '../../model/world': { worldElevation: () => [0, 2] },
-        '../../model/elevation': { elevationColor: (_: number, color: THREE.Color) => color },
+        '../../model/elevation': elevation,
         '../region/floorMesh': { ...floorMesh, createWorldTerrainMaterial(origin: number) {
             const handle = floorMesh.createWorldTerrainMaterial(origin);
             shading.push(handle);
             return handle;
         } },
         './worldTrigger': {
-            createWorldTrigger: (onRebuild: () => void) => trigger = worldTrigger.createWorldTrigger(onRebuild),
+            createWorldTrigger: (...args: Parameters<typeof worldTrigger.createWorldTrigger>) =>
+                trigger = worldTrigger.createWorldTrigger(...args),
         },
         '../elements/mechanismPath': mechanismPath,
         '../elements/facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, fade() {}, scaleDashes() {}, setBridgeColor() {}, setThemeMix() {}, dispose() {} }) },
@@ -536,6 +538,51 @@ test('Terrain batches shadows and defers raw BVHs, then picks via the trigger un
     assert.equal(disposeMaterial.mock.callCount(), 1);
 });
 
+test('a quick overview return reuses only CPU terrain and restores colors, then drops data on pagehide', async (t) => {
+    const { createWorldScene, host, window, terrain, idle } = await createTerrainFixture(t);
+    setGlobal(t, 'document', window.document);
+    Object.defineProperty(window.document, 'hidden', { value: false });
+    const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', terrain: { binary: 'mesh' },
+        bounds: { min: [0, 0, 0], max: [80, 20, 80] }, elevation: [0, 20] } as import('../src/model/world').WorldRegion;
+    const mount = (region = area) => createWorldScene(host, [region], 'mesh', 'Wuling', () => {}, () => {}, () => {});
+    const source = { binary: 'mesh', batches: [{ id: 0, positions: new Float32Array([0, 1, 0, 80, 1, 0, 0, 1, 80]),
+        indices: new Uint16Array([0, 1, 2]) }] };
+    const first = mount();
+    first.addTerrain(area.subregion, source);
+    const original = terrain()!;
+    const disposed = t.mock.method(original, 'dispose');
+    const colors = () => Array.from(terrain()!.getAttribute('color').array);
+    const normalized = colors();
+    const [id, warm] = [...idle][0];
+    idle.delete(id);
+    warm();
+    const tree = original.boundsTree;
+    assert(tree);
+    first.setNormalizedElevation(false);
+    assert.notDeepEqual(colors(), normalized);
+    first.dispose();
+    assert.equal(host.querySelector('canvas'), null);
+
+    const next = mount();
+    const cached = next.readyTerrain(area.subregion);
+    assert.equal(cached?.batches, source.batches);
+    next.addTerrain(area.subregion, cached!);
+    assert.equal(terrain()?.boundsTree, tree);
+    assert.equal(idle.size, 0);
+    first.dispose();
+    assert.equal(disposed.mock.callCount(), 1, 'an old owner cannot release the new renderer’s buffers');
+    assert.deepEqual(colors(), normalized);
+    next.dispose();
+    window.dispatchEvent(new window.Event('pagehide'));
+    const fresh = mount();
+    assert.equal(fresh.readyTerrain(area.subregion), undefined);
+    fresh.addTerrain(area.subregion, source);
+    fresh.dispose();
+    const replacement = mount({ ...area, elevation: [0, 100] });
+    assert.equal(replacement.readyTerrain(area.subregion), undefined, 'a new catalog must have its own placement and elevation');
+    replacement.dispose();
+});
+
 test('World terrain uses the combined vertex count for index width and offsets reflected triangles', async (t) => {
     const { createWorldScene, host, terrain: readTerrain } = await createTerrainFixture(t);
     const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [2, 2, 2] } } as
@@ -643,6 +690,7 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
             shadowMap = {};
             info = { render: { calls: 1 } };
             getPixelRatio() { return 1; }
+            getContext() { return { isContextLost: () => false }; }
             setSize() {}
             render(_: THREE.Scene, camera: THREE.Camera) { camera.updateMatrixWorld(); }
             dispose() {}

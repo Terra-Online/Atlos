@@ -165,7 +165,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                     const region = queue[next++];
                     try {
                         if (renderer.mode === 'mesh') {
-                            const data = terrain.current.get(region.level) ?? await loadTerrain(region.terrain, signal);
+                            const data = terrain.current.get(region.level) ?? renderer.readyTerrain(region.subregion)
+                                ?? await loadTerrain(region.terrain, signal);
                             if (signal.aborted) return;
                             terrain.current.set(region.level, data);
                             renderer.addTerrain(region.subregion, data);

@@ -7,21 +7,22 @@ import {
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
-import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
+import { acceleratedRaycast, estimateMemoryInBytes, MeshBVH } from 'three-mesh-bvh';
 import { ZoomEvents } from '../region/zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/services/map/types';
 import type { LayerCamera, WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Region, Terrain } from '../../model/region';
+import { canRetainGraphics, expireGraphics } from '../../model/retention.ts';
 import { worldElevation, type WorldRegion } from '../../model/world';
 import { elevationColor } from '../../model/elevation';
-import { defaultCameraDirection, createWorldTerrainMaterial, heightScale, projectLayerPoint, unprojectLayerPoint,
-    worldZDirection, type WorldTerrainMaterial } from '../region/floorMesh';
+import { defaultCameraDirection, createWorldTerrainMaterial, heightScale, indexedNormals, projectLayerPoint, unprojectLayerPoint,
+    setMeshBounds, worldZDirection, type WorldTerrainMaterial } from '../region/floorMesh';
 import { createFacilityLayer } from '../elements/facilityScene';
 import { createOrbitControls, createOrbitInterpolation } from '../region/orbitControls';
 import { createThemeBlend } from '../shared/themeBlend';
 import { wheelOrientation, wheelPath } from '../elements/mechanismPath';
-import { createWorldTrigger } from './worldTrigger';
+import { createWorldTrigger, type TriggerCache } from './worldTrigger';
 import { fitRegionCamera, type FramingLayout } from '../region/regionFraming.ts';
 import styles from '../../styles/tokens.module.scss';
 
@@ -111,10 +112,45 @@ function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [
         .setAttribute('position', new BufferAttribute(positions, 3)).setIndex(new BufferAttribute(indices, 1));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(positions.length), 3));
     colorTerrain(geometry, origin[1], elevation);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
-    geometry.computeBoundingBox();
+    geometry.setAttribute('normal', new BufferAttribute(indexedNormals(positions, indices), 3));
+    setMeshBounds(geometry, positions);
     return geometry;
+}
+
+type Prepared = { terrain: Terrain; geometry: BufferGeometry };
+type Overview = { regions: WorldRegion[]; pieces: Map<string, Prepared>; triggers: TriggerCache; normalized: boolean };
+let recent: (Overview & { cancel: () => void }) | undefined;
+
+function takeOverview(regions: WorldRegion[]) {
+    const saved = recent;
+    recent = undefined;
+    saved?.cancel();
+    // The manifest objects also bind board origins, ordering and both elevation ranges.
+    if (saved && saved.regions.length === regions.length && saved.regions.every((region, i) => regions[i] === region))
+        return saved;
+    return undefined;
+}
+
+function rememberOverview(overview: Overview) {
+    recent?.cancel();
+    recent = undefined;
+    if (!overview.pieces.size) return;
+    // Count raw terrain once (batches share a buffer), merged attributes and both kinds of BVH.
+    const raw = new Set<ArrayBufferLike>();
+    let bytes = 0;
+    for (const { terrain, geometry } of overview.pieces.values()) {
+        for (const { positions, indices } of terrain.batches) raw.add(positions.buffer).add(indices.buffer);
+        if (geometry.boundsTree) bytes += estimateMemoryInBytes(geometry.boundsTree);
+        else {
+            bytes += geometry.index!.array.byteLength;
+            for (const attribute of Object.values(geometry.attributes)) bytes += attribute.array.byteLength;
+        }
+    }
+    for (const buffer of raw) bytes += buffer.byteLength;
+    for (const { board } of overview.triggers.values()) bytes += estimateMemoryInBytes(board.tree) + board.faceOwner.length * 8;
+    if (bytes <= 80 * 1024 * 1024) {
+        recent = { ...overview, cancel: expireGraphics(() => { recent = undefined; }) };
+    }
 }
 
 export interface WorldLabel {
@@ -180,7 +216,8 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     let dark = host.ownerDocument.documentElement.dataset.theme === 'dark';
     let appliedMix = -1;
     const themeBlend = createThemeBlend();
-    const trigger = createWorldTrigger(scheduleHover);
+    const saved = takeOverview(regions);
+    const trigger = createWorldTrigger(scheduleHover, saved?.triggers);
     type Surface = Mesh<BufferGeometry, WorldTerrainMaterial['material']>;
     const areas = arrange(regions).flatMap((board) => board.regions.map((region) => {
         const holder = new Group();
@@ -240,7 +277,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     const events = new ZoomEvents();
     let zoomEndTimer: number | undefined;
     let width = 0, height = 0, pixelRatio = 0, frame = 0, hoverFrame = 0, zoomBefore = camera.zoom;
-    let paused = false;
+    let paused = false, disposed = false;
     let triangles = -1;
     let previousDashScale = 0;
     let hovered: string | undefined;
@@ -733,6 +770,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }) satisfies ZoomMap;
 
     function setPaused(value: boolean) {
+        if (disposed) return;
         if (value) resetPointers();
         if (paused === value) return;
         paused = value;
@@ -774,7 +812,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             return { target: target.toArray(), eye: eye.toArray(), zoom, height: extent / zoom, version: 2 };
         },
         setNormalizedElevation(value: boolean) {
-            if (value === normalized) return;
+            if (disposed || value === normalized) return;
             normalized = value;
             for (const { region, origin, surface } of areas) {
                 if (surface) colorTerrain(surface.geometry, origin[1], normalized ? commonElevation : region.elevation);
@@ -791,14 +829,14 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             dark = nextDark;
             invalidate();
         },
-        readyTerrain: (subregion: string) => byId.get(subregion)?.terrain,
+        readyTerrain: (subregion: string) => byId.get(subregion)?.terrain ?? saved?.pieces.get(subregion)?.terrain,
         complete() {
             if (!flight) flushShadows();
             trigger.complete();
         },
         addTerrain(subregion: string, terrain: Terrain, level?: string) {
             const area = byId.get(subregion);
-            if (!area || (level && area.region.level !== level) || area.terrain?.binary === terrain.binary) return;
+            if (disposed || !area || (level && area.region.level !== level) || area.terrain?.binary === terrain.binary) return;
             if (area.surface) {
                 area.holder.remove(area.surface);
                 targets.splice(targets.indexOf(area.surface), 1);
@@ -806,7 +844,12 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
                 area.surface.geometry.dispose();
                 area.surface.material.dispose();
             }
-            const geometry = meshGeometry(terrain.batches, area.origin, normalized ? commonElevation : area.region.elevation);
+            const cached = saved?.pieces.get(subregion);
+            saved?.pieces.delete(subregion);
+            const elevation = normalized ? commonElevation : area.region.elevation;
+            const reused = cached?.terrain.binary === terrain.binary ? cached.geometry : undefined;
+            const geometry = reused ?? meshGeometry(terrain.batches, area.origin, elevation);
+            if (reused && saved?.normalized !== normalized) colorTerrain(geometry, area.origin[1], elevation);
             // The orbit can expose back faces on steep NavMesh slopes even when their normals point up.
             const shading = createWorldTerrainMaterial(area.origin[1]);
             shading.uniforms.themeMix.value = Math.max(0, appliedMix);
@@ -830,7 +873,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             area.shading = shading;
             trigger.register(subregion, area.region.scene, geometry, surface.matrixWorld);
             targets.push(surface);
-            warmQueue.add(geometry);
+            if (!geometry.boundsTree) warmQueue.add(geometry);
             prioritizeWarm(flight?.area ?? hovered);
             markShadows(surface.castShadow);
             scheduleHover();
@@ -909,7 +952,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         },
         paint,
         dispose() {
+            if (disposed) return;
             setPaused(true);
+            disposed = true;
             canvas.removeEventListener('webglcontextrestored', restoreShadows);
             themeBlend.dispose();
             observer.disconnect();
@@ -921,18 +966,28 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             motion.removeEventListener('change', updateMotion);
             controls.dispose();
             warmQueue.clear();
-            trigger.dispose();
+            const retain = canRetainGraphics() && areas.every(({ terrain, region }) => !terrain || terrain.binary === region.terrain?.binary);
+            const triggers = trigger.dispose(retain);
+            const pieces = new Map<string, Prepared>();
             key.shadow.dispose();
-            for (const { facilities, mechanismLine, surface } of areas) {
+            for (const { facilities, mechanismLine, surface, terrain, region } of areas) {
                 facilities.dispose();
                 mechanismLine?.geometry.dispose();
                 mechanismLine?.material.dispose();
                 surface?.geometry.dispose();
                 surface?.material.dispose();
+                // dispose() detaches the renderer's GPU buffers. Only transfer CPU data
+                // after the previous scene has relinquished exclusive color ownership.
+                if (retain && surface && terrain) {
+                    pieces.set(region.subregion, {
+                        terrain: { binary: terrain.binary, batches: terrain.batches }, geometry: surface.geometry,
+                    });
+                }
             }
             renderer.dispose();
             renderer.forceContextLoss();
             canvas.remove();
+            rememberOverview({ regions, pieces, triggers, normalized });
         },
     };
 }

@@ -80,6 +80,19 @@ test('fits tall landmark extents and the entire off-mesh portal beside a HUD car
     assert(shifted.target.distanceTo(fit.target.clone().add(offset)) < 1e-9);
 });
 
+test('dense terrain keeps distant silhouette and depth extrema between interior vertices', () => {
+    const level = 'map02_lv010';
+    const { depth } = regionCameraAxes(level);
+    const peak: Position = [depth.x * 900, depth.y * 900 / 1.6, -depth.z * 900];
+    const edge: Position = [270, 30, -340];
+    const corners: Position[] = [[-40, 0, -40], [-40, 0, 40], [40, 0, -40], [40, 0, 40]];
+    const sparse = makeRegion(level, [...corners, peak, edge]);
+    const interior = new Array<Position>(169).fill([0, 0, 0]);
+    const dense = makeRegion(level, [...corners, ...interior, peak, ...interior, edge, ...interior]);
+    const view = layout(1280, 800, [{ left: 946, top: 614, right: 1264, bottom: 784 }]);
+    assert.deepEqual(fitRegionCamera(dense, view, world), fitRegionCamera(sparse, view, world));
+});
+
 test('landmark supports come from drawn triangles and include the plane intersection', () => {
     const landmark = {
         positions: new Float32Array([0, 10, 0, -10, -10, 0, 10, -10, 0, 1000, 1000, 1000]),
