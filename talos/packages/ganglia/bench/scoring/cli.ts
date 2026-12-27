@@ -33,7 +33,10 @@ const usage = `Usage: pnpm benchmark:score --physical <world.json> --workload <c
 For a complete scene replace --physical with these options
   --data-root <scene pack root> --catalog <offline/scene.json> --extractor <noclip>
   [--index <compiled directory for v2>] [--memory-budget-mib 3072] [--ids id,id]
-  [--strategy ${strategy.options.join('|')}]  v2 map only, defaults to the full search
+  [--strategy ${strategy.options.join('|')}]  v2 map only
+The first four strategies add search stages in order. shortcuts, joins and gaits each
+refine the same placement search separately. improve tries all three. Omit --strategy
+to use the solver defaults. Each report records the budgets in the solver settings.
 Use the online Gameplay array or the Navigation file as --workload. The catalog selects the map.
 The small-scene worker reads a normalized {scene, source, physical: PhysicalInput} snapshot.
 Supply a separate array of {id, query} cases. Build the native library with pnpm rust:v2:build.

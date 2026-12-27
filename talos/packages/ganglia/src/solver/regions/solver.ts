@@ -46,6 +46,23 @@ interface Search {
   truncated: boolean;
 }
 
+type Offer = RouteResult & { plan: Plan; route: ReturnType<typeof toRoute> };
+
+interface Tally {
+  attempts: number;
+  accepted: number;
+}
+interface Refinement {
+  plans: Plan[];
+  initialCost?: number;
+  bestCost?: number;
+  shortcuts: Tally;
+  joins: Tally;
+  gaits: Tally;
+  replays: number;
+  cancelled: boolean;
+}
+
 export const regionalDefaults = {
   algorithm: 'ganglia-v2',
   batchConcurrency: 1,
@@ -53,6 +70,9 @@ export const regionalDefaults = {
   detourRegions: 8,
   repairPatches: 24,
   layoutTrials: 24,
+  shortcuts: 32,
+  joins: 16,
+  gaits: 0,
   maxExpanded: 60000,
   proposals: 4,
   cacheBytes: 384 * 1024 ** 2,
@@ -132,11 +152,14 @@ export function prepareRegional(
       loadMs: 0,
       searchMs: 0,
       replayMs: 0,
+      refinement: undefined as (Omit<Refinement, 'plans'> & { ms: number }) | undefined,
     };
     let truncated = false,
       limited = false,
       cacheLimit = false;
-    let missing: string | undefined, unsupported: string | undefined;
+    let missing: string | undefined,
+      unsupported: string | undefined,
+      executionError: string | undefined;
     let motionFailure: Exclude<Execution, { status: 'valid' }> | undefined;
     const diagnostics = () => ({
       truncated: truncated || limited,
@@ -149,6 +172,79 @@ export function prepareRegional(
       reason,
       diagnostics: diagnostics(),
     });
+    const tried = new Set<string>();
+    // Native refinement proves shortcuts against the incumbent's window.
+    // Rebuild coverage from each proposed control sequence at delivery, just
+    // as for the initial search. A chord can cross tiles absent from a bend.
+    const select = async (plans: Plan[], best?: Offer, targetCost?: number) => {
+      for (const plan of plans) {
+        const key = JSON.stringify(plan);
+        if (tried.has(key)) continue;
+        tried.add(key);
+        const before = performance.now();
+        const [outcome] = await model.execute([{ query, plan }], signal);
+        stats.replayMs += performance.now() - before;
+        stats.attempts++;
+        signal?.throwIfAborted();
+        if (outcome.status !== 'valid') {
+          const shorter = prefix(plan, outcome);
+          if (shorter) {
+            plans.push(shorter);
+            continue;
+          }
+          motionFailure = outcome;
+          if (outcome.status === 'error') {
+            executionError = outcome.reason;
+            break;
+          }
+          if (outcome.status === 'missing') {
+            if (outcome.reason === 'window-capacity') limited = true;
+            else missing ??= outcome.reason;
+          }
+          if (outcome.status === 'unsupported') unsupported ??= outcome.reason;
+          const reason = outcome.status + '/' + outcome.reason;
+          stats.failures[reason] = (stats.failures[reason] ?? 0) + 1;
+          continue;
+        }
+        if (best && outcome.cost >= best.route.cost) continue;
+        best = {
+          route: toRoute(outcome),
+          plan,
+          arrival: outcome.arrival,
+          supportBoxes: outcome.supportBoxes,
+          connections: [],
+          diagnostics: diagnostics(),
+        };
+        onEvent?.({ type: 'candidate', result: structuredClone(best), optimizing: true });
+        signal?.throwIfAborted();
+        // Refinement sends strict improvements in discovery order. Once
+        // the fastest one reproduces, older proposals cannot improve it.
+        if (targetCost !== undefined && outcome.cost <= targetCost) break;
+      }
+      return best;
+    };
+
+    async function refine(best: Offer) {
+      const { shortcuts, joins, gaits } = config;
+      if (!(shortcuts || joins || gaits) || !best.plan.actions.length) return best;
+      onEvent?.({ type: 'progress', phase: 'refine' });
+      signal?.throwIfAborted();
+      const before = performance.now();
+      const plan = best.plan;
+      const access = await model.prepare({ query, plan }, signal);
+      signal?.throwIfAborted();
+      if (typeof access === 'string') {
+        limited = true;
+        return best;
+      }
+      const { plans, ...report } = JSON.parse(
+        await network.refine(access.native, encode({ query, plan, shortcuts, joins, gaits })),
+      ) as Refinement;
+      signal?.throwIfAborted();
+      stats.refinement = { ...report, ms: performance.now() - before };
+      return (await select(plans.reverse(), best, report.bestCost)) ?? best;
+    }
+
     try {
       if (!stats.available) return failure('no-available-start');
       const destination = tileKey(districtAt(query.goal));
@@ -186,9 +282,7 @@ export function prepareRegional(
         return failure(order.length ? 'search-limit' : 'regional-coverage-limit');
       }
       const keys: string[] = [];
-      let best: RouteResult | undefined;
-      let bestCost = Infinity;
-      const tried = new Set<string>();
+      let best: Offer | undefined;
       let loaded = 0;
       let stage = 1;
       while (loaded < order.length && stats.expanded < config.maxExpanded) {
@@ -342,53 +436,8 @@ export function prepareRegional(
           truncated = loaded === order.length || stats.expanded >= config.maxExpanded;
         }
         signal?.throwIfAborted();
-        let plans = report.plans;
-        while (plans.length) {
-          const attempts = plans.filter((plan) => {
-            const key = JSON.stringify(plan);
-            if (tried.has(key)) return false;
-            tried.add(key);
-            return true;
-          });
-          plans = [];
-          if (!attempts.length) break;
-          for (const plan of attempts) {
-            const before = performance.now();
-            const [outcome] = await model.execute([{ query, plan }], signal);
-            stats.replayMs += performance.now() - before;
-            stats.attempts++;
-            signal?.throwIfAborted();
-            if (outcome.status !== 'valid') {
-              const shorter = prefix(plan, outcome);
-              if (shorter) plans.push(shorter);
-              else {
-                motionFailure = outcome;
-                if (outcome.status === 'error')
-                  return failure('execution-error: ' + outcome.reason);
-                if (outcome.status === 'missing') {
-                  if (outcome.reason === 'window-capacity') limited = true;
-                  else missing ??= outcome.reason;
-                }
-                if (outcome.status === 'unsupported') unsupported ??= outcome.reason;
-                const reason = outcome.status + '/' + outcome.reason;
-                stats.failures[reason] = (stats.failures[reason] ?? 0) + 1;
-              }
-              continue;
-            }
-            if (outcome.cost >= bestCost) continue;
-            bestCost = outcome.cost;
-            best = {
-              route: toRoute(outcome),
-              plan,
-              arrival: outcome.arrival,
-              supportBoxes: outcome.supportBoxes,
-              connections: [],
-              diagnostics: diagnostics(),
-            };
-            onEvent?.({ type: 'candidate', result: best, optimizing: true });
-            signal?.throwIfAborted();
-          }
-        }
+        best = await select(report.plans, best);
+        if (executionError) return failure('execution-error: ' + executionError);
         // An early local route is useful immediately. Other unlocked
         // origins may still beat it, including through one-way transfers.
         if (truncated || (best && stats.attached === stats.available)) break;
@@ -397,7 +446,11 @@ export function prepareRegional(
         loaded < direct ||
         (stats.attached < stats.available && incomplete) ||
         (!best && (incomplete || loaded < order.length));
-      if (best) return { ...best, diagnostics: diagnostics() };
+      if (best) {
+        const improved = await refine(best);
+        if (executionError) return failure('execution-error: ' + executionError);
+        return { ...improved, diagnostics: diagnostics() };
+      }
       if (cacheLimit) return failure('regional-cache-limit');
       if (missing) return failure('input-unavailable: ' + missing);
       if (unsupported) return failure('unsupported-setup: ' + unsupported);

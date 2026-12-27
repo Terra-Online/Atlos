@@ -6,7 +6,8 @@ import { test } from 'node:test';
 
 import { buildIndex, openIndex, type DistrictSource } from '#@/bench/regions/index.ts';
 import type { Surface } from '#@/src/geometry.ts';
-import type { RouteQuery } from '#@/src/solver/contract.ts';
+import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
+import { createExecution } from '#@/src/solver/regions/execution.ts';
 import { prepareRegional } from '#@/src/solver/regions/solver.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
@@ -64,9 +65,52 @@ test('a detour may leave the common district of the origin and goal', async (t) 
   const direct = prepareRegional(world, index, physical, { detourRegions: 0 });
   t.after(() => direct.close());
   assert.equal((await direct.solve(query)).route.status, 'no-verified-route');
-  const expanded = prepareRegional(world, index, physical);
+  const expanded = prepareRegional(world, index, physical, { shortcuts: 0, joins: 0, gaits: 0 });
   t.after(() => expanded.close());
   const result = await expanded.solve(query);
   assert.equal(result.route.status, 'complete', JSON.stringify(result.diagnostics));
   assert.ok(result.route.points.some((p) => p[2] < -238));
+
+  // The same detour has room to cut its corners. A caller can stop at
+  // refinement and keep a usable answer, or continue to a faster trip.
+  const service = prepareRegional(world, index, physical, { shortcuts: 32, joins: 16, gaits: 0 });
+  t.after(() => service.close());
+  const interrupted = new AbortController();
+  let first: RouteResult | undefined;
+  await assert.rejects(
+    service.solve(query, {
+      signal: interrupted.signal,
+      onEvent(event) {
+        if (event.type === 'candidate') first = event.result;
+        else if (event.phase === 'refine') interrupted.abort();
+      },
+    }),
+    { name: 'AbortError' },
+  );
+  assert.ok(first?.plan);
+  const offers: RouteResult[] = [];
+  const improved = await service.solve(query, {
+    onEvent(event) {
+      if (event.type !== 'candidate') return;
+      offers.push(structuredClone(event.result));
+      // Observers may keep or edit their own copy for playback.
+      event.result.plan!.actions.length = 0;
+    },
+  });
+  assert.ok(offers.length >= 2);
+  assert.deepEqual(improved.plan, offers.at(-1)?.plan);
+  const model = createExecution(world);
+  t.after(() => model.clear());
+  const [early, ...costs] = await model.execute(
+    [first, ...offers].map(({ plan }) => ({ query, plan: plan! })),
+  );
+  assert.equal(early.status, 'valid');
+  assert.equal(early.cost, result.route.cost);
+  let previous = Infinity;
+  for (const proof of costs) {
+    assert.equal(proof.status, 'valid');
+    assert.ok(proof.cost < previous);
+    previous = proof.cost;
+  }
+  assert.ok(previous < early.cost);
 });

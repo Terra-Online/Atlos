@@ -16,13 +16,29 @@ import { createExecution } from '#@/src/solver/regions/execution.ts';
 import { regionalDefaults, type RegionalLimits } from '#@/src/solver/regions/solver.ts';
 
 type Region = Awaited<ReturnType<typeof openMap>>;
-export const strategy = z.enum(['direct', 'expand', 'repair', 'placement']);
+export const strategy = z.enum([
+  'direct',
+  'expand',
+  'repair',
+  'placement',
+  'shortcuts',
+  'joins',
+  'gaits',
+  'improve',
+]);
+
 function limitsFor(name?: z.infer<typeof strategy>): RegionalLimits {
-  if (name === 'direct') return { detourRegions: 0, repairPatches: 0, layoutTrials: 0 };
-  if (name === 'expand') return { repairPatches: 0, layoutTrials: 0 };
-  if (name === 'repair') return { layoutTrials: 0 };
-  return {};
+  if (!name) return {};
+  const off = { shortcuts: 0, joins: 0, gaits: 0 };
+  if (name === 'direct') return { ...off, detourRegions: 0, repairPatches: 0, layoutTrials: 0 };
+  if (name === 'expand') return { ...off, repairPatches: 0, layoutTrials: 0 };
+  if (name === 'repair') return { ...off, layoutTrials: 0 };
+  if (name === 'placement') return off;
+  // Freeze per-strategy budgets for comparisons even if the default changes.
+  const trials = { shortcuts: 32, joins: 16, gaits: 8 };
+  return name === 'improve' ? trials : { ...off, [name]: trials[name] };
 }
+
 const text = z.string().min(1);
 const requests = z.array(z.object({ id: text, query: routeQuerySchema })).min(1);
 const navigation = z.object({
