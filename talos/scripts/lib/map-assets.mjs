@@ -25,5 +25,6 @@ export async function mapDefines(root, building, catalog) {
         __TILE_VERSIONS__: JSON.stringify(tiles),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(search),
         __LAYER_INDEX__: JSON.stringify(catalog?.regions ?? null),
+        __LAYER_GEOMETRY__: JSON.stringify(catalog?.geometry ?? null),
     };
 }

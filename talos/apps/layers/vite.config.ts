@@ -1,8 +1,7 @@
 import { planarAssetsPlugin } from '../../scripts/lib/planar-assets.mjs';
 import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -23,76 +22,8 @@ import { buildSourcemaps } from '../../scripts/lib/build-sourcemaps.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import enUI from '../../src/locale/data/ui/en-US.json';
 import zhUI from '../../src/locale/data/ui/zh-CN.json';
-import type { GeometrySize, LandmarkSource, TerrainSource } from './src/model/region';
-import type { WorldRegion } from './src/model/world';
 
 const talos = resolve(import.meta.dirname, '../..');
-
-// Keep the release asset set tied to the index and all reachable portals.
-function releaseRegions(directory: string, data: ReturnType<typeof regionManifests>): string[] {
-    const validCount = (count: number) => Number.isSafeInteger(count) && count >= 0 && count % 3 === 0;
-    function matchesGeometry(bytes: Buffer, parts: GeometrySize[]): boolean {
-        let offset = 0;
-        for (const { positions, indices, indexType } of parts) {
-            if (!validCount(positions) || !validCount(indices) ||
-                (indexType !== undefined && indexType !== 'u16' && indexType !== 'u32')) return false;
-            const narrow = indexType === 'u16';
-            offset += positions * 4 + indices * (narrow ? 2 : 4);
-            if (narrow && indices % 2) {
-                if (offset + 2 > bytes.length || bytes.readUInt16LE(offset) !== 0) return false;
-                offset += 2;
-            }
-        }
-        return offset === bytes.length;
-    }
-
-    const { files: metadata, manifests, world } = data as {
-        files: string[];
-        manifests: Map<string, TerrainSource & LandmarkSource>;
-        world: { binary: string; regions: WorldRegion[] };
-    };
-    const files = metadata.map((file) => resolve(directory, file));
-    const terrainSources = new Map<string, string>();
-    for (const { level, binary, batches, landmark } of manifests.values()) {
-        const binaryPath = resolve(directory, binary);
-        const bytes = readFileSync(binaryPath);
-        const hash = createHash('sha256')
-            .update(bytes)
-            .digest('hex')
-            .slice(0, 12);
-        if (!matchesGeometry(bytes, batches) || binary !== `${level}-${hash}.bin`)
-            throw new Error(
-                `Layers geometry for ${level} does not match its manifest.`,
-            );
-        files.push(binaryPath);
-        terrainSources.set(level, JSON.stringify({ binary, batches, landmark }));
-        if (landmark) {
-            const { binary, rotors = [] } = landmark;
-            if (!new RegExp(`^${level}-landmarks-[a-f0-9]{12}[.]bin$`).test(binary)) {
-                throw new Error(`Invalid landmark asset for ${level}.`);
-            }
-            const file = resolve(directory, binary);
-            const mesh = readFileSync(file);
-            const hash = createHash('sha256').update(mesh).digest('hex').slice(0, 12);
-            if (!matchesGeometry(mesh, [landmark, ...rotors]) || binary !== `${level}-landmarks-${hash}.bin`) {
-                throw new Error(`Landmark geometry for ${level} does not match its manifest.`);
-            }
-            files.push(file);
-        }
-    }
-    for (const { level, terrain, landmark } of world.regions) {
-        if (terrainSources.get(level) !== JSON.stringify({ ...terrain, landmark }))
-            throw new Error(`Layers overview terrain for ${level} differs from the regional data.`);
-    }
-    const worldMesh = resolve(directory, world.binary);
-    const bytes = readFileSync(worldMesh);
-    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-    if (world.binary !== `world-${hash}.bin` ||
-        !matchesGeometry(bytes, world.regions.map(({ relief }) => relief)))
-        throw new Error('Layers overview geometry does not match its manifest.');
-    files.push(worldMesh);
-    return files;
-}
 
 export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const building = command === 'build';
@@ -109,7 +40,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
     const directory = resolve(import.meta.dirname, 'public/regions');
     const metadata = building && !sourceOnly ? regionManifests(directory) : undefined;
-    const regions = metadata ? releaseRegions(directory, metadata) : [];
+    const regions = new Map<string, string | Uint8Array>();
     const assetsHost = building
         ? (
               await resourceConfig(
@@ -120,7 +51,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
               )
           ).assetsHost
         : '';
-    const catalog = metadata ? regionCatalog(assetsHost, directory, metadata) : undefined;
+    const catalog = metadata ? regionCatalog(assetsHost, directory, metadata, regions) : undefined;
     const dial = dialConfig({ building, sourceOnly, assetsHost, devBase: '/dial/assets/' });
     if (building && !sourceOnly && !dial.ready)
         throw new Error('Layers Diorama files are missing. Run pnpm assets install in Atlos-assets.');
@@ -172,9 +103,12 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                     },
                 },
             }),
-            dial.catalogs && {
-                name: 'layers-dial-catalogs',
+            catalog && {
+                name: 'layers-catalogs',
                 generateBundle() {
+                    for (const [name, source] of regions) {
+                        this.emitFile({ type: 'asset', fileName: `regions/${name}`, source });
+                    }
                     for (const [name, source] of Object.entries(dial.catalogs ?? {})) {
                         this.emitFile({ type: 'asset', fileName: `dial/${dial.version}/assets/${name}`, source });
                     }
@@ -187,8 +121,6 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                 ? [
                       viteStaticCopy({
                           targets: [
-                              { src: regions.filter((file) => file.endsWith('.json')), dest: `regions/${catalog.version}` },
-                              { src: regions.filter((file) => file.endsWith('.bin')), dest: 'regions' },
                               { src: dial.files.map((file: string) => resolve(dialAssets, file)), dest: `dial/${dial.version}/assets` },
                           ],
                       }),

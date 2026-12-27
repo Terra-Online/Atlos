@@ -1,4 +1,5 @@
-import { decodeGeometry, isGeometrySize, isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, validConnectionSurfaces, type Connection,
+import { decodeGeometry, isGeometrySize, isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, shareLoad, validConnectionSurfaces,
+    type Connection, type Pending,
     type Geometry, type GeometrySize, type LandmarkSource, type Names, type Position, type TerrainSource } from './region';
 
 export interface WorldRegion {
@@ -26,6 +27,7 @@ export function worldElevation(regions: readonly WorldRegion[]): [number, number
 }
 
 let cache: Manifest | undefined;
+const pending = new Map<string, Pending<Manifest>>();
 let reliefCache: { binary: string; regions: Map<string, Geometry> } | undefined;
 
 export const getCachedWorldManifest = () => cache;
@@ -33,6 +35,10 @@ export const getCachedWorldManifest = () => cache;
 export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     signal.throwIfAborted();
     if (cache) return cache;
+    return shareLoad(pending, 'world.json', signal, readWorld);
+}
+
+async function readWorld(signal: AbortSignal): Promise<Manifest> {
     const [manifest, index] = await Promise.all([
         readAsset('world.json', signal).then((response) => response.json() as Promise<Manifest>), loadRegionIndex(signal),
     ]);
@@ -57,6 +63,8 @@ export async function loadWorldRelief(manifest: Manifest, signal: AbortSignal): 
     if (reliefCache?.binary === manifest.binary) return reliefCache.regions;
     const bytes = await readGeometryAsset(manifest.binary, signal);
     signal.throwIfAborted();
+    // Another reader of the same transfer may already have decoded the relief.
+    if (reliefCache?.binary === manifest.binary) return reliefCache.regions;
     const geometry = decodeGeometry(bytes, manifest.regions.map(({ relief }) => relief),
         'Diorama overview geometry size does not match its manifest');
     const regions = new Map(manifest.regions.map(({ subregion }, index) => [subregion, geometry[index]]));

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { regionCatalog, regionManifests } from '../scripts/release/asset-version
 import { createFloorGeometry } from '../src/scene/region/floorMesh.ts';
 import { test, type TestContext } from 'node:test';
 import { packGeometry } from '../scripts/region/generate-world.mjs';
+import { decodeTransport, encodeTransport } from '../src/model/geometryTransport.ts';
 import type { GeometrySize, Position } from '../src/model/region.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
@@ -76,6 +78,30 @@ test('terrain rejects missing or extra bytes, nonzero padding, and unknown index
     await assert.rejects(load(invalid), /geometry size does not match/);
 });
 
+test('transport preserves raw position bits and wrapped index deltas across aligned blocks', () => {
+    const original = Buffer.concat([oddBlock, evenBlock, wideBlock, wideBlock]);
+    // An unencoded buffer with the same leading bytes as the signature stays unencoded.
+    original.write('ALT1');
+    original.writeUInt16LE(65535, positions.byteLength);
+    original.writeUInt16LE(32768, positions.byteLength + 4);
+    original.writeUInt32LE(0xffffffff, oddBlock.length + evenBlock.length + positions.byteLength);
+    const parts = [oddSize, evenSize, wideSize, legacySize];
+    const bytes = Uint8Array.from(original).buffer;
+    assert.equal(decodeTransport(bytes, parts, 'invalid'), bytes);
+    const packed = encodeTransport(original, parts, 'invalid');
+    assert.deepEqual(Buffer.from(decodeTransport(packed.slice().buffer, parts, 'invalid')), original);
+    for (const index of [3, 4, 8, 8 + oddBlock.length - 1, packed.length - 1]) {
+        const damaged = packed.slice();
+        damaged[index] ^= 1;
+        assert.throws(() => decodeTransport(damaged.buffer, parts, 'invalid'), /invalid/);
+    }
+    for (const damaged of [new Uint8Array(3), packed.slice(0, -1), new Uint8Array(packed.length + 1)]) {
+        assert.throws(() => decodeTransport(damaged.buffer, parts, 'invalid'), /invalid/);
+    }
+    original[oddBlock.length - 1] = 1;
+    assert.throws(() => encodeTransport(original, parts, 'invalid'), /invalid/);
+});
+
 test('landmark rotors retain their motion and follow the padded base', async (t) => {
     const { loadLandmark } = await setup(t, () => new Response(Buffer.concat([oddBlock, wideBlock])));
     const level = 'map02_lv011';
@@ -128,21 +154,53 @@ test('catalog revision follows the publication graph including portal-only desti
     const root = mkdtempSync(join(tmpdir(), 'layers-catalog-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const write = (file: string, value: unknown) => writeFileSync(join(root, file), JSON.stringify(value));
-    write('index.json', { version: 2, regions: { WL_11: 'map02_lv011' } });
-    write('world.json', { version: 2, binary: 'world-000000000000.bin', regions: [{ subregion: 'WL_11', level: 'map02_lv011' }] });
-    write('map02_lv011.json', { version: 2, subregion: 'WL_11', level: 'map02_lv011', binary: 'map02_lv011-000000000000.bin',
-        portals: [{ subregion: 'WL_11', target: 'indie_dg001' }] });
-    const portal = { version: 2, subregion: 'WL_11', level: 'indie_dg001', binary: 'indie_dg001-000000000000.bin',
-        portals: [{ subregion: 'WL_11', target: 'map02_lv011' }] };
+    const mesh = (prefix: string, data: Buffer) => {
+        const file = prefix + '-' + createHash('sha256').update(data).digest('hex').slice(0, 12) + '.bin';
+        writeFileSync(join(root, file), data);
+        return file;
+    };
+    const level = 'map02_lv011', subregion = 'WL_11';
+    const batches = [{ ...oddSize, id: 0 }];
+    const terrain = { binary: mesh(level, oddBlock), batches };
+    const landmark = { ...wideSize, binary: mesh(level + '-landmarks', wideBlock) };
+    const world = { version: 2, binary: mesh('world', evenBlock), regions: [{ subregion, level, terrain, landmark, relief: evenSize }] };
+    write('index.json', { version: 2, regions: { WL_11: level } });
+    write('world.json', world);
+    write('map02_lv011.json', { version: 2, subregion, level, ...terrain, landmark,
+        portals: [{ subregion, target: 'indie_dg001' }] });
+    const portal = { version: 2, subregion, level: 'indie_dg001', binary: mesh('indie_dg001', oddBlock), batches,
+        portals: [{ subregion, target: level }] };
     write('indie_dg001.json', portal);
     assert.deepEqual(regionManifests(root).files, ['index.json', 'indie_dg001.json', 'map02_lv011.json', 'world.json']);
-    const { version } = regionCatalog('', root);
+    const files = new Map<string, string | Uint8Array>();
+    const { version, geometry } = regionCatalog('', root, undefined, files);
+    const manifest = (file: string) => JSON.parse(String(files.get(version + '/' + file)));
+    const overview = manifest('world.json');
+    const region = manifest(level + '.json');
+    assert.deepEqual(geometry[level], [region.binary, region.landmark.binary]);
+    assert.deepEqual(geometry.indie_dg001, [manifest('indie_dg001.json').binary]);
+    assert.equal(overview.regions[0].terrain.binary, region.binary);
+    assert.deepEqual(overview.regions[0].landmark, region.landmark);
+    assert.notEqual(overview.binary, world.binary);
+    assert.notEqual(region.landmark.binary, landmark.binary);
+    assert.notEqual(region.binary, terrain.binary);
+    assert(!files.has(terrain.binary));
+    const packed = files.get(geometry[level][0]);
+    assert(packed instanceof Uint8Array);
+    assert.deepEqual(Buffer.from(decodeTransport(packed.slice().buffer, batches, 'invalid')), oddBlock);
     for (const local of [{ quests: [] }, { quests: ['new'] }]) {
         write('quest-tree.json', local);
         assert.equal(regionCatalog('', root).version, version);
     }
     write('indie_dg001.json', { ...portal, name: 'New portal label' });
     assert.notEqual(regionCatalog('', root).version, version);
+    write('world.json', { ...world, regions: [{ ...world.regions[0], terrain: { ...terrain, batches: [] } }] });
+    assert.throws(() => regionCatalog('', root), /overview terrain/);
+    write('world.json', world);
+    writeFileSync(join(root, portal.binary), evenBlock);
+    assert.throws(() => regionCatalog('', root), /geometry for indie_dg001/);
+    rmSync(join(root, portal.binary));
+    assert.throws(() => regionCatalog('', root), /ENOENT/);
 });
 
 test('floor index width accounts for the expanded rim vertices at the restart boundary', () => {

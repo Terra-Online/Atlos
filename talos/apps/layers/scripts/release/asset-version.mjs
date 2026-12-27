@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { joinCdnPath } from '../../../../scripts/release-channel.js';
+import { encodeTransport } from '../../src/model/geometryTransport.ts';
 
 const directory = join(import.meta.dirname, '../../public/regions');
 
@@ -68,8 +69,63 @@ export function regionManifests(directory) {
     return { files: ['index.json', 'world.json', ...manifests.keys()].sort(), manifests, world, regions: index.regions };
 }
 
-// Both entry bundles pin metadata-only edits too. Geometry has its own content hashes.
-export function regionCatalog(assetsHost, root = directory, metadata = regionManifests(root)) {
-    const version = assetVersion(root, metadata.files);
-    return { version, regions: metadata.regions, base: joinCdnPath(assetsHost, `layer/regions/${version}`) + '/' };
+const meshName = (prefix, bytes) =>
+    `${prefix}-${createHash('sha256').update(bytes).digest('hex').slice(0, 12)}.bin`;
+
+// Validate the original package before replacing its names in either catalog.
+// Both builds calculate identical names. Only the standalone viewer retains
+// the binary payloads and emits the versioned manifests.
+function releaseRegions(root, { manifests, world }, output) {
+    const pack = (prefix, file, parts, error) => {
+        if (!new RegExp(`^${prefix}-[a-f0-9]{12}[.]bin$`).test(file)) throw new Error(error);
+        const source = readFileSync(join(root, file));
+        if (meshName(prefix, source) !== file) throw new Error(error);
+        const packed = encodeTransport(source, parts, error);
+        const name = meshName(prefix, packed);
+        if (name === file) throw new Error(`Layers mesh name collision for ${file}.`);
+        output?.set(name, packed);
+        return name;
+    };
+    const json = { 'index.json': readFileSync(join(root, 'index.json')) };
+    /** @type {Record<string, [string, string?]>} */
+    const geometry = {};
+    for (const [file, entry] of manifests) {
+        const { level, batches, landmark } = entry;
+        const binary = pack(level, entry.binary, batches, `Layers geometry for ${level} does not match its manifest.`);
+        const model = landmark && {
+            ...landmark,
+            binary: pack(level + '-landmarks', landmark.binary, [landmark, ...(landmark.rotors ?? [])],
+                `Landmark geometry for ${level} does not match its manifest.`),
+        };
+        geometry[level] = model ? [binary, model.binary] : [binary];
+        json[file] = JSON.stringify({ ...entry, binary, landmark: model });
+    }
+    const regions = world.regions.map((region) => {
+        const { level, terrain, landmark } = region;
+        const source = manifests.get(level + '.json');
+        if (JSON.stringify({ binary: source.binary, batches: source.batches, landmark: source.landmark }) !==
+            JSON.stringify({ ...terrain, landmark })) {
+            throw new Error(`Layers overview terrain for ${level} differs from the regional data.`);
+        }
+        const [binary, model] = geometry[level];
+        return { ...region, terrain: { ...terrain, binary }, landmark: landmark && { ...landmark, binary: model } };
+    });
+    const binary = pack('world', world.binary, regions.map(({ relief }) => relief),
+        'Layers overview geometry does not match its manifest.');
+    json['world.json'] = JSON.stringify({ ...world, binary, regions });
+    return { json, geometry };
+}
+
+/**
+ * The directory digest covers the exact manifests served, including portal-only levels.
+ * @param {string} assetsHost
+ * @param {string} [root]
+ * @param {ReturnType<typeof regionManifests>} [metadata]
+ * @param {Map<string, string | Uint8Array>} [output] Files relative to the release's regions directory.
+ */
+export function regionCatalog(assetsHost, root = directory, metadata = regionManifests(root), output) {
+    const { json, geometry } = releaseRegions(root, metadata, output);
+    const version = assetVersion(root, metadata.files, json);
+    if (output) for (const [file, source] of Object.entries(json)) output.set(`${version}/${file}`, source);
+    return { version, regions: metadata.regions, geometry, base: joinCdnPath(assetsHost, `layer/regions/${version}`) + '/' };
 }
