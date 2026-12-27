@@ -208,12 +208,31 @@ fi
 
 deploy_server_dist() {
     local stage=".dist-next.${TEMP_DIR##*.}"
+    local started=$SECONDS
     if [[ "$RSYNC" == 1 ]]; then
         echo "==> Syncing CN server changes to ${SSH_HOST}:${REMOTE_DIR}/$stage/dist/"
-        # Compare bytes even when a rebuild restores timestamps. The empty
-        # destination links unchanged files and never deletes from live dist.
-        rsync -rcz --stats --exclude=.DS_Store --link-dest=../../dist \
-            --rsync-path="umask 077 && mkdir '$REMOTE_DIR/$stage' && rsync" \
+        ssh "$SSH_HOST" bash -s -- "$REMOTE_DIR" "$stage" <<'PREPARE'
+set -euo pipefail
+cd "$1"
+umask 077
+mkdir "$2"
+if [[ ! -e dist && -d dist.previous ]]; then
+    mv dist.previous dist
+fi
+if [[ -f dist/.atlos-build.json ]]; then
+    cp dist/.atlos-build.json "$2/base"
+fi
+# Reuse only the inactive tree. The previous site may be the sole recovery
+# copy if an earlier swap stopped between renames.
+if [[ -d dist && -d dist.previous && ! -L dist.previous ]]; then
+    mv dist.previous "$2/dist"
+    echo "==> Reusing previous CN server tree"
+fi
+PREPARE
+        # Compare bytes even when a rebuild restores timestamps. Delete only
+        # in this private tree. Never write in-place across shared hard links.
+        rsync -rcz --stats --delete-excluded --exclude=.DS_Store --link-dest=../../dist \
+            --rsync-path="umask 077 && rsync" \
             "$DIST_DIR/" "$SSH_HOST:$REMOTE_DIR/$stage/dist/" || {
                 local status=$?
                 ssh "$SSH_HOST" "rm -rf -- '$REMOTE_DIR/$stage'" || echo "Incomplete stage: $stage" >&2
@@ -224,7 +243,8 @@ deploy_server_dist() {
         scp "$ARCHIVE_PATH" "${SSH_HOST}:${REMOTE_DIR}/$stage.zip"
     fi
 
-    echo "==> Replacing remote dist/"
+    echo "==> CN transfer finished in $((SECONDS - started))s, replacing remote dist/"
+    started=$SECONDS
     ssh "$SSH_HOST" bash -s -- "$REMOTE_DIR" "$stage" "$RSYNC" <<'REMOTE_SCRIPT'
 set -euo pipefail
 
@@ -232,8 +252,17 @@ cd "$1"
 umask 077
 stage="$2"
 next="$stage/dist"
-trap 'rm -rf "$stage" "$stage.zip"' EXIT
+finish_stage() {
+    if [[ ! -e dist && -d dist.previous ]]; then
+        mv dist.previous dist
+    fi
+    rm -rf "$stage" "$stage.zip"
+}
+trap finish_stage EXIT
 if [[ "$3" == 0 ]]; then
+    if [[ ! -e dist && -d dist.previous ]]; then
+        mv dist.previous dist
+    fi
     mkdir -p "$next"
     unzip -q -o "$stage.zip" -d "$next"
 fi
@@ -272,22 +301,31 @@ find "$next" \
     \( -perm 0644 -o -exec chmod 0644 {} + \) -o \
     -type f ! -perm 0600 -exec chmod go-rwx {} +
 
-rm -rf dist.previous
+if [[ -f "$stage/base" ]] && ! cmp -s "$stage/base" dist/.atlos-build.json; then
+    echo "CN site changed during transfer. Recheck the release before publishing." >&2
+    exit 1
+fi
+
+# A ZIP rebuild does not reuse the old tree. For rsync a new backup
+# here means another swap took place while the transfer was running.
+if [[ "$3" == 0 ]]; then
+    rm -rf dist.previous
+elif [[ -e dist.previous || -L dist.previous ]]; then
+    echo "CN backup changed during transfer. Recheck the release before publishing." >&2
+    exit 1
+fi
 if [[ -d dist ]]; then
     mv dist dist.previous
 fi
-
-if mv "$next" dist; then
+mv "$next" dist
+# A ZIP has no shared inodes. Keeping that independent tree would force
+# rsync to relink a full site on the next incremental release.
+if [[ "$3" == 0 ]]; then
     rm -rf dist.previous
-else
-    if [[ -d dist.previous ]]; then
-        mv dist.previous dist
-    fi
-    exit 1
 fi
 REMOTE_SCRIPT
 
-    echo "==> Server dist deployed to ${SSH_HOST}:${REMOTE_DIR}/dist"
+    echo "==> Server dist deployed to ${SSH_HOST}:${REMOTE_DIR}/dist (switch and cleanup $((SECONDS - started))s)"
 }
 
 if [[ "$SERVER_ONLY" == "1" ]]; then

@@ -108,7 +108,9 @@ artifact directory and publication flags. For example, an interrupted
 `pnpm run publish --target org` resumes with
 `pnpm run publish --target org --resume`. Starting without `--resume` starts
 a new publication. Build or preparation failures before a site has a
-checkpoint require a fresh run.
+checkpoint require a fresh run. A failed build leaves the previous retry
+record intact until the next publication starts. Resume still needs the
+matching artifact and remote release ID.
 
 The local journal in `.release-work/` records the next step per site.
 A failed upload can retry its storage stage. A completed upload skips directly
@@ -292,9 +294,13 @@ keep a cancelled CLI running beyond the six-second shutdown deadline.
 
 Remote state becomes `publishing` before uploads begin. After the site
 transport succeeds and the local receipt is saved, the state becomes
-`ready`. The CLI reports these milestones separately. Post-deploy HTTP
+`ready`. Before activating entrypoints, the publisher rechecks the release
+ID after the storage upload. If another release has taken over, inspect the
+new baseline and refresh the candidate. Same-site writers still need to
+coordinate. The CLI reports these milestones separately. Post-deploy HTTP
 checks run only with `--verify-live`. Failures emit a warning and leave
-the successful publication intact. Standalone composition still requires
+the successful publication intact. Live checks compare the HTML first and
+then verify unique bundle URLs in batches of eight. Standalone composition still requires
 the live baseline to match before changing any remote files. An incomplete
 publication cannot serve as an app baseline. An already submitted Pages deployment or remote SSH
 operation may still complete after the local command is cancelled; cancellation
@@ -432,14 +438,25 @@ source artifact.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.
-Keep SSH keys in local SSH configuration. The unified CN workflow uses rsync
-on both hosts over SSH. It compares file contents, hard-links identical files
-from the active tree into a fresh staging directory on the same filesystem
-and transfers changes. Removed paths stay out of the new release. The existing
-legacy Layers JSON, permission normalization and swap rollback still apply.
+Keep SSH keys in local SSH configuration. CN uses rsync over SSH to compare
+file contents and hard-link identical files from the active tree. After a
+successful sync the old site remains as `dist.previous` until the next sync,
+which moves it into a private staging directory and updates it there. This
+reuses the previous links. Only the staged tree is reconciled, including
+removals. The server needs room for changed bytes in both versions. Never
+edit either tree in place, as unchanged files can share an inode.
+
+Before the swap the server checks that the active build receipt still matches
+the start of the sync. A failed final rename restores the prior site. An
+interrupted swap that left only `dist.previous` is repaired on the next run.
+The backup covers the server files alone. Use the archived artifact to roll
+back OSS and the release state as well. The legacy Layers
+JSON and permission rules still apply. The CLI times transfer and switch
+separately.
 Use `--reconcile` for a full storage scan and ZIP transfer. The low-level
 script also defaults to ZIP, and old tile manifests requiring cleanup use ZIP
-automatically, as do clients without rsync. The remote account needs write
+automatically, as do clients without rsync. ZIP releases discard the previous
+tree after switching, so the next rsync starts cold. The remote account needs write
 access, Bash, rsync and unzip.
 If using an interface-specific SSH route, use the same route for rsync
 and the final SSH swap. The OSS upload has its own network connection.

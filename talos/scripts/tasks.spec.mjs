@@ -409,6 +409,15 @@ test('CN retries the server switch without OSS and refuses stale progress', asyn
     const deploy = ['deploy', '--target', 'cn'];
     await assert.rejects(runTask(deploy, f), AggregateError);
     assert.equal(countScript(f.calls, 'publish-oss.js'), 1);
+    // A new candidate that fails before upload must not erase the existing
+    // server-only retry while the original build is still available.
+    await assert.rejects(runTask(deploy, {
+        ...f, execute: async (command, args, opts) => {
+            if (opts.env.SEO_PUBLIC_OUT_DIR) throw new Error('new candidate failed');
+            return f.execute(command, args, opts);
+        },
+    }), AggregateError);
+    assert.equal(countScript(f.calls, 'publish-oss.js'), 1);
     f.calls.length = 0;
     fail = false;
     const resume = [...deploy, '--resume'];
@@ -426,6 +435,22 @@ test('CN retries the server switch without OSS and refuses stale progress', asyn
     await runTask(resume, f);
     assert.equal(f.calls.length, 1);
     assert.ok(f.calls[0].args.includes('--server-only'));
+});
+
+test('a superseded upload cannot switch CN or Pages entrypoints', async (t) => {
+    for (const [target, upload] of [['cn', 'publish-oss.js'], ['org', 'publish-R2.js']]) {
+        const f = await fixture(t);
+        await runTask(['build', '--target', target], f);
+        const replacement = { id: 'another-release', status: 'ready' };
+        const execute = async (command, args, opts) => {
+            await f.execute(command, args, opts);
+            if (args.includes('./scripts/' + upload)) f.states.set(target + '-prod', replacement);
+        };
+        await assert.rejects(runTask(['publish', '--target', target], { ...f, execute }), /Another publication/);
+        assert.equal(countScript(f.calls, upload), 1);
+        assert.equal(f.live.size, 0);
+        assert.deepEqual(f.states.get(target + '-prod'), replacement);
+    }
 });
 
 test('a failed CN rebuild preserves the last site for an independent app release', async (t) => {
@@ -910,6 +935,26 @@ test('CN swaps readable ZIP and incremental releases and leaves non-public files
     assert.equal(await mode(path.join(live, '.atlos-build.json')), 0o600);
     await assert.rejects(fs.access(path.join(live, 'assets/main.js')), { code: 'ENOENT' });
     await assert.rejects(fs.access(path.join(live, 'assets/.DS_Store')), { code: 'ENOENT' });
+    const previous = path.join(remote, 'dist.previous');
+    assert.equal(await fs.readFile(path.join(previous, 'index.html'), 'utf8'), 'next release');
+    await f.write(path.join(dist, tile), 'changed tile');
+    await f.write(path.join(previous, 'assets/.DS_Store'));
+    run('--rsync');
+    // Reused paths must not leak from the older tree. Replacing a shared
+    // hard link must also leave the previous release's bytes intact.
+    assert.equal(await fs.readFile(path.join(live, tile), 'utf8'), 'changed tile');
+    assert.equal(await fs.readFile(path.join(previous, tile), 'utf8'), 'next release');
+    await assert.rejects(fs.access(path.join(live, 'assets/main.js')), { code: 'ENOENT' });
+    await assert.rejects(fs.access(path.join(live, 'assets/.DS_Store')), { code: 'ENOENT' });
+
+    // Fail the second rename after the live directory has moved away.
+    const mv = path.join(bin, 'mv');
+    await f.write(mv, '#!/bin/sh\ncase "$1" in .dist-next.*/dist) exit 9;; esac\nexec /bin/mv "$@"\n');
+    await fs.chmod(mv, 0o755);
+    await f.write(entry, 'unpublished');
+    assert.throws(() => run('--rsync'), { status: 9 });
+    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), changed);
+    await fs.unlink(mv);
     await fs.unlink(path.join(live, 'layer/regions/index.json'));
     // Neither a link in the local zip input nor one carried from an old catalog
     // may cross the public swap.

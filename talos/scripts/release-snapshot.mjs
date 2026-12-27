@@ -251,7 +251,7 @@ export async function verifyPublishedSharedAssets(runner, files, info, origin) {
 }
 
 export const verifyLive = async (runner, dir, info, origin) => {
-    const checked = new Set();
+    const assets = new Map();
     for (const name of info.apps) {
         const file = path.posix.join(apps[name], 'index.html');
         const url = new URL(apps[name] ? `/${apps[name]}/` : '/', origin);
@@ -300,10 +300,17 @@ export const verifyLive = async (runner, dir, info, origin) => {
             else if (assetUrl.origin === new URL(origin).origin)
                 local = decodeURIComponent(assetUrl.pathname.slice(1));
             else continue;
-            if (checked.has(assetUrl.href)) continue;
-            checked.add(assetUrl.href);
+            if (assets.has(assetUrl.href)) continue;
             const canRedirect = info.target === 'cn' && name === 'layers' &&
                 assetUrl.origin === url.origin && assetUrl.pathname.startsWith('/layer/assets/');
+            assets.set(assetUrl.href, { assetUrl, canRedirect, host, local });
+        }
+    }
+    // Reject a mismatched entry before fetching bundles. The apps share URLs,
+    // so verify each unique dependency once, with bounded parallel requests.
+    const queue = [...assets.values()];
+    for (let offset = 0; offset < queue.length; offset += 8) {
+        await Promise.all(queue.slice(offset, offset + 8).map(async ({ assetUrl, canRedirect, host, local }) => {
             const init = {
                 headers: { 'Cache-Control': 'no-cache' },
                 redirect: 'error',
@@ -328,7 +335,7 @@ export const verifyLive = async (runner, dir, info, origin) => {
                 throw new Error(
                     `Live asset is missing or differs from the release snapshot: ${assetUrl.href}`,
                 );
-        }
+        }));
     }
 };
 
@@ -498,8 +505,8 @@ export const composeApp = async (runner, options, target, source, state) => {
         ...info,
         appVersions: versions,
     });
-    await verifyArtifact(work, options, target);
-    await verifyReferences(work, info, origin);
+    // The publisher verifies the complete result and computes its inventory
+    // once, after all entrypoint changes and before any remote write.
     return work;
 };
 

@@ -40,7 +40,8 @@ export async function openProgress(runner, options) {
         fs.writeFileSync(temp, JSON.stringify(pending), { mode: 0o600 });
         fs.renameSync(temp, file);
     }
-    if (!options.resume) save();
+    // Leave the preceding retry intact until a new release actually starts.
+    // Builds and artifact checks can fail before any site has a checkpoint.
     return {
         sites: pending.sites,
         record(site, step) {

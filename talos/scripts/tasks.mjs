@@ -636,7 +636,7 @@ const publishTransports = async (runner, options, target, info, changes = '') =>
                     '--dist-dir',
                     dir,
                     ...(!options.reconcile ? ['--rsync'] : []),
-                    ...(options.only === 'server' ? ['--server-only'] : []),
+                    '--server-only',
                 ],
                 env,
             );
@@ -679,25 +679,13 @@ const publish = async (runner, options, target) => {
             console.log('[release] resume only pending stages after checking local and remote release IDs');
             return;
         }
-        if (target === 'cn' && !options.app && options.only === 'all') {
-            await publishTransports(runner, { ...options, only: 'oss' }, target);
-            await publishTransports(runner, { ...options, only: 'server' }, target);
-            return;
-        }
-        await publishTransports(
-            runner,
-            options.app
-                ? {
-                      ...options,
-                      distDir: path.join(
-                          runner.root,
-                          'dist/releases',
-                          `${target}-${options.channel}-COMPOSED`,
-                      ),
-                  }
-                : options,
-            target,
-        );
+        if (options.app)
+            dir = path.join(runner.root, 'dist/releases', `${target}-${options.channel}-COMPOSED`);
+        const transport = { ...options, distDir: dir };
+        if (target === 'cn' && options.only === 'all') {
+            await publishTransports(runner, { ...transport, only: 'oss' }, target);
+            await publishTransports(runner, { ...transport, only: 'server' }, target);
+        } else await publishTransports(runner, transport, target);
         return;
     }
     // Reject invalid artifacts before contacting storage.
@@ -759,13 +747,18 @@ const publish = async (runner, options, target) => {
     });
     const fullScan = !step || step.stage === 'upload' ? !inventory : step.fullScan;
     const record = stage => runner.progress?.record(target, { stage, digest: fingerprint, id, fullScan, baseline });
+    const checkPending = async () => {
+        const current = await store.read();
+        if (current?.id !== id || current.status !== 'publishing')
+            throw new Error(`Another publication replaced this release. Recheck ${target} before publishing.`);
+    };
     if (!step) {
         runner.signal?.throwIfAborted();
         await store.write({ status: 'publishing', id, assets: protectedAssets });
         record('upload');
     }
     const transport = { ...options, distDir: dir };
-    if (!runner.progress) {
+    if (options.only !== 'all') {
         await publishTransports(runner, transport, target, info);
     } else {
         if (!step || step.stage === 'upload') {
@@ -778,6 +771,9 @@ const publish = async (runner, options, target) => {
             }
         }
         if (step?.stage !== 'finalize') {
+            // Resource uploads may take minutes. Do not activate a stale site
+            // if another publisher took over in the meantime.
+            await checkPending();
             await publishTransports(runner, { ...transport, only: target === 'cn' ? 'server' : 'pages' }, target, info);
             record('finalize');
         }
@@ -798,9 +794,7 @@ const publish = async (runner, options, target) => {
         state.assets = options.app
             ? protectedAssets
             : retireReleaseAssets(protectedAssets, assets, now);
-        const current = await store.read();
-        if (current?.id !== id || current.status !== 'publishing')
-            throw new Error('Another publication replaced this release. Refusing to finalize it.');
+        await checkPending();
         await store.write(state);
         console.log(`[release] ${target}: ready`);
         if (options.verifyLive) runner.afterPublish.push(async () => {
@@ -822,6 +816,7 @@ const publish = async (runner, options, target) => {
         });
     } else {
         runner.signal?.throwIfAborted();
+        await checkPending();
         await store.write({ status: 'partial', id, assets: protectedAssets });
     }
 };
