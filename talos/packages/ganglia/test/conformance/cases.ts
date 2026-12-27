@@ -22,6 +22,7 @@ export type Observation =
 // response must fail even if both execution loops produce the same short list.
 const flightTime = 2 * Math.sqrt((2 * 2) / 10) + 0.2;
 const shortRun = Math.sqrt(5 ** 2 + 2 * 0.05) - 5;
+const rampRise = -0.095 + 0.3 * (Math.SQRT2 - 1);
 // Successful entries are movement seconds. The pickup goal is entered
 // 1.9 metres into a four metre flight during its apex dwell.
 const required: Record<string, { reason: string } | { elapsed: number }> = {
@@ -40,6 +41,7 @@ const required: Record<string, { reason: string } | { elapsed: number }> = {
   'settle-from-teleport': { elapsed: 2 / 5 },
   'buried-teleport': { elapsed: Math.hypot(2, 0.005) / 5 },
   'low-riser': { elapsed: 0.4044843941971038 },
+  'slope-junction': { elapsed: Math.hypot(0.06, rampRise) / 5 },
   'pickup-then-expiry': { elapsed: 1 / 5 + 2 / 10 + 1 / 5 },
   overrun: { reason: 'after-goal' },
   'outside-run-cap': { reason: 'flight' },
@@ -145,12 +147,20 @@ const terrace = (shelves: [Vec3[], Vec3[]]): PhysicalInput => ({
   collision: { positions: shelves.flat(2), indices: [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6] },
 });
 const ledge = terrace([floors(0, 5, 4), floors(4.5, 0, 10)]);
+const incline = terrace([floors(-2, 0, 0), floors(0, 0, 2).map(([x, , z]) => [x, x, z])]);
+incline.movement = { ...physical.movement, stepUp: 0.1 };
 // Only the upper face is navigable. Its voxel height already includes
 // 5 mm of clearance. The lower mesh would put the body through that face.
 const buried = terrace([floors(-2, 0, 2), floors(-2, 0.25, 2)]);
 buried.ground.build = { cellHeight: 0.05 };
 buried.ground.surfaces = [{ id: 'voxel', vertices: floors(-2, 0.255, 2) }];
 export const scenarios = [
+  plan(
+    'slope-junction',
+    point(-0.155),
+    [{ ...walk(-0.095), to: point(-0.095, 0.005 + rampRise) }],
+    incline,
+  ),
   plan('buried-teleport', point(-1), [{ ...walk(1), to: point(1, 0.255) }], buried),
   plan(
     'low-riser',

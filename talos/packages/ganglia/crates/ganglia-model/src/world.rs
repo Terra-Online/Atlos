@@ -1013,6 +1013,21 @@ impl World {
             self.support_search,
         )
     }
+    // At a slope junction the capsule can switch tangent faces well ahead
+    // of its centre. Certify a continuous chain of face contacts there.
+    // A rounded ledge without those faces still needs the full step limit.
+    fn joined_faces(&self, a: Point, b: Point) -> bool {
+        if self.support_span([a, b], true) {
+            return true;
+        }
+        if horizontal(a, b) <= STANDING_OFFSET {
+            return false;
+        }
+        let Some(mid) = self.standing(lerp(a, b, 0.5)) else {
+            return false;
+        };
+        self.joined_faces(a, mid) && self.joined_faces(mid, b)
+    }
     fn sample_walk(&self, from: Point, to: Point) -> Result<Segment, MotionError> {
         let (_, top) = self.supported_feet(to).ok_or(MotionError::Support)?;
         // Sample at v1 footprint spacing. The rounded contact at a low rim
@@ -1029,7 +1044,7 @@ impl World {
             };
             // The foot sphere can touch the higher surface before a vertical
             // correction. Check the actual ledge even when its lip is rounded.
-            if !self.step_allowed(height - surface) && !self.support_span([previous, feet], true) {
+            if !self.step_allowed(height - surface) && !self.joined_faces(previous, feet) {
                 return Err(MotionError::Step);
             }
             surface = height;
@@ -1114,7 +1129,7 @@ impl World {
         }
         [self.sample_walk(a, b).ok(), self.sample_walk(b, a).ok()]
     }
-    pub fn walk_segment(&self, points: Vec<Point>) -> Option<Segment> {
+    pub(crate) fn walk_segment(&self, points: Vec<Point>) -> Option<Segment> {
         let mut times = vec![0.];
         for (i, pair) in points.windows(2).enumerate() {
             let rise = pair[1][1] - pair[0][1];

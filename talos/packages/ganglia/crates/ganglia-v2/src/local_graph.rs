@@ -43,14 +43,21 @@ fn heading([x, _, z]: Point) -> u8 {
     (u8::from(x < 0.) << 2) | (u8::from(z < 0.) << 1) | u8::from(x.abs() < z.abs())
 }
 
-fn add_walk(world: &World, edges: &mut [Vec<Edge>], from: usize, to: usize, walk: Arc<Segment>) {
-    let reverse = world.walk_segment(walk.points.iter().rev().copied().collect());
-    edges[from].push(Edge { to, action: walk });
-    if let Some(reverse) = reverse {
-        edges[to].push(Edge {
-            to: from,
-            action: Arc::new(reverse),
-        });
+fn has_walk(edges: &[Vec<Edge>], from: usize, to: usize) -> bool {
+    edges[from]
+        .iter()
+        .any(|e| e.to == to && e.action.mode == "walk")
+}
+
+fn add_walk(edges: &mut [Vec<Edge>], from: usize, to: usize, pair: [Option<Arc<Segment>>; 2]) {
+    // A rounded rim can be directional without a vertical corner in its
+    // trace. Insert only the directions certified by the motion model.
+    for ((a, b), walk) in [(from, to), (to, from)].into_iter().zip(pair) {
+        if let Some(action) = walk
+            && !has_walk(edges, a, b)
+        {
+            edges[a].push(Edge { to: b, action });
+        }
     }
 }
 
@@ -213,10 +220,10 @@ pub(super) fn build(
                 .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
             candidates.dedup();
             for &(_, from, to) in candidates.iter().take(3) {
-                let (walk, checked) = proofs.walk(world, nodes[from], nodes[to]);
+                let (walk, checked) = proofs.walk_pair(world, nodes[from], nodes[to]);
                 *attempts += 1;
                 *physical += usize::from(checked);
-                if let Some(walk) = walk {
+                if walk.iter().any(Option::is_some) {
                     *chosen = Some((from, to, walk));
                     break;
                 }
@@ -227,7 +234,7 @@ pub(super) fn build(
         stats.walk_candidates += attempts;
         stats.walk_proofs += physical;
         if let Some((from, to, walk)) = chosen {
-            add_walk(world, &mut edges, from, to, walk);
+            add_walk(&mut edges, from, to, walk);
         }
     }
 
@@ -272,28 +279,28 @@ pub(super) fn build(
     }
     let mut shortcuts: Vec<_> = by_crossing
         .into_values()
-        .map(|(_, from, to)| (from, to, (None, false), None))
+        .map(|(_, from, to)| (from, to, ([None, None], false), [None, None]))
         .collect();
     shortcuts.sort_unstable_by_key(|row| (row.0, row.1));
     parallel_rows(proofs, &mut shortcuts, |_, (from, to, result, air)| {
-        *result = proofs.walk(world, nodes[*from], nodes[*to]);
-        if result.0.is_none() {
-            *air = Some([
-                proofs.flying(world, nodes[*from], nodes[*to], boosts),
-                proofs.flying(world, nodes[*to], nodes[*from], boosts),
-            ]);
+        *result = proofs.walk_pair(world, nodes[*from], nodes[*to]);
+        if result.0[0].is_none() {
+            air[0] = Some(proofs.flying(world, nodes[*from], nodes[*to], boosts));
+            if result.0[1].is_none() {
+                air[1] = Some(proofs.flying(world, nodes[*to], nodes[*from], boosts));
+            }
         }
     });
     stats.walk_candidates += shortcuts.len();
     let mut shortcut_flights = Vec::new();
     for (from, to, (walk, checked), air) in shortcuts {
         stats.walk_proofs += usize::from(checked);
-        if let Some(walk) = walk {
-            add_walk(world, &mut edges, from, to, walk);
+        if walk.iter().any(Option::is_some) {
+            add_walk(&mut edges, from, to, walk);
             stats.shortcut_pairs += 1;
         }
-        if let Some(air) = air {
-            for ((from, to), (action, checked)) in [(from, to), (to, from)].into_iter().zip(air) {
+        for ((from, to), flight) in [(from, to), (to, from)].into_iter().zip(air) {
+            if let Some((action, checked)) = flight {
                 stats.flight_trials += 1;
                 stats.flight_proofs += usize::from(checked);
                 shortcut_flights.push((from, to, action));
@@ -440,10 +447,10 @@ pub(super) fn build(
                     && dot(incoming, [delta[0], 0., delta[2]])
                         >= (std::f64::consts::PI / 6.).cos() * length * delta[0].hypot(delta[2])
             };
-            let available = edges[from]
+            let available = neighbours[from]
                 .iter()
-                .filter(|e| e.action.mode == "walk" && aligned(e.to))
-                .map(|e| distance(nodes[from], nodes[e.to]))
+                .filter(|&&(_, to)| aligned(to) && has_walk(&edges, to, from))
+                .map(|&(length, _)| length)
                 .fold(0., f64::max);
             for &(length, to) in neighbours[from]
                 .iter()
@@ -456,10 +463,11 @@ pub(super) fn build(
                 if length <= 1e-9 || walks.iter().any(|(next, _)| *next == to) {
                     continue;
                 }
-                let (walk, checked) = proofs.walk(world, nodes[from], nodes[to]);
+                let (walk, checked) = proofs.walk_pair(world, nodes[from], nodes[to]);
                 *attempts += 1;
                 *physical += usize::from(checked);
-                if let Some(walk) = walk {
+                // The approach must reach the takeoff, even on a one-way ledge.
+                if walk[1].is_some() {
                     walks.push((to, walk));
                     break;
                 }
@@ -470,12 +478,7 @@ pub(super) fn build(
         stats.walk_candidates += attempts;
         stats.walk_proofs += physical;
         for (to, walk) in walks {
-            if !edges[from]
-                .iter()
-                .any(|edge| edge.to == to && edge.action.mode == "walk")
-            {
-                add_walk(world, &mut edges, from, to, walk);
-            }
+            add_walk(&mut edges, from, to, walk);
         }
     }
     Graph {
@@ -553,26 +556,27 @@ pub(super) fn terminal_runups(
                 && dot(approach, [axis[0], 0., axis[2]])
                     >= (std::f64::consts::PI / 6.).cos() * length * axis[0].hypot(axis[2])
         };
-        let available = edges[from]
-            .iter()
-            .filter(|e| e.action.mode == "walk" && aligned(nodes[e.to]))
-            .map(|e| distance(source, nodes[e.to]))
-            .fold(0., f64::max);
+        let mut available: f64 = 0.;
         let mut candidates = Vec::new();
         index.query(Bounds::points(&[source]).expand(LOCAL_EDGE_RANGE), |to| {
             let length = distance(source, nodes[to]);
-            if groups[from] == groups[to] && length > available && aligned(nodes[to]) {
-                candidates.push((length, to));
+            if aligned(nodes[to]) {
+                if has_walk(edges, to, from) {
+                    available = available.max(length);
+                } else if groups[from] == groups[to] {
+                    candidates.push((length, to));
+                }
             }
             false
         });
+        candidates.retain(|&(length, _)| length > available);
         candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, to) in candidates.into_iter().take(4) {
-            let (walk, checked) = proofs.walk(world, source, nodes[to]);
+            let (walk, checked) = proofs.walk_pair(world, source, nodes[to]);
             stats.walk_candidates += 1;
             stats.walk_proofs += usize::from(checked);
-            if let Some(walk) = walk {
-                add_walk(world, edges, from, to, walk);
+            if walk[1].is_some() {
+                add_walk(edges, from, to, walk);
                 break;
             }
         }
