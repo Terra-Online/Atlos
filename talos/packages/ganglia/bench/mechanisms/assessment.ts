@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { StartResolution } from '#@/bench/mechanisms/query.ts';
 import type { Case } from '#@/bench/mechanisms/suite.ts';
+import { checkedExecution, type Execution } from '#@/bench/navigation/evidence.ts';
 import { classify } from '#@/bench/outcome.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
@@ -16,14 +17,14 @@ import { projectPoint } from '#@/src/model/support.ts';
 import type { RouteQuery, RouteResult, RouteEvent } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 
+const requiresRejection = (assertion: string) =>
+  assertion === 'no-complete-route-from-unavailable-arrival' ||
+  assertion === 'uncovered-target-cannot-be-complete';
+
 export function expectation(c: Case): 'complete' | 'reject' | 'constraint' {
   if (c.expected !== undefined) return c.expected;
   // Flat manifests encode expectations in assertions and group names.
-  if (
-    c.assertions.includes('no-complete-route-from-unavailable-arrival') ||
-    c.assertions.includes('uncovered-target-cannot-be-complete')
-  )
-    return 'reject';
+  if (c.assertions.some(requiresRejection)) return 'reject';
   return c.group === 'boundary-and-rejection' ? 'constraint' : 'complete';
 }
 /** Expected rejection and mechanism constraints do not change the search outcome. */
@@ -90,7 +91,13 @@ function singleConveyorPose(
   return false;
 }
 
-export function exercised(c: Case, result: RouteResult, input?: Pick<PhysicalInput, 'devices'>) {
+type Exercise = { assertion: string; status: 'unassessed' | 'exercised' | 'not-exercised' };
+
+export function exercised(
+  c: Case,
+  result: RouteResult,
+  input?: Pick<PhysicalInput, 'devices'>,
+): Exercise[] {
   const route = result.route;
   const used = new Set<string>();
   if (route.status === 'complete' && input)
@@ -171,6 +178,87 @@ export function exercised(c: Case, result: RouteResult, input?: Pick<PhysicalInp
       };
     });
 }
+
+type Verdict = 'met' | 'violated' | 'unassessed';
+type Evidence = {
+  population: 'suite' | 'negative-control';
+  execution?: Execution;
+  constraints?: Readonly<Record<string, Verdict>>;
+};
+
+/** Search and expectation are the historical measurements. Only independent
+ * replay supplies execution cost and decisions about physical constraints. */
+export function assessMechanism(
+  c: Case,
+  result: RouteResult & {
+    diagnostics: { mechanism?: Pick<Partial<PhysicalOutcome>, 'missingCoverage' | 'exercise'> };
+  },
+  evidence: Evidence,
+) {
+  const search = classify(result);
+  const matches = matchesExpectation(c, result);
+  const route = result.route.status === 'complete' && !result.partial ? result.route : undefined;
+  // classify() reserves success for a complete, non-partial route.
+  const measurement =
+    search === 'success'
+      ? ({ search, partial: false, cost: route!.cost } as const)
+      : ({ search, partial: !!result.partial } as const);
+  const available = c.query.starts.some(
+    (start) => start.id === route?.start && start.state === 'available',
+  );
+  const diagnostics = result.diagnostics.mechanism;
+  const capped = c.assertions.includes('uncovered-target-cannot-be-complete');
+  const missing = diagnostics?.missingCoverage || result.reason?.startsWith('input-unavailable:');
+  let execution = checkedExecution(
+    evidence.execution ?? { status: missing ? 'missing-input' : 'unassessed' },
+  );
+  if (route && !available) execution = { status: 'rejected' };
+  if (!route && execution.status === 'valid') execution = { status: 'unassessed' };
+  const exercise = exercised(c, result).map<Exercise>((observation) => {
+    const { assertion } = observation;
+    if (!route) return { assertion, status: 'unassessed' };
+    const recorded = diagnostics?.exercise?.find((o) => o.assertion === assertion);
+    if (recorded) return recorded;
+    // Contact with a placed box needs source geometry retained by the worker.
+    if (
+      route.placements?.length &&
+      (assertion.endsWith('box-placement') || assertion.endsWith('distinct-used-boxes'))
+    )
+      return { assertion, status: 'unassessed' };
+    return observation;
+  });
+  const constraint = (assertion: string): Verdict => {
+    if (route && assertion === 'choose-only-available-arrival')
+      return available ? 'met' : 'violated';
+    if (assertion === 'report-coverage-gap-separately-from-blocked' && diagnostics?.missingCoverage)
+      return 'met';
+    if (requiresRejection(assertion)) {
+      if (route) return 'violated';
+      return matches ? 'met' : 'unassessed';
+    }
+    // Diagnostics such as unsupported source reasons can be judged even on a miss.
+    return evidence.constraints?.[assertion] ?? 'unassessed';
+  };
+  const constraints = c.assertions
+    .filter((a) => !a.startsWith('exercise:'))
+    .map((assertion) => ({ assertion, status: constraint(assertion) }));
+  return {
+    id: c.id,
+    comparison: capped ? ('historical-window' as const) : evidence.population,
+    ...measurement,
+    reason: result.reason,
+    expectation: expectation(c),
+    matchesExpectation: matches,
+    execution,
+    exercise,
+    constraints,
+    unassessed: {
+      exercise: exercise.filter((o) => o.status === 'unassessed').length,
+      constraints: constraints.filter((o) => o.status === 'unassessed').length,
+    },
+  };
+}
+
 export type PhysicalOutcome = {
   originalQuery?: RouteQuery;
   resolvedQuery?: RouteQuery;
