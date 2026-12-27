@@ -5,7 +5,7 @@ import { serveWorker } from '#@/bench/adapters/ganglia-v1/worker-host.ts';
 import { readWorld } from '#@/bench/scoring/world.ts';
 import { sourceHash } from '#@/bench/source.ts';
 import { createTimings } from '#@/bench/timings.ts';
-import { prepareMotion } from '#@/src/model/native.ts';
+import { motionBinding } from '#@/src/model/native.ts';
 import { sha256 } from '#@/src/scene-pack.ts';
 import {
   gangliaV2Defaults,
@@ -16,7 +16,7 @@ import {
 serveWorker(async (setup) => {
   const started = performance.now();
   const { physical, scene, source, digest, inputBytes } = await readWorld(setup.dataRoot);
-  const { binding: motionBinding } = prepareMotion(physical);
+  const binding = motionBinding(physical);
   const inputLoadMs = performance.now() - started;
   const v2 = setup.config.algorithm === 'ganglia-v2';
   const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -32,7 +32,7 @@ serveWorker(async (setup) => {
       : {}),
     verifyInputs() {},
     metadata: {
-      motionBinding,
+      motionBinding: binding,
       scene,
       source,
       hashes: { physical: digest },

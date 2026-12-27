@@ -15,6 +15,7 @@ import {
 } from '#@/bench/scoring/score.ts';
 import type { Case } from '#@/bench/suite.ts';
 import type { prepareMotion, Execution, Plan, Request } from '#@/src/model/native.ts';
+import { planFromRoute } from '#@/src/model/plan.ts';
 import { sha256 } from '#@/src/scene-pack.ts';
 import type { RouteResult } from '#@/src/solver/contract.ts';
 
@@ -24,19 +25,49 @@ export interface Motion {
 }
 export interface Publication {
   atMs: number;
-  result: RouteResult & { plan?: Plan };
+  result: RouteResult;
 }
 
 const digest = (value: unknown) => sha256(Buffer.from(canonicalJson(value)));
+const point = routeQuerySchema.shape.goal;
+const pair = z.tuple([z.number(), z.number()]);
+const controls = z.strictObject({
+  from: point.optional(),
+  to: point,
+  sprint: z.boolean(),
+  dash: z.boolean(),
+});
+const flight = controls.extend({
+  takeoff: z.enum(['run', 'sprint']).optional(),
+  boost: z.string().min(1).optional(),
+});
 const planSchema: z.ZodType<Plan> = z.strictObject({
   start: z.string().min(1),
+  placements: z.array(z.strictObject({ device: z.string().min(1), position: point })).optional(),
   actions: z.array(
-    z.strictObject({
-      mode: z.enum(['walk', 'jump', 'drop', 'launch', 'rope', 'ride']),
-      to: routeQuerySchema.shape.goal,
-      sprint: z.boolean(),
-      dash: z.boolean(),
-    }),
+    z.discriminatedUnion('mode', [
+      controls.extend({ mode: z.literal('walk') }),
+      controls.extend({ mode: z.enum(['rope', 'launch', 'ride']), connection: z.string().min(1) }),
+      flight.extend({
+        mode: z.enum(['jump', 'drop']),
+        control: z
+          .union([
+            z.strictObject({ horizontalSplit: z.number() }),
+            z.strictObject({ horizontalWaypoint: pair }),
+          ])
+          .optional(),
+      }),
+      flight.extend({
+        mode: z.literal('run-off'),
+        control: z
+          .strictObject({
+            exit: pair,
+            speedFraction: z.number(),
+            terminal: z.enum(['average', 'balanced', 'fast']),
+          })
+          .optional(),
+      }),
+    ]),
   ),
 });
 const entry = z.strictObject({
@@ -52,34 +83,6 @@ const verdict = (result: Execution) =>
       ? { status: 'valid', cost: result.cost }
       : { status: result.status === 'missing' ? 'missing-input' : result.status },
   );
-
-// A single scheduled walking chord carries the endpoint and both control
-// decisions. Display samples alone cannot establish a plan or a flight aim.
-function controls(result: Publication['result']): Plan | undefined {
-  if (result.plan !== undefined) return result.plan;
-  const { route } = result;
-  if (
-    route.status !== 'complete' ||
-    route.placements?.length ||
-    result.supportBoxes?.length ||
-    route.schedule?.length !== 1
-  )
-    return;
-  const [{ segments, allowSprint, allowDash }] = route.schedule;
-  const [step] = segments;
-  if (
-    segments.length !== 1 ||
-    step.mode !== 'walk' ||
-    step.points.length !== 2 ||
-    step.traversal ||
-    step.connection
-  )
-    return;
-  return {
-    start: route.start,
-    actions: [{ mode: 'walk', to: step.points[1], sprint: allowSprint, dash: allowDash }],
-  };
-}
 
 /** A reference is a replayable witness, never a trusted scalar. Snapshot it
  * before dispatch so discoveries can change only the following evaluation. */
@@ -148,7 +151,7 @@ export async function prepareScoring(
           deliveries.push({ atMs, execution: { status: 'unassessed' } });
           continue;
         }
-        const parsed = planSchema.safeParse(controls(result));
+        const parsed = planSchema.safeParse(result.plan ?? planFromRoute(result.route));
         if (!parsed.success) {
           terminal = {
             atMs,

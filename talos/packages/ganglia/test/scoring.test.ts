@@ -17,6 +17,7 @@ import { prepareMotion, type Plan } from '#@/src/model/native.ts';
 import { encode } from '#@/src/native.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
 import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
+import { scenarios } from '#@/test/conformance/cases.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const budget = { cutoffMs: 60_000, epsilon: 0.1 };
@@ -67,7 +68,34 @@ const candidate = (atMs: number, plan?: Plan) => ({
     connections: [],
     diagnostics: { truncated: false },
     plan,
-  } satisfies RouteResult & { plan?: Plan },
+  } satisfies RouteResult,
+});
+
+// Interaction begins 1 cm before the centre. A sprint ramps from 5 to
+// 7 m/s in 0.2 s, covering 1.2 m before reaching its steady speed.
+function walkingCost(cost: number | undefined, sprint: boolean) {
+  const distance = 4 - query.interaction!.radius;
+  const movement = sprint ? 0.2 + (distance - 1.2) / 7 : distance / 5;
+  assert.ok(cost !== undefined && Math.abs(cost - (0.25 + movement)) < 1e-8);
+}
+
+test('frozen evidence replays steering and boost controls across the JSON boundary', async () => {
+  const sample = scenarios.find((c) => c.id === 'early-boost-hit')!;
+  const model = prepareMotion(sample.physical);
+  const population = [{ id: sample.id, query: sample.query }];
+  const session = await prepareScoring(world, population, model, budget);
+  const plan = { start: sample.query.starts[0].id, actions: sample.actions };
+  const attempt = { id: sample.id, search: 'success' as const, wallMs: 500 };
+  const first = await session.evaluate(attempt, [candidate(10, plan)]);
+  assert.equal(first.terminal?.status, 'valid');
+  const frozen = session.nextReference();
+  const repeat = await prepareScoring(world, population, model, budget, JSON.parse(encode(frozen)));
+  const measured = await repeat.evaluate(attempt, [candidate(40, plan)]);
+  assert.equal(measured.firstQualityMs, 40);
+  const jump = frozen.entries[0].plan.actions.at(-1)!;
+  assert.equal(jump.mode, 'jump');
+  jump.boost = 'not-active';
+  await assert.rejects(prepareScoring(world, population, model, budget, frozen), /evidence/);
 });
 
 test('real v1 and v2 workers deliver independently playable walks against one frozen reference', async (t) => {
@@ -88,7 +116,7 @@ test('real v1 and v2 workers deliver independently playable walks against one fr
   });
   const { scores } = second.report;
   assert.equal(scores.summary.curve.at(-1)?.quality, 1);
-  assert.equal(scores.rows[0].improvements[0].cost, 0.85);
+  walkingCost(scores.rows[0].improvements[0].cost, true);
   assert.equal(scores.rows[0].firstQualityMs, scores.rows[0].firstValidMs);
   const [walkScore] = scores.rows;
   assert.ok(
@@ -124,7 +152,7 @@ test('reference costs are re-executed and improved plans only affect the next ro
   const attempt = { id: 'walk', search: 'success' as const, wallMs: 500 };
   const row = await session.evaluate(attempt, [candidate(15, walk(false))]);
   assert.equal(row.firstQualityMs, null);
-  assert.equal(row.improvements[0].cost, 1.05);
+  walkingCost(row.improvements[0].cost, false);
   const frozen = session.nextReference();
   const measured = await prepareScoring(
     world,
@@ -134,10 +162,10 @@ test('reference costs are re-executed and improved plans only affect the next ro
     JSON.parse(JSON.stringify(frozen)),
   );
   const better = await measured.evaluate(attempt, [candidate(30, walk(true))]);
-  assert.equal(better.reference, 1.05);
+  walkingCost(better.reference, false);
   assert.equal(better.firstQualityMs, 30);
-  assert.equal(measured.nextReference().entries[0].cost, 0.85);
-  assert.equal(frozen.entries[0].cost, 1.05);
+  walkingCost(measured.nextReference().entries[0].cost, true);
+  walkingCost(frozen.entries[0].cost, false);
   const changed = structuredClone(cases);
   changed[0].query.starts[0].cost = 1;
   await assert.rejects(prepareScoring(world, changed, motion, budget, frozen), /request/i);
@@ -233,10 +261,22 @@ test('unsupported, rejected, partial and late publications cannot supply referen
     candidate(1),
     candidate(2, { ...walk(false), start: 'locked' }),
     { ...partial, result: { ...partial.result, partial: true } },
-    candidate(9, { start: 'player', actions: [{ ...walk(true).actions[0], mode: 'rope' }] }),
+    candidate(9, {
+      start: 'player',
+      actions: [
+        {
+          mode: 'rope',
+          to: query.goal,
+          sprint: false,
+          dash: false,
+          connection: 'rope/lower/upper',
+        },
+      ],
+    }),
     candidate(60_050, walk(true)),
   ]);
-  assert.equal(row.verdicts.unsupported, 2);
+  assert.equal(row.verdicts.unsupported, 1);
+  assert.equal(row.verdicts['missing-input'], 1);
   assert.equal(row.verdicts.rejected, 1);
   assert.equal(row.late, 1);
   assert.equal(row.firstValidMs, null);
@@ -313,10 +353,10 @@ test('a worker timeout preserves an earlier published plan and cannot backfill a
   assert.equal(row.search, 'timeout');
   assert.ok(row.cancellationMs !== undefined && row.cancellationMs >= 0);
   assert.equal(row.improvements.length, 1);
-  assert.equal(row.improvements[0].cost, 1.05);
+  walkingCost(row.improvements[0].cost, false);
   assert.equal(report.scores.summary.curve.at(-1)?.completion, 1);
   assert.equal(row.firstQualityMs, null);
-  assert.equal(nextReference.entries[0].cost, 0.85);
+  walkingCost(nextReference.entries[0].cost, true);
 });
 
 test('prepared workers reject verification against a different physical snapshot before dispatch', async (t) => {
@@ -365,7 +405,7 @@ test('client cancellation preserves delivered candidates, marks the run interrup
   });
   assert.equal(report.benchmarkRun.state.kind, 'interrupted');
   assert.equal(report.scores.rows[0].reason, 'aborted');
-  assert.equal(report.scores.rows[0].improvements[0].cost, 1.05);
+  walkingCost(report.scores.rows[0].improvements[0].cost, false);
   assert.equal(report.scores.rows[1].search, 'not-run');
   assert.equal(report.scores.summary.missingInput, 0);
   assert.throws(() => renderBenchmarkReport(report, report), /interrupted/);
