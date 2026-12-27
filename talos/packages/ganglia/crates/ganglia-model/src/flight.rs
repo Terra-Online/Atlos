@@ -271,6 +271,31 @@ pub fn hit(a: Point, b: Point, goal: Point, interaction: &Interaction) -> Option
     let fraction = fraction.min(far);
     Some((fraction, lerp(a, b, fraction)))
 }
+
+// Interpolating the first root may round just outside a closed volume. Keep
+// an inside witness on this same chord even across JSON conversion.
+pub(crate) fn entry(
+    a: Point,
+    b: Point,
+    goal: Point,
+    interaction: &Interaction,
+) -> Result<Option<(f64, Point)>, MotionError> {
+    let Some((fraction, point)) = hit(a, b, goal, interaction) else {
+        return Ok(None);
+    };
+    let advanced = (fraction + 1e-8 / distance(a, b).max(1e-12)).min(1.);
+    for t in [advanced, fraction]
+        .into_iter()
+        .chain((0..=12).map(|i| (fraction + f64::EPSILON * (1 << i) as f64).min(1.)))
+    {
+        let p = if t == fraction { point } else { lerp(a, b, t) };
+        if hit(p, p, goal, interaction).is_some() {
+            return Ok(Some((t, p)));
+        }
+    }
+    Err(MotionError::Flight)
+}
+
 impl World {
     pub fn collect(&self, start: Point, goal: Point, interaction: &Interaction) -> Option<Segment> {
         let mut model = self.physical.movement.model.clone();
@@ -652,33 +677,7 @@ impl World {
                 let previous = *points.last().unwrap();
                 let mut hit_goal = false;
                 if let Some((goal, interaction)) = self.collection {
-                    if let Some((mut fraction, mut clipped)) =
-                        hit(previous, point, *goal, interaction)
-                    {
-                        // Preserve an inside witness across JSON and different
-                        // floating-point summation orders. This sub-micrometre
-                        // advance remains on the swept chord and within the
-                        // independent first-event tolerance.
-                        let advanced =
-                            (fraction + 1e-8 / distance(previous, point).max(1e-12)).min(1.);
-                        let inside = lerp(previous, point, advanced);
-                        if hit(inside, inside, *goal, interaction).is_some() {
-                            fraction = advanced;
-                            clipped = inside;
-                        }
-                        if hit(clipped, clipped, *goal, interaction).is_none() {
-                            // An interpolated entry can round outside the volume.
-                            // Advance slightly on the chord and require an inside witness.
-                            (fraction, clipped) = (0..=12)
-                                .map(|i| {
-                                    let t = (fraction + f64::EPSILON * (1 << i) as f64).min(1.);
-                                    (t, lerp(previous, point, t))
-                                })
-                                .find(|&(t, p)| {
-                                    t > fraction && hit(p, p, *goal, interaction).is_some()
-                                })
-                                .ok_or(MotionError::Flight)?;
-                        }
+                    if let Some((fraction, clipped)) = entry(previous, point, *goal, interaction)? {
                         point = clipped;
                         let previous_time = *times.last().unwrap();
                         time = previous_time + fraction * (time - previous_time);

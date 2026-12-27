@@ -257,6 +257,17 @@ pub struct Interaction {
     pub facing: Option<Point>,
     pub half_angle: Option<f64>,
 }
+impl Interaction {
+    pub fn valid(&self) -> bool {
+        self.radius >= 0.
+            && self.max_vertical.is_none_or(|v| v >= 0.)
+            && match (self.facing, self.half_angle) {
+                (None, None) => true,
+                (Some([x, _, z]), Some(angle)) => x.hypot(z) > 0. && angle > 0. && angle <= 90.,
+                _ => false,
+            }
+    }
+}
 #[derive(Clone, Deserialize)]
 pub struct Query {
     pub starts: Vec<Arrival>,

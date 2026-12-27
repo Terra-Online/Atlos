@@ -1,11 +1,11 @@
 use crate::{
     Rules,
     devices::{self, Failure},
-    flight::{duration, hit},
+    flight::{duration, entry, hit},
     geometry::distance,
     locomotion::{Controls, Pickup, State, Timeline},
     placement, rides,
-    types::{Arrival, Control, Expiry, Placement, Point, Query, Segment, Steering},
+    types::{Arrival, Control, Expiry, Interaction, Placement, Point, Query, Segment, Steering},
     world::{MotionError, World},
 };
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ pub struct Request {
     pub query: Query,
     pub plan: Plan,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Plan {
     pub start: String,
     #[serde(default)]
@@ -25,7 +25,7 @@ pub struct Plan {
     pub actions: Vec<Action>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     Walk,
@@ -36,15 +36,29 @@ pub enum Mode {
     Launch,
     Ride,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Takeoff {
+    Run,
+    Sprint,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub mode: Mode,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Point>,
     pub to: Point,
     pub sprint: bool,
     pub dash: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub takeoff: Option<Takeoff>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<Steering>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub boost: Option<String>,
 }
 
@@ -87,6 +101,9 @@ pub enum Outcome {
 }
 #[derive(Serialize)]
 pub struct Checkpoint {
+    // One action can emit several segments at dash or boost boundaries.
+    #[serde(skip)]
+    through: usize,
     pub position: Point,
     pub elapsed: f64,
     pub state: State,
@@ -106,6 +123,137 @@ impl Outcome {
 }
 
 impl World {
+    // The sweep is already proven. Only trim a walking chord at a supported
+    // foot, never inside the lift over a riser. Reprice the exact prefix on
+    // the resource clock below instead of interpolating accelerated times.
+    fn ground_entry(
+        &self,
+        segment: &mut Segment,
+        target: Point,
+        g: &Interaction,
+    ) -> Result<(), MotionError> {
+        for i in 1..segment.points.len() {
+            let (a, b) = (segment.points[i - 1], segment.points[i]);
+            let Some((fraction, point)) = entry(a, b, target, g)? else {
+                continue;
+            };
+            if !self
+                .standing(point)
+                .is_some_and(|feet| distance(point, feet) <= 1e-5)
+            {
+                continue;
+            }
+            segment.points.truncate(i + 1);
+            segment.points[i] = point;
+            segment.times.truncate(i + 1);
+            segment.times[i] =
+                segment.times[i - 1] + fraction * (segment.times[i] - segment.times[i - 1]);
+            break;
+        }
+        Ok(())
+    }
+
+    fn replay_flight(
+        &self,
+        position: Point,
+        action: &Action,
+        timeline: &Timeline<'_>,
+        collection: Option<(&Point, &Interaction)>,
+        last: bool,
+    ) -> Result<(Segment, bool), Failure> {
+        let mode = if matches!(action.mode, Mode::Jump) {
+            "jump"
+        } else {
+            "drop"
+        };
+        let mut model = self.physical.movement.model.clone();
+        let sprint = action
+            .takeoff
+            .map_or(action.sprint, |gait| matches!(gait, Takeoff::Sprint));
+        if !sprint {
+            model.max_horizontal_speed = model
+                .max_horizontal_speed
+                .min(self.physical.movement.run_air_speed);
+            model.start_horizontal_speed = model
+                .start_horizontal_speed
+                .map(|v| v.min(model.max_horizontal_speed));
+        }
+        // Airborne collection can finish before an unsupported aim.
+        // A ground landing must sweep to the corrected contact itself.
+        let aim = if collection.is_some() && last {
+            action.to
+        } else {
+            self.landing(action.to).map_err(Failure::Motion)?
+        };
+        let mut expiry = None;
+        let boost = if let Some(id) = &action.boost {
+            let Some((boost, remaining)) = timeline.active().filter(|(b, _)| &b.id == id) else {
+                return Err(Failure::Rejected("boost"));
+            };
+            if mode == "jump"
+                && duration(&model, position[1], aim[1]).is_some_and(|t| t > remaining + 1e-9)
+            {
+                expiry = Some(Expiry {
+                    expire_after: remaining,
+                    expired_horizontal_speed: model.max_horizontal_speed,
+                });
+            }
+            model.max_horizontal_speed *= boost.multiplier;
+            model.start_horizontal_speed = model
+                .start_horizontal_speed
+                .map(|speed| speed * boost.multiplier);
+            Some(boost.clone())
+        } else {
+            None
+        };
+        let control = Control {
+            mode,
+            steering: action.control,
+            expiry: None,
+        };
+        let arc = if matches!(action.mode, Mode::RunOff) {
+            self.run_off(position, aim, collection, model, control)
+        } else if let Some(expiry) = expiry {
+            // A goal reached before expiry completes this action.
+            // Recompute the arc only when it actually needs the
+            // lower speed cap beyond the clock boundary.
+            let early = collection
+                .and_then(|target| {
+                    self.trace_flight(
+                        position,
+                        aim,
+                        Some(target),
+                        model.clone(),
+                        control.clone(),
+                        None,
+                    )
+                    .ok()
+                })
+                .filter(|(flight, hit)| *hit && flight.cost() <= expiry.expire_after + 1e-9);
+            early.map(Ok).unwrap_or_else(|| {
+                self.trace_flight(
+                    position,
+                    aim,
+                    collection,
+                    model,
+                    Control {
+                        expiry: Some(expiry),
+                        ..control
+                    },
+                    None,
+                )
+            })
+        } else {
+            self.trace_flight(position, aim, collection, model, control, None)
+        };
+        let (mut segment, collected) = arc.map_err(Failure::Motion)?;
+        segment.boost = boost;
+        if sprint {
+            segment.required_gait = Some("sprint");
+        }
+        Ok((segment, collected))
+    }
+
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
         let placements = &request.plan.placements;
         let Ok(sources) = placement::sources(self) else {
@@ -139,6 +287,12 @@ impl World {
 
     fn execute_layout(&self, request: &Request, rules: Rules) -> Outcome {
         let Request { query, plan } = request;
+        if query.interaction.as_ref().is_some_and(|g| !g.valid()) {
+            return Outcome::Rejected {
+                reason: "interaction",
+                index: 0,
+            };
+        }
         let mut starts = query.starts.iter().filter(|start| start.id == plan.start);
         let Some(start) = starts.next() else {
             return Outcome::Rejected {
@@ -165,7 +319,34 @@ impl World {
         timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
         let air = query.interaction.as_ref().filter(|g| g.airborne);
+        let ground = query.interaction.as_ref().filter(|g| !g.airborne);
+        let at_goal = |p| ground.is_some_and(|g| hit(p, p, query.goal, g).is_some());
+        if !plan.actions.is_empty() && at_goal(position) {
+            return Outcome::Rejected {
+                reason: "after-goal",
+                index: 0,
+            };
+        }
         for (index, action) in plan.actions.iter().enumerate() {
+            if let Some(from) = action.from
+                && distance(position, from) > 1e-6
+                && !self
+                    .landing(from)
+                    .is_ok_and(|feet| distance(feet, position) <= 1e-6)
+            {
+                return Outcome::Rejected {
+                    reason: "seam",
+                    index,
+                };
+            }
+            if action.takeoff.is_some()
+                && !matches!(action.mode, Mode::Jump | Mode::Drop | Mode::RunOff)
+            {
+                return Outcome::Rejected {
+                    reason: "control",
+                    index,
+                };
+            }
             let last = index + 1 == plan.actions.len();
             let collection = air.map(|g| (&query.goal, g));
             if !matches!(action.mode, Mode::Rope | Mode::Ride | Mode::Launch)
@@ -190,108 +371,7 @@ impl World {
                     }
                 }
                 Mode::Jump | Mode::Drop | Mode::RunOff => {
-                    let mode = if matches!(action.mode, Mode::Jump) {
-                        "jump"
-                    } else {
-                        "drop"
-                    };
-                    let mut model = self.physical.movement.model.clone();
-                    if !action.sprint {
-                        model.max_horizontal_speed = model
-                            .max_horizontal_speed
-                            .min(self.physical.movement.run_air_speed);
-                        model.start_horizontal_speed = model
-                            .start_horizontal_speed
-                            .map(|v| v.min(model.max_horizontal_speed));
-                    }
-                    // Airborne collection can finish before an unsupported aim.
-                    // A ground landing must sweep to the corrected contact itself.
-                    let aim = if collection.is_some() && last {
-                        action.to
-                    } else {
-                        match self.landing(action.to) {
-                            Ok(feet) => feet,
-                            Err(error) => return Outcome::motion(error, index),
-                        }
-                    };
-                    let mut expiry = None;
-                    let boost = if let Some(id) = &action.boost {
-                        let Some((boost, remaining)) =
-                            timeline.active().filter(|(b, _)| &b.id == id)
-                        else {
-                            return Outcome::Rejected {
-                                reason: "boost",
-                                index,
-                            };
-                        };
-                        if mode == "jump"
-                            && duration(&model, position[1], aim[1])
-                                .is_some_and(|t| t > remaining + 1e-9)
-                        {
-                            expiry = Some(Expiry {
-                                expire_after: remaining,
-                                expired_horizontal_speed: model.max_horizontal_speed,
-                            });
-                        }
-                        model.max_horizontal_speed *= boost.multiplier;
-                        model.start_horizontal_speed = model
-                            .start_horizontal_speed
-                            .map(|speed| speed * boost.multiplier);
-                        Some(boost.clone())
-                    } else {
-                        None
-                    };
-                    let control = Control {
-                        mode,
-                        steering: action.control,
-                        expiry: None,
-                    };
-                    let arc = if matches!(action.mode, Mode::RunOff) {
-                        self.run_off(position, aim, collection, model, control)
-                    } else if let Some(expiry) = expiry {
-                        // A goal reached before expiry completes this action.
-                        // Recompute the arc only when it actually needs the
-                        // lower speed cap beyond the clock boundary.
-                        let early = collection
-                            .and_then(|target| {
-                                self.trace_flight(
-                                    position,
-                                    aim,
-                                    Some(target),
-                                    model.clone(),
-                                    control.clone(),
-                                    None,
-                                )
-                                .ok()
-                            })
-                            .filter(|(flight, hit)| {
-                                *hit && flight.cost() <= expiry.expire_after + 1e-9
-                            });
-                        early.map(Ok).unwrap_or_else(|| {
-                            self.trace_flight(
-                                position,
-                                aim,
-                                collection,
-                                model,
-                                Control {
-                                    expiry: Some(expiry),
-                                    ..control
-                                },
-                                None,
-                            )
-                        })
-                    } else {
-                        self.trace_flight(position, aim, collection, model, control, None)
-                    };
-                    let (mut segment, collected) = match arc {
-                        Ok(result) => result,
-                        Err(error) => return Outcome::motion(error, index),
-                    };
-                    segment.boost = boost;
-                    if action.sprint {
-                        segment.required_gait = Some("sprint");
-                    }
-                    Ok((segment, collected))
+                    self.replay_flight(position, action, &timeline, collection, last)
                 }
                 Mode::Rope => action
                     .device()
@@ -305,7 +385,7 @@ impl World {
                     devices::replay_launch(self, id, position, action.to, collection)
                 }),
             };
-            let (segment, airborne) = match result {
+            let (mut segment, airborne) = match result {
                 Ok(step) => step,
                 Err(Failure::Motion(error)) => return Outcome::motion(error, index),
                 Err(Failure::Rejected(reason)) => return Outcome::Rejected { reason, index },
@@ -332,6 +412,18 @@ impl World {
                     return Outcome::motion(error, index);
                 }
             }
+            if segment.mode == "walk"
+                && let Some(g) = ground
+                && let Err(error) = self.ground_entry(&mut segment, query.goal, g)
+            {
+                return Outcome::motion(error, index);
+            }
+            if !last && at_goal(segment.end()) {
+                return Outcome::Rejected {
+                    reason: "after-goal",
+                    index,
+                };
+            }
             let controls = Controls {
                 allow_sprint: action.sprint,
                 allow_dash: action.dash,
@@ -345,6 +437,7 @@ impl World {
             position = segment.end();
 
             steps.push(Checkpoint {
+                through: timeline.segments.len(),
                 position,
                 elapsed: timeline.elapsed,
                 state: timeline.state.clone(),
@@ -359,9 +452,23 @@ impl World {
             &timeline.segments,
             steps.last().is_some_and(|s| s.contact == "air"),
         ) else {
+            // The failing action can precede the final one. Only diagnose
+            // rejected plans, keeping valid replays linear in the route size.
+            let index = steps
+                .iter()
+                .position(|step| {
+                    rides::execution_receipts(
+                        self,
+                        origin,
+                        &timeline.segments[..step.through],
+                        step.contact == "air",
+                    )
+                    .is_none()
+                })
+                .unwrap_or(0);
             return Outcome::Rejected {
                 reason: "contact",
-                index: plan.actions.len().saturating_sub(1),
+                index,
             };
         };
         let reached = match &query.interaction {

@@ -66,6 +66,10 @@ test('replay distinguishes a translated pose from a priced ride on the same sour
   const id = 'moving-ride/conveyor/0';
   const ride = request(0, 6, id);
   const input = conveyor();
+  const overrun = request(0, 6);
+  overrun.plan.actions.push(request(6, 5.9).plan.actions[0]);
+  const [failure] = prepareMotion(input).execute([overrun]);
+  assert.deepEqual(failure, { status: 'rejected', reason: 'contact', index: 0 });
   const [stand, cross, missing] = prepareMotion(input).execute([
     request(2.7, 3.3),
     request(0, 6),

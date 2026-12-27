@@ -15,6 +15,8 @@ type Exit = {
   terminal: 'average' | 'balanced' | 'fast';
 };
 export type Action = {
+  /** Required origin for a scheduled action. Does not move the character. */
+  from?: Vec3;
   /** Requested contact or flight aim before any early collection. */
   to: Vec3;
   sprint: boolean;
@@ -22,8 +24,8 @@ export type Action = {
 } & (
   | { mode: 'walk' }
   | { mode: 'rope' | 'launch' | 'ride'; connection: string }
-  | { mode: 'jump' | 'drop'; boost?: string; control?: Steering }
-  | { mode: 'run-off'; boost?: string; control?: Exit }
+  | { mode: 'jump' | 'drop'; takeoff?: 'run' | 'sprint'; boost?: string; control?: Steering }
+  | { mode: 'run-off'; takeoff?: 'run' | 'sprint'; boost?: string; control?: Exit }
 );
 type Complete = Extract<Route, { status: 'complete' }>;
 export interface Plan {
@@ -56,6 +58,102 @@ export type Execution =
       segments: Segment[];
     }
   | { status: 'rejected' | 'missing' | 'unsupported'; reason: string; index: number };
+
+// A vertical corner belongs to the step proof, not a separate walk that can
+// change floors in place. Keep turns and reversals in the horizontal path.
+function turn(a: Vec3, b: Vec3, c: Vec3) {
+  const x = b[0] - a[0],
+    z = b[2] - a[2],
+    dx = c[0] - b[0],
+    dz = c[2] - b[2];
+  return x * dx + z * dz < 0 || Math.abs(x * dz - z * dx) > 1e-9 * Math.hypot(x + dx, z + dz);
+}
+
+function flightAction(segment: Segment, sprint: boolean, dash: boolean): Action | undefined {
+  const { flight, mode, requiredGait, boost } = segment;
+  if (!flight || flight.control.mode !== mode || distance(flight.start, segment.points[0]) > 1e-6)
+    return;
+  const { exit, speedFraction, terminal, horizontalSplit, horizontalWaypoint } = flight.control;
+  const base = {
+    from: flight.start,
+    to: flight.end,
+    sprint,
+    dash,
+    takeoff: requiredGait ?? ('run' as const),
+    ...(boost && { boost: boost.id }),
+  };
+  if (flight.kind === 'run-off') {
+    if (mode !== 'drop' || horizontalSplit !== undefined || horizontalWaypoint) return;
+    if (exit === undefined && speedFraction === undefined && terminal === undefined)
+      return { ...base, mode: 'run-off' };
+    if (!exit || speedFraction === undefined || !terminal) return;
+    return { ...base, mode: 'run-off', control: { exit, speedFraction, terminal } };
+  }
+  if (
+    exit ||
+    speedFraction !== undefined ||
+    terminal ||
+    (horizontalSplit !== undefined && horizontalWaypoint)
+  )
+    return;
+  const control = horizontalWaypoint
+    ? { horizontalWaypoint }
+    : horizontalSplit !== undefined
+      ? { horizontalSplit }
+      : undefined;
+  return { ...base, mode, control };
+}
+
+/** Extract selected controls, including the aim before an airborne hit. A
+ * sampled trace without its schedule cannot establish the intended inputs. */
+export function planFromRoute(route: Route): Plan | undefined {
+  if (route.status !== 'complete' || !route.points.length) return;
+  const actions: Action[] = [];
+  let position = route.points[0];
+  for (const { segments, allowSprint: sprint, allowDash: dash } of route.schedule ?? []) {
+    for (const segment of segments) {
+      const { mode, points, connection, flight, traversal } = segment;
+      const from = points[0],
+        end = points.at(-1);
+      if (!end || distance(position, from) > 1e-6) return;
+      if (mode === 'walk') {
+        if (traversal || flight || connection) return;
+        let origin = from;
+        for (let i = 1; i < points.length; i++) {
+          const to = points[i];
+          if (i + 1 < points.length && !turn(origin, to, points[i + 1])) continue;
+          if (distance(origin, to) > 1e-9) actions.push({ mode, from: origin, to, sprint, dash });
+          origin = to;
+        }
+      } else if (mode === 'rope' || mode === 'launch') {
+        if (
+          !connection ||
+          (mode === 'launch' && (!flight || traversal || distance(flight.start, from) > 1e-6))
+        )
+          return;
+        actions.push({
+          mode: traversal ? 'ride' : mode,
+          from,
+          to: flight?.end ?? end,
+          sprint,
+          dash,
+          connection,
+        });
+      } else {
+        const action = flightAction(segment, sprint, dash);
+        if (!action) return;
+        actions.push(action);
+      }
+      position = end;
+    }
+  }
+  if (
+    distance(position, route.points.at(-1)!) > 1e-6 ||
+    (!route.schedule?.length && route.segments.length)
+  )
+    return;
+  return { start: route.start, placements: route.placements, actions };
+}
 
 /** Browser-safe playback of the model's timed samples. */
 export function toRoute({

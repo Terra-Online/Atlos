@@ -1,5 +1,6 @@
 import type { CollisionOptions } from '#@/src/collision.ts';
 import type { Vec3, Surface, CollisionGeometry, Portal, Wall } from '#@/src/geometry.ts';
+import type { Plan } from '#@/src/model/plan.ts';
 import type {
   InteractionGoal,
   JumpModel,
@@ -59,6 +60,8 @@ export interface RouteQuery {
 
 export interface RouteResult {
   route: Route;
+  /** Selected controls for independent replay. A preview is never a scored plan. */
+  plan?: Plan;
   connections: GroundConnection[];
   diagnostics: {
     truncated: boolean;
