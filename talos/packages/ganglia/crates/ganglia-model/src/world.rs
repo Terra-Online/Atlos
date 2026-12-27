@@ -906,51 +906,25 @@ impl World {
         }
         false
     }
-    fn walk_chord(&self, a: Point, b: Point) -> bool {
-        let faces = self.support_span([a, b], true);
-        if (!faces && !self.support_span([a, b], false)) || self.blocked(a, b, 0.) {
-            return false;
-        }
-        if faces || self.navigation_only() {
-            return true;
-        }
-        // The edge envelope only proves proximity. Follow the standing-height
-        // check used by the physical model and verify the projected body clears.
-        let radius = self.physical.ground.options.profile.radius;
-        let spacing = (radius / 8.).max(WALK_SAMPLE_MIN);
-        let count = (distance(a, b) / spacing).ceil().max(2.) as usize;
-        (1..count).all(|i| {
-            let point = lerp(a, b, i as f64 / count as f64);
-            let Some(contact) = self.support(point) else {
-                return false;
-            };
-            let height = contact.height;
-            let gap = point[1] - height;
-            if (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&gap) {
-                return true;
-            }
-            let feet = [point[0], height + STANDING_OFFSET, point[2]];
-            (feet[1] - point[1]).abs() <= WALK_TRACE_TOLERANCE && !self.blocked(feet, feet, 0.)
-        })
+    // Only synthetic navigation fixtures lack physical faces to sample.
+    fn navigation_chord(&self, a: Point, b: Point) -> bool {
+        (self.support_span([a, b], true) || self.support_span([a, b], false))
+            && !self.blocked(a, b, 0.)
     }
-    fn walk_projection(&self, point: Point) -> Result<Point, MotionError> {
-        if self.navigation_only() {
-            self.project_range(
-                point,
-                point[1] - self.support_search,
-                point[1] + self.support_search,
-            )
-        } else {
-            self.contact(point)
-        }
+    fn navigation_projection(&self, point: Point) -> Result<Point, MotionError> {
+        self.project_range(
+            point,
+            point[1] - self.support_search,
+            point[1] + self.support_search,
+        )
     }
-    fn append_walk_span(
+    fn append_navigation_span(
         &self,
         a: Point,
         b: Point,
         points: &mut Vec<Point>,
     ) -> Result<(), MotionError> {
-        if self.walk_chord(a, b) {
+        if self.navigation_chord(a, b) {
             points.push(b);
         } else if self.blocked(a, b, 0.)
             && let Some(corner) = self.step_corner(a, b)
@@ -961,9 +935,9 @@ impl World {
                 self.sweep(a, b, 0.)?;
                 return Err(MotionError::Support);
             }
-            let middle = self.walk_projection(lerp(a, b, 0.5))?;
-            self.append_walk_span(a, middle, points)?;
-            self.append_walk_span(middle, b, points)?;
+            let middle = self.navigation_projection(lerp(a, b, 0.5))?;
+            self.append_navigation_span(a, middle, points)?;
+            self.append_navigation_span(middle, b, points)?;
         }
         Ok(())
     }
@@ -999,21 +973,50 @@ impl World {
         (self.physical.ground.options.profile.radius / 4.).max(WALK_SAMPLE_MIN)
     }
     pub fn walk_to(&self, from: Point, target: Point) -> Result<Segment, MotionError> {
-        let (to, top) = self.floor_contact(target)?;
+        let to = self.contact(target)?;
+        self.walk_between(from, to)
+    }
+    fn walk_between(&self, from: Point, to: Point) -> Result<Segment, MotionError> {
         if self.navigation_only() {
             return self
-                .walk_segment(self.walk_trace(from, to)?)
+                .walk_segment(self.navigation_trace(from, to)?)
                 .ok_or(MotionError::Step);
         }
         if horizontal(from, to) < 1e-9 && (from[1] - to[1]).abs() > 1e-7 {
             return Err(MotionError::Step);
         }
-        if self.support_span([from, to], true) && !self.blocked(from, to, 0.) {
+        if self.straight_walk(from, to) {
             return self.walk_segment(vec![from, to]).ok_or(MotionError::Step);
         }
-        // A coarse graph trace can turn a rounded contact into a vertical
-        // step. Replay follows the v1 footprint spacing so the distance and
-        // resource clock depend only on the submitted walk.
+        let continuous = self.walk_support(from, to);
+        // A hole is conclusive only with full coverage. Otherwise sample the
+        // actual swept path so unobserved tiles keep their own verdict.
+        if !continuous
+            && self.coverage_contains(
+                Bounds::points(&[from, to]).expand(self.physical.ground.options.profile.radius),
+            )
+        {
+            return Err(MotionError::Support);
+        }
+        let segment = self.sample_walk(from, to)?;
+        continuous.then_some(segment).ok_or(MotionError::Support)
+    }
+    fn straight_walk(&self, from: Point, to: Point) -> bool {
+        self.support_span([from, to], true) && !self.blocked(from, to, 0.)
+    }
+    fn walk_support(&self, from: Point, to: Point) -> bool {
+        self.support_span_with(
+            [from, to],
+            false,
+            &self.moving_index,
+            &self.moving,
+            self.support_search,
+        )
+    }
+    fn sample_walk(&self, from: Point, to: Point) -> Result<Segment, MotionError> {
+        let (_, top) = self.supported_feet(to).ok_or(MotionError::Support)?;
+        // Sample at v1 footprint spacing. The rounded contact at a low rim
+        // affects distance, acceleration, stamina and the first goal hit.
         let count = (distance(from, to) / self.walk_spacing()).ceil().max(1.) as usize;
         let (_, mut surface) = self.supported_feet(from).ok_or(MotionError::Support)?;
         let mut points = vec![from];
@@ -1047,24 +1050,15 @@ impl World {
             points.push(feet);
             previous = feet;
         }
-        if !self.support_span_with(
-            [from, to],
-            false,
-            &self.moving_index,
-            &self.moving,
-            self.support_search,
-        ) {
-            return Err(MotionError::Support);
-        }
         self.walk_segment(points).ok_or(MotionError::Step)
     }
-    fn walk_trace(&self, a: Point, b: Point) -> Result<Vec<Point>, MotionError> {
+    fn navigation_trace(&self, a: Point, b: Point) -> Result<Vec<Point>, MotionError> {
         let distance_xz = horizontal(a, b);
         if distance_xz < 1e-9 && (a[1] - b[1]).abs() > 1e-7 {
             return Err(MotionError::Step);
         }
         let mut points = vec![a];
-        if self.walk_chord(a, b) {
+        if self.navigation_chord(a, b) {
             points.push(b);
         } else {
             // Start with coarse projections and subdivide where a straight
@@ -1075,7 +1069,7 @@ impl World {
             // samples out of order, then reuse it during the trace build.
             let middle = count / 2;
             let midpoint = if count >= 8 {
-                Some(self.walk_projection(lerp(a, b, middle as f64 / count as f64))?)
+                Some(self.navigation_projection(lerp(a, b, middle as f64 / count as f64))?)
             } else {
                 None
             };
@@ -1087,24 +1081,38 @@ impl World {
                 {
                     midpoint
                 } else {
-                    self.walk_projection(lerp(a, b, i as f64 / count as f64))?
+                    self.navigation_projection(lerp(a, b, i as f64 / count as f64))?
                 };
-                self.append_walk_span(*points.last().unwrap(), point, &mut points)?;
+                self.append_navigation_span(*points.last().unwrap(), point, &mut points)?;
             }
         }
         Ok(points)
     }
+    // Graph vertices already name contacts. Moving the destination to
+    // another floor here would disconnect the following action.
     pub fn walk(&self, a: Point, b: Point) -> Option<Segment> {
-        self.walk_segment(self.walk_trace(a, b).ok()?)
+        self.walk_between(a, b).ok()
     }
-    // Geometry is reversible. Check each directed step after projection so a
-    // forbidden riser cannot be subdivided into smaller nominal steps.
     pub fn walk_pair(&self, a: Point, b: Point) -> [Option<Segment>; 2] {
-        let Ok(points) = self.walk_trace(a, b) else {
+        if self.navigation_only() {
+            let Ok(points) = self.navigation_trace(a, b) else {
+                return [None, None];
+            };
+            let reverse = self.walk_segment(points.iter().rev().copied().collect());
+            return [self.walk_segment(points), reverse];
+        }
+        if horizontal(a, b) < 1e-9 && (a[1] - b[1]).abs() > 1e-7 {
             return [None, None];
-        };
-        let reverse = self.walk_segment(points.iter().rev().copied().collect());
-        [self.walk_segment(points), reverse]
+        }
+        // Straight sweeps and gaps are symmetric. A sampled riser must meet the
+        // independent step limits in the direction the edge will be used.
+        if self.straight_walk(a, b) {
+            return [self.walk_segment(vec![a, b]), self.walk_segment(vec![b, a])];
+        }
+        if !self.walk_support(a, b) {
+            return [None, None];
+        }
+        [self.sample_walk(a, b).ok(), self.sample_walk(b, a).ok()]
     }
     pub fn walk_segment(&self, points: Vec<Point>) -> Option<Segment> {
         let mut times = vec![0.];

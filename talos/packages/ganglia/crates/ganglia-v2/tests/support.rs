@@ -1,18 +1,12 @@
 use ganglia_v2::Engine;
 use serde_json::{Value, json};
 
-fn solve(
-    nav: [[f64; 3]; 4],
-    collision: &[[[f64; 3]; 4]],
-    radius: f64,
-    start: [f64; 3],
-    goal: [f64; 3],
-) -> Value {
+fn scene(nav: [[f64; 3]; 4], collision: &[[[f64; 3]; 4]], radius: f64) -> Value {
     let positions: Vec<_> = collision.iter().flatten().flatten().copied().collect();
     let indices: Vec<_> = (0..collision.len())
         .flat_map(|i| [0, 1, 2, 0, 2, 3].map(|corner| 4 * i + corner))
         .collect();
-    let input = json!({"physical": {
+    json!({"physical": {
         "ground": {
             "surfaces": [{"vertices": nav}],
             "options": {"maxVertical": 0.5, "profile": {"radius": radius, "height": 1.8}, "walls": []}
@@ -29,7 +23,17 @@ fn solve(
             "runAirSpeed": 5
         },
         "locomotion": {"speed": 5}
-    }});
+    }})
+}
+
+fn solve(
+    nav: [[f64; 3]; 4],
+    collision: &[[[f64; 3]; 4]],
+    radius: f64,
+    start: [f64; 3],
+    goal: [f64; 3],
+) -> Value {
+    let input = scene(nav, collision, radius);
     let query = json!({
         "starts": [{"id": "player", "position": start, "cost": 0, "state": "available"}],
         "goal": goal
@@ -39,6 +43,27 @@ fn solve(
         .solve(&query.to_string())
         .unwrap();
     result["route"].clone()
+}
+
+#[test]
+fn graph_walks_keep_the_executable_cost_and_direction_at_a_riser() {
+    let floor = |l, y, r| [[l, y, -2.], [l, y, 2.], [r, y, 2.], [r, y, -2.]];
+    let mut input = scene(
+        floor(-2., 0., 2.),
+        &[floor(-2., 0., 0.), floor(0., 0.1, 2.)],
+        0.3,
+    );
+    input["physical"]["movement"]["stepUp"] = json!(0.1);
+    let world =
+        ganglia_model::world::World::new(serde_json::from_value(input["physical"].take()).unwrap())
+            .unwrap();
+    let (low, high) = ([-1., 0.005, 0.], [1., 0.105, 0.]);
+    let expected = world.walk_to(low, high).unwrap().cost();
+    assert!(world.walk_to(high, low).is_err());
+    let [down, up] = world.walk_pair(high, low);
+    assert!(down.is_none());
+    assert!((up.unwrap().cost() - expected).abs() < 1e-8);
+    assert!((world.walk(low, high).unwrap().cost() - expected).abs() < 1e-8);
 }
 
 #[test]
