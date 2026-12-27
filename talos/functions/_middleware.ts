@@ -3,12 +3,21 @@ import {
     type RegionCatalogAsset, type RegionRewrite,
 } from '../oem-relink/src/region-card';
 import { readRegionRouteCode } from '../src/services/routing/regionRoutes.js';
+import { TARGET_ORG_ORIGIN } from '../oem-relink/src/host';
+import { associationPath, associationResponse } from '../oem-relink/src/app-links';
 
 // Share-card query strings are not documents. The first HTML response already
 // carries the region title and image for every user agent. Do not branch on
 // the crawler, and do not paint an image in the request path.
 export async function onRequest(context: EventContext<{ ASSETS: Fetcher }, string, unknown>): Promise<Response> {
     const url = new URL(context.request.url);
+    // Only packages containing the signed file add this route. The Pages
+    // project also serves other domains which must not inherit this association.
+    if (url.pathname === associationPath) {
+        if (url.origin !== TARGET_ORG_ORIGIN || !['GET', 'HEAD'].includes(context.request.method))
+            return new Response(null, { status: 404 });
+        return associationResponse(context.request, await context.next());
+    }
     if (!isRegionSharePath(url.pathname)
         || !(readRegionRouteCode(url.pathname) || url.searchParams.has('r') || url.searchParams.has('s'))) {
         return context.next();

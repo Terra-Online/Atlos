@@ -57,7 +57,19 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.equal(routes.version, 1);
     assert.ok(routes.include.includes('/'));
     assert.ok(routes.include.includes('/layer/'));
+    assert.ok(!routes.include.includes('/.well-known/apple-app-site-association'));
     assert.equal(routes.include.some((route) => route.startsWith('/assets')), false);
+});
+
+test('a missing iOS association in an opted-in artifact preserves the prior package', async (t) => {
+    const { source, output, run } = await fixture(t);
+    await run();
+    const receipt = path.join(source, '.atlos-build.json');
+    const info = JSON.parse(await fs.readFile(receipt, 'utf8'));
+    await fs.writeFile(receipt, JSON.stringify({ ...info, appLinks: true }));
+    await fs.writeFile(path.join(source, 'index.html'), 'unpublished');
+    await assert.rejects(run(), /apple-app-site-association/);
+    assert.equal(await fs.readFile(path.join(output, 'index.html'), 'utf8'), '<html>map entry</html>');
 });
 
 test('packages app navigation for beta and retires legacy discovery files', async (t) => {

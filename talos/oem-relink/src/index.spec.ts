@@ -1,5 +1,49 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from './index';
+import { onRequest } from '../../functions/_middleware';
+
+describe('iOS domain association', () => {
+    const path = '/.well-known/apple-app-site-association';
+    const short = 'https://oem.re' + path;
+    const pages = (host: string, next: () => Promise<Response>) => onRequest({
+        request: new Request('https://' + host + path), next,
+    } as Parameters<typeof onRequest>[0]);
+
+    it.each(['GET', 'HEAD'])('serves %s before geo forwarding without passing request data to storage', async method => {
+        const fetch = vi.fn<(req: Request) => Promise<Response>>().mockResolvedValue(new Response('{}'));
+        const response = await worker.fetch(new Request(short + '?r=WL', {
+            method, headers: { cookie: 'session=private', 'cf-ipcountry': 'CN' },
+        }), { ASSETS: { fetch } });
+        const [request] = fetch.mock.calls[0];
+        expect(request.url).toBe('https://oem.re/app-links/oem.re' + path);
+        expect(request.method).toBe(method);
+        expect(request.headers.has('cookie')).toBe(false);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('application/json');
+        expect(await response.text()).toBe(method === 'GET' ? '{}' : '');
+    });
+
+    it('preserves forwarding without an export and ignores unrelated hosts and paths', async () => {
+        const fetch = vi.fn<() => Promise<Response>>().mockResolvedValue(new Response(null, { status: 404 }));
+        for (const url of [short, 'https://beta.oem.re' + path, short + '/']) {
+            const response = await worker.fetch(new Request(url), { ASSETS: { fetch } });
+            expect(response.status).toBe(302);
+        }
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('limits Pages to the main host and never returns the SPA as JSON', async () => {
+        const next = vi.fn<() => Promise<Response>>().mockResolvedValue(new Response('{}'));
+        expect((await pages('satellite.opendfieldmap.org', next)).status).toBe(404);
+        expect(next).not.toHaveBeenCalled();
+        const response = await pages('opendfieldmap.org', next);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('application/json');
+        expect(await response.text()).toBe('{}');
+        const html = () => Promise.resolve(new Response('<html>', { headers: { 'content-type': 'text/html' } }));
+        expect((await pages('opendfieldmap.org', html)).status).toBe(404);
+    });
+});
 
 describe('shared public content', () => {
     const id = 'sQ9bAkd356_Ts4vLX-';

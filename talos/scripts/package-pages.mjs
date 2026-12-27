@@ -45,6 +45,7 @@ const customDomain = values['custom-domain'] || defaults.customDomain;
 const distDir = path.resolve(ROOT, distDirArg);
 const outputDir = path.resolve(ROOT, outputDirArg);
 const seoPointsDir = path.resolve(distDir, 'seo/points/r2');
+const association = '.well-known/apple-app-site-association';
 const excludeFinderMetadata = (file) => path.basename(file) !== '.DS_Store';
 const tokenPattern = /^[0-9a-zA-Z]{7}\.html$/;
 
@@ -145,7 +146,7 @@ const copyUserHubApp = async () => {
   await fs.copy(source, path.resolve(outputDir, 'me'), { filter: excludeFinderMetadata });
 };
 
-const writePagesConfigFiles = async (legacyRegionBase, pages) => {
+const writePagesConfigFiles = async (legacyRegionBase, pages, hasAssociation) => {
   // Pages rejects wildcard rewrites to index.html as potential redirect loops.
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
@@ -201,6 +202,7 @@ const writePagesConfigFiles = async (legacyRegionBase, pages) => {
       '/layer/',
       '/layer/index.html',
       '/r/*',
+      ...(hasAssociation ? ['/' + association] : []),
     ],
     exclude: [],
   });
@@ -274,9 +276,12 @@ if (isWithin(relativeOutput) || isWithin(relativeSource)) {
 }
 
 const regionArtifact = await readRegionArtifact(distDir, channel);
+const hasAssociation = info.appLinks === true && channel === 'prod' && customDomain === pagesConfig.prod.customDomain;
+if (hasAssociation) await fs.access(path.join(distDir, association));
 await fs.emptyDir(outputDir);
 
 const rootCount = await copyRootFiles(regionArtifact);
+if (hasAssociation) await fs.copy(path.join(distDir, association), path.join(outputDir, association));
 const regionCount = await copyRegionPages(regionArtifact.pages);
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
@@ -303,7 +308,7 @@ await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   },
 });
 if (!shouldSkipIntel) await copyIntelApp();
-await writePagesConfigFiles(redirectRegions, regionArtifact.pages);
+await writePagesConfigFiles(redirectRegions, regionArtifact.pages, hasAssociation);
 await fs.writeJson(path.join(outputDir, '.atlos-pages.json'), { target, channel });
 
 console.log('[package-pages] completed.');

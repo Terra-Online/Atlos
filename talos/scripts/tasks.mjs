@@ -376,6 +376,26 @@ const buildSite = async (runner, options, target, inspect) => {
 const writeCnRegionShares = (runner, options, dir) =>
     runner.run('node', ['./scripts/seo/cn-region-shares.mjs', dir], targetEnv(options, 'cn'));
 
+async function stageAppLinks(root, target, dir) {
+    const links = path.join(root, 'oem-relink/assets/app-links');
+    try {
+        if (!(await fs.lstat(links)).isDirectory()) throw new Error('Invalid app-links directory');
+    } catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+    }
+    const file = '.well-known/apple-app-site-association';
+    const hosts = { cn: 'opendfieldmap.cn', org: pagesConfig.prod.customDomain };
+    // A partial export must fail before either site can be published.
+    for (const host of ['oem.re', ...Object.values(hosts)]) {
+        const entry = await fs.lstat(path.join(links, host, file));
+        if (!entry.isFile() || !entry.size) throw new Error(`Invalid association for ${host}`);
+    }
+    await fs.mkdir(path.join(dir, '.well-known'), { recursive: true });
+    await fs.copyFile(path.join(links, hosts[target], file), path.join(dir, file), fs.constants.COPYFILE_EXCL);
+    return true;
+}
+
 const buildSiteAt = async (runner, options, target, dir, resources, work) => {
     const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
@@ -409,6 +429,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
         await runner.run('pnpm', [...filter, 'exec', 'vite', ...args], buildEnv);
     };
     const names = appNames(options);
+    let appLinks;
     const standalone = names.filter((name) => name !== 'main');
     if (names.includes('main')) {
         const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
@@ -434,6 +455,9 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
         }
         if (target === 'cn' && options.channel === 'prod')
             await writeCnRegionShares(runner, options, dir);
+        if (!options.app && options.channel === 'prod' && !options.sourceOnly)
+            appLinks = await runner.local('stage optional iOS association', () =>
+                stageAppLinks(runner.root, target, dir));
         if (options.channel === 'beta')
             await runner.local('omit the generic Beta cover', () =>
                 fs.rm(path.join(dir, 'og_preview.jpg'), { force: true }));
@@ -493,7 +517,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
                 ).trim();
                 await fs.writeFile(
                     path.join(dir, receipt),
-                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
+                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, appLinks, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
                 );
                 try {
                     await verifyArtifact(dir, options, target);

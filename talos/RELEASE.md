@@ -401,6 +401,34 @@ own dependency manifests for comparison against the published baseline.
 The five old build/deploy orchestrators are removed. Individual generators and
 transport implementations remain directly callable for focused maintenance.
 
+## iOS Universal Links
+
+To opt in, set `ARCHIVE` to the intended Apple-signed device archive. From
+the sibling OEM-iOS checkout, run the following with a new output directory.
+
+```sh
+node scripts/prepare-app-links.mjs "$ARCHIVE/Products/Applications/OEMiOS.app" ../Atlos/talos/oem-relink/assets/app-links
+```
+
+The generator checks all three signed domains and uses the app's bundled
+point catalog. Keep the complete three-host export together for subsequent
+releases. Review an existing export before replacing it. The integration
+stays disabled when the export directory is absent.
+
+Use a fresh full production build for both sites. The build copies the
+matching host file into each site's `.well-known/` before snapshotting.
+ORG Pages adds an exact route on opendfieldmap.org. The oem.re Worker reads
+its own asset before forwarding. For CN, include `config/nginx/atlos-app-links.conf`
+only in the opendfieldmap.cn HTTPS server with its root at the active `dist/`.
+Check for existing locations and server-level redirects first. Validate with
+`nginx -t` before an authorized reload. The site directory swap does not install
+Nginx configuration.
+
+When authorized, use the normal full release including relink. Check a direct
+HTTPS GET to `/.well-known/apple-app-site-association` on each host without
+following redirects. Require HTTP 200, `application/json` and the corresponding
+exported body, including through the CN CDN.
+
 ## Region share links
 
 Production publishes four regions and twenty areas at stable paths such as
@@ -415,7 +443,7 @@ Beta region previews carry text and `noindex` without image metadata.
 
 CN production builds include prerendered share HTML under `seo/region-shares/`.
 To enable it on the origin, install `config/nginx/atlos-region-seo.conf` in
-`/etc/nginx/conf.d/`, and the other two files from that directory in
+`/etc/nginx/conf.d/`, and the other two `atlos-region-*.conf` files in
 `/etc/nginx/snippets/`. Include `snippets/atlos-region-locations.conf` in the
 HTTPS map and satellite server blocks. When the satellite host already redirects
 `/` to `/satellite/`, keep that redirect and omit the conflicting exact root
