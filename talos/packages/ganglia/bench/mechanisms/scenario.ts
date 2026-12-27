@@ -14,6 +14,7 @@ import { checkSetup, type Case, readSuite } from '#@/bench/mechanisms/suite.ts';
 import type { Window } from '#@/bench/scene-data/loader.ts';
 import type { WorkerSetup } from '#@/bench/workers.ts';
 import type { LocomotionOptions } from '#@/src/index.ts';
+import { prepareMotion, type Rules } from '#@/src/model/native.ts';
 import { joinedGeometry } from '#@/src/model/placement.ts';
 import type { Bounds } from '#@/src/scene-pack.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
@@ -26,6 +27,7 @@ import type { GangliaV2Config } from '#@/src/solver/ganglia-v2.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 
 export interface Binding {
+  motionRules?: Rules;
   suite: string;
   scenarioId: string;
   sourceScenarioId?: string;
@@ -95,6 +97,7 @@ export async function loadScenario(setup: WorkerSetup, checkpoint: () => void) {
     memoryBudget: binding.memoryBudget,
     fixedBounds: loadedBounds,
     hooks: {
+      motion: (physical) => prepareMotion(physical, binding.motionRules),
       onProgress: checkpoint,
       transformInput: (raw) => {
         if (
@@ -225,9 +228,9 @@ export async function loadScenario(setup: WorkerSetup, checkpoint: () => void) {
     .map((item) => ({ position: item.query.goal, interaction: item.query.interaction! }));
   return {
     ...scene,
+    nativeLibrary: gangliaV2LibraryPath(),
     ...(v2
       ? {
-          nativeLibrary: gangliaV2LibraryPath(),
           async prepareSolver() {
             try {
               if (!preparationBounds)

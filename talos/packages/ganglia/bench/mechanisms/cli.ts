@@ -59,8 +59,6 @@ if (values.help) {
   const rules = values.rules;
   if (rules !== 'v1-reference' && rules !== 'approach-speed')
     throw new Error('Unknown motion rules');
-  if (values.adapter === 'ganglia-v1-ts' && rules !== 'v1-reference')
-    throw new Error('The TypeScript reference can only exercise v1-reference rules');
   const scenarioWorkers = Number(values['scenario-workers']);
   if (!Number.isSafeInteger(scenarioWorkers) || scenarioWorkers < 1)
     throw new Error('Invalid scenario worker count');
@@ -100,17 +98,15 @@ if (values.help) {
       ? { ...gangliaV2Defaults, rules }
       : { ...gangliaV1Defaults, algorithm: values.adapter };
   const digest = () =>
-    config.algorithm === 'ganglia-v2'
-      ? sourceHash(
-          root,
-          ['src', 'bench', 'crates/ganglia-v2/src', 'crates/ganglia-model/src'],
-          [
-            'crates/ganglia-v2/Cargo.toml',
-            'crates/ganglia-v2/Cargo.lock',
-            'crates/ganglia-model/Cargo.toml',
-          ],
-        )
-      : sourceHash(root, ['src', 'bench']);
+    sourceHash(
+      root,
+      ['src', 'bench', 'crates/ganglia-v2/src', 'crates/ganglia-model/src'],
+      [
+        'crates/ganglia-v2/Cargo.toml',
+        'crates/ganglia-v2/Cargo.lock',
+        'crates/ganglia-model/Cargo.toml',
+      ],
+    );
   const before = await digest();
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: root,
@@ -323,7 +319,7 @@ if (values.help) {
         extractor: resolve(values.extractor),
         selected: selectedIds,
         writeBinding(_id, binding) {
-          writeFileSync(file, JSON.stringify(binding));
+          writeFileSync(file, JSON.stringify({ ...binding, motionRules: rules }));
           return file;
         },
         onInputError(item, error) {
