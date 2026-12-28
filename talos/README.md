@@ -89,9 +89,10 @@ Node maintenance scripts use JS correctness rules. Vite does not run lint.
 Lint and default main-site tests use tracked and new non-ignored files, keeping
 local scratch tests and generated artifacts outside the normal check.
 
-CI uses `pnpm check --build --source-only --skip-subset`: it checks public
-source contracts and compiles both targets without private icon/font/map
-assets. Source-only artifacts cannot be published. Normal local checks and
+GitHub runs lint, `node scripts/tasks.mjs ci-build --source-only`, root
+Vitest, and script/app tests in parallel. The source build checks data and
+types and compiles both targets without private icon/font/map assets. These
+outputs stay on the runner and cannot be published. Normal local checks and
 release builds require Intel's actual icon files.
 
 ## Publish
