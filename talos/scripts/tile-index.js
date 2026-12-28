@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { parseTile, tileBlock } from '../src/data/map/tilePath.js';
 
 const normalizePath = (input) => input.replace(/\\/g, '/');
@@ -20,16 +20,53 @@ const walkFiles = async (dir, baseDir, collector) => {
   }
 };
 
-export const collectClipFiles = async (clipsDir) => {
-  const rawClipFiles = [];
-  await walkFiles(clipsDir, clipsDir, rawClipFiles);
+export const collectClipFiles = async (clipsDir, inventory) => {
+  const rawClipFiles = inventory ?? [];
+  if (!inventory) await walkFiles(clipsDir, clipsDir, rawClipFiles);
   return rawClipFiles
     .filter((relativePath) => relativePath !== 'index.html' && !relativePath.startsWith('_index/'))
     .sort((a, b) => a.localeCompare(b));
 };
 
+// Cache only source digests. Rebuild the path list and block membership on
+// every run. Published artifacts are hashed independently after packaging.
+async function tileDigests(directory, tiles, cache) {
+  const saved = cache ? await fs.readJson(cache).catch(() => null) : null;
+  const entries = {};
+  let changed = false;
+  const pending = tiles.values();
+  await Promise.all(Array.from({ length: 32 }, async () => {
+    for (const { file } of pending) {
+      const name = path.join(directory, file);
+      let signature;
+      if (cache) {
+        const s = await fs.stat(name, { bigint: true });
+        signature = `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+        const prior = saved?.[file];
+        if (prior?.[0] === signature && /^[a-f0-9]{64}$/.test(prior[1])) {
+          entries[file] = prior;
+          continue;
+        }
+      }
+      entries[file] = [signature, createHash('sha256').update(await fs.readFile(name)).digest('hex')];
+      changed = true;
+    }
+  }));
+  if (cache && (changed || Object.keys(saved ?? {}).length !== tiles.length)) {
+    const tmp = cache + '.' + randomUUID();
+    try {
+      await fs.outputJson(tmp, entries);
+      await fs.rename(tmp, cache);
+    } catch (error) {
+      await fs.remove(tmp).catch(() => {});
+      console.warn('[tiles] Could not cache source digests:', error.message);
+    }
+  }
+  return entries;
+}
+
 /** Hash paths and bytes so additions, removals and same-size repairs all change the block. */
-export const collectTileHashes = async (publicDir, isExcludedRegion) => {
+export const collectTileHashes = async (publicDir, isExcludedRegion, cacheDir) => {
   const versions = {};
   for (const source of ['clips', 'satellite']) {
     const directory = path.join(publicDir, source);
@@ -40,15 +77,12 @@ export const collectTileHashes = async (publicDir, isExcludedRegion) => {
       return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region, block: tileBlock(tile) }] : [];
     });
     // Parallel reads must not make the revision depend on completion order.
-    for (let start = 0; start < tiles.length; start += 64) {
-      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region, block }) => ({
-        file, region, block, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
-      })));
-      for (const { file, region, block, digest } of digests) {
-        for (const key of [region, block]) {
-          if (!hashes.has(key)) hashes.set(key, createHash('sha256'));
-          hashes.get(key).update(`${file}\0`).update(digest);
-        }
+    const digests = await tileDigests(directory, tiles, cacheDir && path.join(cacheDir, source + '.json'));
+    for (const { file, region, block } of tiles) {
+      const digest = Buffer.from(digests[file][1], 'hex');
+      for (const key of [region, block]) {
+        if (!hashes.has(key)) hashes.set(key, createHash('sha256'));
+        hashes.get(key).update(`${file}\0`).update(digest);
       }
     }
     versions[source] = Object.fromEntries(
@@ -171,7 +205,7 @@ const collectTileData = (clipFiles) => {
   return regionCoverage;
 };
 
-export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = {}) => {
+export const buildClipIndex = async ({ distDir = './dist', source = 'clips', files } = {}) => {
   const resolvedDist = path.resolve(distDir);
   const clipsDir = path.resolve(resolvedDist, source);
 
@@ -185,7 +219,8 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
     };
   }
 
-  const clipFiles = await collectClipFiles(clipsDir);
+  const clipFiles = await collectClipFiles(clipsDir, files?.filter(file => file.startsWith(source + '/'))
+    .map(file => file.slice(source.length + 1)));
 
   const regionCoverageRaw = collectTileData(clipFiles);
   const regions = Object.keys(regionCoverageRaw).sort((a, b) => a.localeCompare(b));
@@ -242,6 +277,26 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
     manifestRelativePath: `${source}/${manifestRelativePath}`,
   };
 };
+
+// The publisher owns its file list. Indexes may replace old files, so
+// substitute the new index names before intersecting with an upload plan.
+export async function uploadInventory(distDir, appPath) {
+  const files = [];
+  await walkFiles(distDir, distDir, files);
+  const tileIndexes = [];
+  if (!appPath) {
+    for (const source of ['clips', 'satellite']) {
+      const index = await buildClipIndex({ distDir, source, files });
+      tileIndexes.push({ source, index });
+      console.log(`[tiles] ${source}: ${index.generated ? `${index.tileFileCount} files indexed` : index.reason}`);
+    }
+  }
+  const inventory = files.filter(file => !/^(clips|satellite)\/_index\//.test(file));
+  for (const { source, index } of tileIndexes) {
+    for (const file of index.indexFiles) inventory.push(source + '/' + file);
+  }
+  return { inventory, tileIndexes };
+}
 
 export const normalizeObjectKey = (input) => normalizePath(input).replace(/^\/+/, '');
 

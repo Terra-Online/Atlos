@@ -6,7 +6,7 @@ import { getSearchDocVersions } from './search-doc-versions.mjs';
 // Only the compact, host-independent result crosses process boundaries. A
 // direct Vite build computes the same data without needing a previous build.
 export async function mapRevisions(root) {
-    const hashes = await collectTileHashes(resolve(root, 'public'), isExcludedClipDir);
+    const hashes = await collectTileHashes(resolve(root, 'public'), isExcludedClipDir, resolve(root, '.cache/tile-digests'));
     return {
         tiles: tileRevisions(hashes, baseline),
         search: getSearchDocVersions(resolve(root, 'public/search/docs')),

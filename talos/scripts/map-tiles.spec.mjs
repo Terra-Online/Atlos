@@ -6,7 +6,7 @@ import { selectTileZoom } from './seo/tiles.mjs';
 import { buildCompressedTileCoverage, collectTileHashes, tileRevisions } from './tile-index.js';
 
 test('tile revisions isolate 8x8 blocks, floors, zooms, regions, sources and lighting', async (t) => {
-    const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { mkdir, mkdtemp, rm, writeFile, utimes } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const { dirname, join } = await import('node:path');
     const dir = await mkdtemp(join(tmpdir(), 'atlos-tile-versions-'));
@@ -25,14 +25,22 @@ test('tile revisions isolate 8x8 blocks, floors, zooms, regions, sources and lig
     await write('clips/Jinlong/1/2_3.webp', 'excluded');
     await write('clips/Valley/1/2_3.webp', 'two');
     await write('satellite/Wuling/1/2_3.webp', 'three');
-    const versions = () => collectTileHashes(dir, (region) => region === 'Jinlong');
+    const exclude = region => region === 'Jinlong';
+    const cache = join(dir, 'digests');
+    const versions = () => collectTileHashes(dir, exclude, cache);
+    const fixedTime = new Date('2024-01-01');
+    const tile = join(dir, 'clips/Wuling/1/2_3.webp');
+    await utimes(tile, fixedTime, fixedTime);
     const original = await versions();
+    assert.deepEqual(original, await collectTileHashes(dir, exclude));
+    assert.deepEqual(await versions(), original);
     const base = 'Wuling/1//0_0';
     assert.match(original.clips[base], /^[A-Za-z0-9_-]{11}$/);
     assert.deepEqual(Object.keys(original.clips).sort(), [
         'Valley', 'Valley/1//0_0', 'Wuling', base, 'Wuling/1//0_1', 'Wuling/1//1_0', 'Wuling/1/_b1/0_0', 'Wuling/2//0_0',
     ]);
     await write('clips/Wuling/1/2_3.webp', 'one');
+    await utimes(tile, fixedTime, fixedTime);
     await write('clips/_index/manifest.v1.json', 'regenerated');
     await write('clips/.DS_Store', 'Finder metadata');
     await write('satellite/Wuling/1/.DS_Store', 'Finder metadata');
@@ -40,8 +48,12 @@ test('tile revisions isolate 8x8 blocks, floors, zooms, regions, sources and lig
 
     // Same key and image size, different bytes.
     await write('clips/Wuling/1/2_3.webp', 'new');
+    await utimes(tile, fixedTime, fixedTime);
     const changed = await versions();
     assert.notEqual(changed.clips[base], original.clips[base]);
+    assert.deepEqual(changed, await collectTileHashes(dir, exclude));
+    await writeFile(join(cache, 'clips.json'), '{');
+    assert.deepEqual(await versions(), changed);
     assert.notEqual(changed.clips.Wuling, original.clips.Wuling);
     const compact = tileRevisions(original, original);
     assert.deepEqual(compact.clips, { Valley: original.clips.Valley, Wuling: original.clips.Wuling });

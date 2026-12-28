@@ -722,11 +722,12 @@ const publish = async (runner, options, target) => {
     // The storage publishers regenerate these deterministic files. Include them
     // in the receipt before computing a delta or binding a retry to the artifact.
     if (runner.progress) {
+        const inventory = Object.keys(files);
         for (const source of ['clips', 'satellite']) {
-            const index = await buildClipIndex({ distDir: dir, source });
+            const index = await buildClipIndex({ distDir: dir, source, files: inventory });
             if (!index.generated) continue;
             const prefix = source + '/_index/';
-            for (const file of Object.keys(files)) if (file.startsWith(prefix)) delete files[file];
+            for (const file of inventory) if (file.startsWith(prefix)) delete files[file];
             const generated = await hashFiles(path.join(dir, prefix));
             for (const [file, hash] of Object.entries(generated)) files[prefix + file] = hash;
         }
@@ -867,8 +868,8 @@ const executeTask = async (argv, dependencies = {}) => {
         runner.uploadPolicy = uploadPolicy(runner.env, options);
         runner.progress = await openProgress(runner, options);
     };
-    // Cache only for this invocation, after data preparation and on a build
-    // cache miss. CN, ORG and both map entrypoints share the same byte scan.
+    // Share one revision calculation across targets and map entrypoints.
+    // It runs only after data preparation and on a build cache miss.
     let revisions;
     runner.mapRevisions = () => runner.dryRun || options.sourceOnly ? '' :
         (revisions ??= mapRevisions(runner.root).then(JSON.stringify));

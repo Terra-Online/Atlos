@@ -14,7 +14,7 @@ import path from "path";
 import { isSharedAsset } from './lib/shared-assets.mjs';
 import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload, selectUploads } from "./lib/cdn-object-policy.mjs";
 import { getDeployChannel, resolveDeployPrefix } from "./release-channel.js";
-import { buildClipIndex, normalizeObjectKey, toPrefixedObjectKey } from "./tile-index.js";
+import { uploadInventory, normalizeObjectKey, toPrefixedObjectKey } from "./tile-index.js";
 
 const distDir = path.resolve(process.cwd(), process.env.DIST_DIR || "dist/r2");
 const appPath = process.env.PUBLISH_APP_PATH || '';
@@ -78,24 +78,6 @@ const client = new S3Client({
     httpsAgent: new https.Agent({ keepAlive: true, maxSockets }),
   }),
 });
-
-function getAllFiles(dirPath, arrayOfFiles) {
-  const files = fs.readdirSync(dirPath);
-
-  arrayOfFiles = arrayOfFiles || [];
-
-  files.forEach(function (file) {
-    if (file === ".DS_Store") return;
-    if (fs.statSync(path.join(dirPath, file)).isDirectory()) {
-      arrayOfFiles = getAllFiles(path.join(dirPath, file), arrayOfFiles);
-    } else {
-      const relativePath = path.relative(distDir, path.join(dirPath, file));
-      arrayOfFiles.push(relativePath);
-    }
-  });
-
-  return arrayOfFiles;
-}
 
 const remoteObjectListPromiseMap = new Map();
 
@@ -455,16 +437,8 @@ const uploadFiles = async (files, remoteObjectInfoIndex) => {
 };
 
 const run = async () => {
-  const tileIndexes = [];
-  if (!appPath) {
-    for (const source of ['clips', 'satellite']) {
-      const index = await buildClipIndex({ distDir, source });
-      tileIndexes.push({ source, index });
-      console.log(`[tiles] ${source}: ${index.generated ? `${index.tileFileCount} files indexed` : index.reason}`);
-    }
-  }
-
-  const { files: localFiles, reconcile } = await selectUploads(getAllFiles(distDir).filter(shouldUploadLocalFile));
+  const { inventory, tileIndexes } = await uploadInventory(distDir, appPath);
+  const { files: localFiles, reconcile } = await selectUploads(inventory.filter(shouldUploadLocalFile));
   if (uploadProfile === "resources") {
     console.log(`[publish-R2] resources profile selected; uploading ${localFiles.length} resource files from dist.`);
   }

@@ -410,7 +410,11 @@ override has been removed.
 Tiles and OG images are reconciled separately before the site entrypoints
 are published. They do not have the 14-day grace period. Both map entries
 use an 11-character base64url `v` query on the existing tile paths. A full
-build reads tile bytes once for revisions across both targets. It hashes
+build shares tile revisions across both targets. Local source digests in
+`.cache/tile-digests/` are reusable when device, inode, size, modification
+and change timestamps match. Removing the cache forces a fresh read. Every
+build still enumerates the tiles, and publishing independently hashes the
+packaged bytes. The revision calculation hashes
 sorted paths and content per source and region, and per 8×8 block within
 each zoom, floor and lighting mode.
 
