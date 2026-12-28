@@ -345,6 +345,32 @@ describe('oem-relink worker routes', () => {
         expect(await point.text()).toContain('/seo/og/r2/0000Vuq.jpg');
     });
 
+    it.each([
+        ['CN', 'https://opendfieldmap.cn'],
+        ['US', 'https://opendfieldmap.org'],
+    ])('skips directory redirects for %s without rewriting unrelated paths', async (country, origin) => {
+        for (const [path, destination] of [
+            ['/0bSSZJE', country === 'CN' ? '/0bSSZJE' : '/0bSSZJE/'],
+            ['/0bSSZJE/', '/0bSSZJE/'],
+            ['/intel', '/intel/'],
+            ['/layer?r=WL', '/layer/?r=WL'],
+            ['/r/WL', '/r/WL/'],
+            ['/r/WL/OD?theme=dark', '/r/WL/OD/?theme=dark'],
+            ['/?r=WL', '/r/WL/'],
+            ['/index.html?r=VL', '/r/VL/'],
+            ['/?r=WL&s=OD', '/?r=WL&s=OD'],
+            ['/?r=ZZ', '/?r=ZZ'],
+            ['/intel/archive', '/intel/archive'],
+            ['/assets/index.html', '/assets/index.html'],
+        ]) {
+            const response = await worker.fetch(new Request(`https://oem.re${path}`, {
+                headers: { 'cf-ipcountry': country },
+            }));
+            expect(response.status).toBe(302);
+            expect(response.headers.get('location')).toBe(origin + destination);
+        }
+    });
+
     it('preserves image and comment deep-link parameters', async () => {
         const response = await worker.fetch(
             new Request('https://oem.re/0oGIf3b?imageId=image%2F1&commentId=comment%2B2'),
@@ -352,7 +378,7 @@ describe('oem-relink worker routes', () => {
 
         expect(response.status).toBe(302);
         expect(response.headers.get('location')).toBe(
-            'https://opendfieldmap.org/0oGIf3b?imageId=image%2F1&commentId=comment%2B2',
+            'https://opendfieldmap.org/0oGIf3b/?imageId=image%2F1&commentId=comment%2B2',
         );
     });
 
@@ -371,7 +397,7 @@ describe('oem-relink worker routes', () => {
         const rootResponse = await worker.fetch(new Request(`https://oem.re/satellite?r=VL`, {
             headers: { 'cf-ipcountry': country },
         }));
-        expect(rootResponse.headers.get('location')).toBe(`${origin.replace('satellite.', '')}/satellite?r=VL`);
+        expect(rootResponse.headers.get('location')).toBe(`${origin.replace('satellite.', '')}/satellite/?r=VL`);
     });
 
     it.each([
@@ -407,7 +433,7 @@ describe('oem-relink worker routes', () => {
             );
 
             expect(response.status).toBe(302);
-            expect(response.headers.get('location')).toBe(`${origin}${path}`);
+            expect(response.headers.get('location')).toBe(`${origin}${path === '/me' ? '/me/' : path}`);
             expect(response.headers.get('cache-control')).toBe('no-store');
         }
     });

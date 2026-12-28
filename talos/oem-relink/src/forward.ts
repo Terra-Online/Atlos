@@ -1,6 +1,6 @@
 import { buildSeoOgImageUrl, resolveTargetChannel, resolveTargetKind } from './og-url';
 import { publicContentDescription } from './content-preview';
-import { readRegionRouteCode } from '../../src/services/routing/regionRoutes.js';
+import { readRegionRouteCode, regionPagePath } from '../../src/services/routing/regionRoutes.js';
 import { resolveShareCard } from './region-card';
 import { SEO_REGION_CATALOGS } from './region-catalog.generated';
 import {
@@ -365,6 +365,9 @@ const detectCountrySource = (request: Request): CountrySource => {
     return { byHeader, byCfCountry };
 };
 
+const regionPages = new Set(SEO_REGION_CATALOGS.en.flatMap(({ code, subregions }) =>
+    [code, ...subregions.map(sub => `${code}/${sub.id}`)]));
+
 const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): string => {
     // /r/ pages are planar. The other views take the same codes on their entry URLs.
     if (key === 'satellite' || key === 'layer') {
@@ -394,7 +397,7 @@ const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): s
     }
     const intelImportToken = getIntelImportToken(requestUrl);
     if (intelImportToken) {
-        const targetUrl = new URL('/intel', targetOrigin);
+        const targetUrl = new URL('/intel/', targetOrigin);
         targetUrl.searchParams.set('import', intelImportToken);
         return targetUrl.toString();
     }
@@ -402,8 +405,28 @@ const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): s
     // Preserve the complete query string, including deep-link content
     // parameters such as imageId and commentId, without decoding/re-encoding
     // values through an intermediate object.
-    const targetUrl = new URL(requestUrl.pathname, targetOrigin);
+    const targetUrl = new URL(targetOrigin);
+    targetUrl.pathname = requestUrl.pathname;
     targetUrl.search = requestUrl.search;
+    if (key !== '@' && key !== 'beta') return targetUrl.href;
+
+    // Skip the destination's directory redirect without changing arbitrary deep links.
+    const path = targetUrl.pathname;
+    if (/^\/(intel|layer|satellite|me)$/.test(path)) {
+        targetUrl.pathname += '/';
+    } else if (path === '/' || path === '/index.html') {
+        targetUrl.pathname = '/';
+        const region = /^\?r=([A-Z]{2})$/.exec(targetUrl.search)?.[1];
+        if (key === '@' && region && regionPages.has(region)) {
+            return new URL(regionPagePath(region), targetOrigin).href;
+        }
+    } else if (path.startsWith('/r/')) {
+        const code = readRegionRouteCode(path);
+        if (code && regionPages.has(code)) targetUrl.pathname = regionPagePath(code);
+    } else if (resolveTargetKind(targetOrigin) === 'org') {
+        const token = path.slice(1).replace(/\/index\.html$/, '');
+        if (POINT_TOKEN_PATTERN.test(token)) targetUrl.pathname = `/${token}/`;
+    }
     return targetUrl.toString();
 };
 

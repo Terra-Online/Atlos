@@ -515,6 +515,11 @@ transport implementations remain directly callable for focused maintenance.
 
 ## Region share links
 
+The short-link Worker sends browsers directly to the final directory URL for
+ORG points, app entries, Intel imports and published regions. CN accepts bare
+point tokens directly. Keep the original query string except for a standalone
+production region selector such as `/?r=WL`, which lands at `/r/WL/`.
+
 Production publishes four regions and twenty areas at stable paths such as
 `/r/WL/` and `/r/WL/OD/`. Each page has a self-canonical link and appears
 once in the sitemap. Parameterized views such as `/layer/?r=WL&s=OD`

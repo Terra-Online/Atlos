@@ -20,13 +20,13 @@ describe('oem-relink Intel imports', () => {
   it('routes the short import path to Intel', async () => {
     const response = await fetchWorker('/i/OEA-0-abc');
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel?import=OEA-0-abc');
+    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel/?import=OEA-0-abc');
   });
 
   it('routes the MAE source prefix to Intel', async () => {
     const response = await fetchWorker('/i/MAE-0-abc');
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel?import=MAE-0-abc');
+    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel/?import=MAE-0-abc');
   });
 
   it('returns JSON for the debug suffix instead of forwarding', async () => {
@@ -87,14 +87,14 @@ describe('oem-relink Intel imports', () => {
 
   it('supports the legacy query import form', async () => {
     const response = await fetchWorker('/i/?import=OEA-0-abc');
-    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel?import=OEA-0-abc');
+    expect(response.headers.get('location')).toBe('https://opendfieldmap.org/intel/?import=OEA-0-abc');
   });
 
   it('keeps geo and beta host selection for imports', async () => {
     const cnResponse = await fetchWorker('/i/OEA-0-abc', { 'cf-ipcountry': 'CN' });
-    expect(cnResponse.headers.get('location')).toBe('https://opendfieldmap.cn/intel?import=OEA-0-abc');
+    expect(cnResponse.headers.get('location')).toBe('https://opendfieldmap.cn/intel/?import=OEA-0-abc');
 
     const betaResponse = await fetchWorker('/i/OEA-0-abc', undefined, 'beta.oem.re');
-    expect(betaResponse.headers.get('location')).toBe('https://beta.opendfieldmap.org/intel?import=OEA-0-abc');
+    expect(betaResponse.headers.get('location')).toBe('https://beta.opendfieldmap.org/intel/?import=OEA-0-abc');
   });
 });
