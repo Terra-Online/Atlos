@@ -978,11 +978,12 @@ export function findJumpConnections(
     approaches,
     () => false,
   );
+  const barrier = flightBarrier(world, profile, blocked);
   const motion = {
     ...model,
     profile,
     walls,
-    wallCheck: flightBarrier(world, profile, blocked, diagnostics),
+    wallCheck: barrier.wallCheck,
     sweep: world.sweepCapsule.bind(world),
   };
   const validate = (entry: Transfer): DiscoveredConnection | null | undefined => {
@@ -1050,18 +1051,20 @@ export function findJumpConnections(
         }
         diagnostics.attempted++;
         const arc = evidence.arc(JSON.stringify([start.position, end.position, control]), () =>
-          'runOff' in control
-            ? runOffConnection(
-                start.position,
-                end.position,
-                { ...motion, ...control, world, maxSlope },
-                approaches,
-                evidence.approach,
-              )
-            : jumpConnection(start.position, end.position, { ...motion, mode: control.mode }),
+          barrier.prove(() =>
+            'runOff' in control
+              ? runOffConnection(
+                  start.position,
+                  end.position,
+                  { ...motion, ...control, world, maxSlope },
+                  approaches,
+                  evidence.approach,
+                )
+              : jumpConnection(start.position, end.position, { ...motion, mode: control.mode }),
+          ),
         );
-        if (!arc) {
-          diagnostics.rejected.motion++;
+        if (!arc || arc === 'coverage') {
+          diagnostics.rejected[arc ?? 'motion']++;
           continue;
         }
         return {

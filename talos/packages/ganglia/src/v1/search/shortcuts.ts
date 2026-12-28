@@ -5,7 +5,7 @@ import type { GoalProjection } from '#@/src/model/goals.ts';
 import type { GroundConnection, GroundOptions, Route } from '#@/src/route.ts';
 import { discoveryEvidence } from '#@/src/v1/motion/evidence.ts';
 import {
-  type Arc,
+  type FlightProof,
   type ApproachCache,
   type ExitCache,
   type MotionControl,
@@ -196,7 +196,7 @@ export interface ShortcutCache {
   forwardCursor?: Cursor;
   reverseCursor?: Cursor;
   standing?: Map<string, Witness | null>;
-  motions?: Map<string, Arc | null>;
+  motions?: Map<string, FlightProof>;
 }
 type Diagnostics = Omit<ShortcutDiagnostics, 'baselineCost'> & {
   baselineCost: number | null;
@@ -437,7 +437,7 @@ function findConnections(
   options.checkDeadline?.();
   if (cache) cache.geometry = prepared;
   const { blocked, byId, centers, project, projectSupport, boundaries } = prepared;
-  const wallCheck = flightBarrier(world, profile, blocked, diagnostics);
+  const barrier = flightBarrier(world, profile, blocked);
   const connections: GroundConnection[] = [];
   let visibility = cache?.visibility ?? prepared.visibility;
   const traces = cache?.traces ?? new Map<string, Vec3[] | null>();
@@ -1261,7 +1261,7 @@ function findConnections(
     pairs.clear();
   }
   const cached = cache?.standing ?? new Map<string, Witness | null>(),
-    motions = cache?.motions ?? new Map<string, Arc | null>();
+    motions = cache?.motions ?? new Map<string, FlightProof>();
   if (cache) {
     cache.standing = cached;
     cache.motions = motions;
@@ -1427,7 +1427,7 @@ function findConnections(
         ...model,
         profile,
         walls,
-        wallCheck,
+        wallCheck: barrier.wallCheck,
         ...variant,
         sweep: (from, to, body) => world.sweepCapsule(from, to, body),
       };
@@ -1437,18 +1437,22 @@ function findConnections(
         diagnostics.attempted++;
         arc =
           mode === 'drop'
-            ? runOffConnection(
-                start.position,
-                end.position,
-                { ...motion, world, maxSlope },
-                approaches,
-                evidence.approach,
+            ? barrier.prove(() =>
+                runOffConnection(
+                  start.position,
+                  end.position,
+                  { ...motion, world, maxSlope },
+                  approaches,
+                  evidence.approach,
+                ),
               )
-            : evidence.arc(motionKey, () => jumpConnection(start.position, end.position, motion));
+            : evidence.arc(motionKey, () =>
+                barrier.prove(() => jumpConnection(start.position, end.position, motion)),
+              );
         motions.set(motionKey, arc);
       }
-      if (!arc) {
-        diagnostics.rejected.motion++;
+      if (!arc || arc === 'coverage') {
+        diagnostics.rejected[arc ?? 'motion']++;
         continue;
       }
       if (!withinCostBound(start.position, end.position, arc.times.at(-1)!)) continue;

@@ -1,19 +1,21 @@
 import type { CollisionWorld } from '#@/src/collision.ts';
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
-import type { Approach, Arc } from '#@/src/v1/motion/jumps.ts';
+import type { Approach, FlightProof } from '#@/src/v1/motion/jumps.ts';
 import { groundPreparation } from '#@/src/v1/route/ground.ts';
 import type { DiscoveryOptions, standingFoot } from '#@/src/v1/search/traversal.ts';
 
 type Foot = ReturnType<typeof standingFoot>;
 
 const copyPoints = (points: Vec3[]) => points.map((point): Vec3 => [...point]);
-const copyArc = (arc: Arc | null): Arc | null =>
-  arc && {
-    ...arc,
-    ...(arc.flight ? { flight: structuredClone(arc.flight) } : {}),
-    points: copyPoints(arc.points),
-    times: [...arc.times],
-  };
+const copyArc = (arc: FlightProof): FlightProof =>
+  !arc || arc === 'coverage'
+    ? arc
+    : {
+        ...arc,
+        ...(arc.flight ? { flight: structuredClone(arc.flight) } : {}),
+        points: copyPoints(arc.points),
+        times: [...arc.times],
+      };
 const copyApproach = (approach: Approach | null): Approach | null =>
   approach && {
     launch: [...approach.launch],
@@ -24,7 +26,7 @@ const copyFoot = (foot: Foot): Foot =>
   foot.reason ? { ...foot } : { position: [...foot.position], surface: foot.surface };
 
 function createEvidence() {
-  const motions = new Map<string, Arc | null>();
+  const motions = new Map<string, FlightProof>();
   const approaches = new Map<string, Approach | null>();
   const traces = new Map<string, Vec3[] | null>();
   const feet = new Map<string, Foot>();
@@ -43,7 +45,7 @@ function createEvidence() {
       }
       return copyApproach(approaches.get(key)!);
     },
-    arc(key: string, compute: () => Arc | null): Arc | null {
+    arc(key: string, compute: () => FlightProof): FlightProof {
       if (!motions.has(key)) {
         if (motions.size >= 1024) motions.delete(motions.keys().next().value!);
         motions.set(key, copyArc(compute()));

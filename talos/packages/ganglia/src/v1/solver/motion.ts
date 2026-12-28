@@ -13,7 +13,13 @@ import { blockedWalk, recover, type Recovery } from '#@/src/v1/solver/physical/r
 
 type Complete = Extract<Route, { status: 'complete' }>;
 export type Ruling =
-  | { status: 'valid'; route: Complete; plan: Plan; supportBoxes: RouteResult['supportBoxes'] }
+  | {
+      status: 'valid';
+      route: Complete;
+      plan: Plan;
+      supportBoxes: RouteResult['supportBoxes'];
+      repaired?: boolean;
+    }
   | Exclude<Execution, { status: 'valid' }>;
 
 // In-process window adapters forward the route but can omit RouteResult.plan.
@@ -94,12 +100,6 @@ export function replay(
     }
   }
   const proof = executePlan(motion, query, proposal, plan);
-  if (recovery && proof.status === 'rejected') {
-    const answer = recover(recovery, plan, proof, (trial) =>
-      executePlan(motion, query, proposal, trial),
-    );
-    if (answer) return answer;
-  }
   if (
     rejectWalkPoint &&
     proof.status === 'rejected' &&
@@ -112,6 +112,12 @@ export function replay(
     const from = failed?.from;
     if (from) denied.push(vector((axis) => (from[axis] + failed.to[axis]) / 2));
     for (const point of denied) rejectWalkPoint(point);
+  }
+  if (recovery && proof.status === 'rejected') {
+    const answer = recover(recovery, plan, proof, (trial) =>
+      executePlan(motion, query, proposal, trial),
+    );
+    if (answer) return { ...answer, repaired: true };
   }
   return proof;
 }

@@ -5,6 +5,7 @@ import {
   horizontalLeg,
   maximumStep,
   jumpDuration,
+  type Arc,
   type JumpOptions,
   type ExitCache,
   type ApproachCache,
@@ -13,23 +14,28 @@ import {
 import type { JumpModel } from '#@/src/movement.ts';
 export * from '#@/src/model/flight.ts';
 
-// The capsule can fit at both ends and still lack collision coverage for
-// an inflated arc. Let the normal subdivision retry a tighter chord.
+export type FlightProof = Arc | 'coverage' | null;
+
+// A coarse chord may exceed the indexed window while its subdivisions fit.
+// Store only the final verdict with the arc. Charging individual probes here
+// would make discovery depend on whether this proof was already cached.
 export function flightBarrier(
   world: CollisionWorld,
   profile: JumpOptions['profile'],
   blocked: NonNullable<JumpOptions['wallCheck']>,
-  diagnostics: { truncated: boolean; rejected?: { coverage: number } },
-): NonNullable<JumpOptions['wallCheck']> {
+) {
   const { bounds } = world;
-  if (!bounds) return blocked;
-  return (from, to, inflation = 0) => {
-    if (!containsSweep(bounds, from, to, profile.radius + inflation)) {
-      if (diagnostics.rejected) diagnostics.rejected.coverage++;
-      diagnostics.truncated = true;
-      return true;
-    }
-    return blocked(from, to, inflation);
+  let outside = false;
+  const check = (from: Vec3, to: Vec3, inflation = 0) => {
+    outside = !!bounds && !containsSweep(bounds, from, to, profile.radius + inflation);
+    return outside || blocked(from, to, inflation);
+  };
+  return {
+    wallCheck: bounds ? check : blocked,
+    prove(compute: () => Arc | null): FlightProof {
+      outside = false;
+      return compute() ?? (outside ? 'coverage' : null);
+    },
   };
 }
 

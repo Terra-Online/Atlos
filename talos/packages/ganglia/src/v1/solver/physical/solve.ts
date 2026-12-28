@@ -161,6 +161,7 @@ export const solvePhysicalRoute = async (
   // One proposal may be compared, emitted provisionally and selected again by
   // the same search. Keep its ruling only while this request owns the proposal.
   const rulings = new WeakMap<Route, Ruling>();
+  const repairs: Extract<Route, { status: 'complete' }>[] = [];
   let failure: PhysicalResult['failure'];
   const assess = (route: Route, rejectWalkPoint?: (point: Vec3) => void): Route => {
     if (rejectWalkPoint)
@@ -179,6 +180,14 @@ export const solvePhysicalRoute = async (
     if (ruling.status !== 'valid') {
       failure = ruling;
       diagnostics.motionFailure = ruling;
+      return { status: 'no-verified-route', search: route.search };
+    }
+    if (rejectWalkPoint && ruling.repaired) {
+      // A jump can rescue a blocked walk without making that edge traversable.
+      // Keep its proof separately so the cheaper blocked walk cannot hide a
+      // detour or device when the ground planner compares alternatives.
+      rulings.set(ruling.route, ruling);
+      repairs.push(ruling.route);
       return { status: 'no-verified-route', search: route.search };
     }
     // Keep the navigation polyline for further TS pruning. Ranking uses the
@@ -503,6 +512,9 @@ export const solvePhysicalRoute = async (
     connections: [...(options.connections ?? [])],
     route: walking,
   };
+  for (const repair of repairs) {
+    if (walking.status !== 'complete' || repair.cost < walking.cost) walking = repair;
+  }
   timing.ground = performance.now() - groundStart;
   // Interactive optimization starts from an existing supported route. Bound its
   // optional shortcut comparison separately from unresolved reachability work.

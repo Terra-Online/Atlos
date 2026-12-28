@@ -51,12 +51,17 @@ export function findGoalFlights(
   if (!first || maxCandidates === 0) return { candidates: [], diagnostics };
   validateDiscovery(world, { ...options, from: first.position, to: goal });
   const project = options.groundPlanner?.project ?? createGoalProjector(surfaces);
-  const blocked = flightBarrier(
+  const { wallCheck: blocked, prove } = flightBarrier(
     world,
     profile,
     createWallChecker(options.walls, profile),
-    diagnostics,
   );
+  const flight = (compute: () => Arc | null) => {
+    const arc = prove(compute);
+    if (arc !== 'coverage') return arc;
+    diagnostics.truncated = true;
+    return null;
+  };
   const radius = Math.hypot(
     options.maxHorizontalDistance + interaction.radius,
     options.maxDrop + model.maxJumpHeight + interaction.radius,
@@ -220,16 +225,18 @@ export function findGoalFlights(
     };
     let supportedDrop = null;
     if (mode === 'drop' && start.position[1] > end.position[1] + profile.radius) {
-      supportedDrop = runOffConnection(start.position, end.position, {
-        ...model,
-        profile,
-        world,
-        maxSlope: options.maxSlope,
-        walls: options.walls,
-        wallCheck,
-        ...control,
-        sweep,
-      });
+      supportedDrop = flight(() =>
+        runOffConnection(start.position, end.position, {
+          ...model,
+          profile,
+          world,
+          maxSlope: options.maxSlope,
+          walls: options.walls,
+          wallCheck,
+          ...control,
+          sweep,
+        }),
+      );
       if (supportedDrop) arc = supportedDrop;
     }
     if (!arc) return;
@@ -248,14 +255,16 @@ export function findGoalFlights(
     collected = false;
     const verified =
       supportedDrop ??
-      jumpConnection(start.position, end.position, {
-        ...model,
-        profile,
-        ...control,
-        walls: options.walls,
-        wallCheck,
-        sweep,
-      });
+      flight(() =>
+        jumpConnection(start.position, end.position, {
+          ...model,
+          profile,
+          ...control,
+          walls: options.walls,
+          wallCheck,
+          sweep,
+        }),
+      );
     const clipped = trimGoalFlight(verified, goal, interaction);
     if (!clipped) return;
     const speed =

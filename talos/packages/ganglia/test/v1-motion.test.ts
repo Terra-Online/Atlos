@@ -522,7 +522,7 @@ function blockedFloor() {
   return input;
 }
 
-test('a cheaper rejected walk cannot hide a valid launch over the obstruction', async () => {
+function blockedLaunch() {
   const input = blockedFloor();
   for (const vertex of input.ground.surfaces[0].vertices) vertex[1] = 0.01;
   const trip = structuredClone(query);
@@ -549,6 +549,11 @@ test('a cheaper rejected walk cannot hide a valid launch over the obstruction', 
       },
     ],
   };
+  return { input, trip };
+}
+
+test('a cheaper rejected walk cannot hide a valid launch over the obstruction', async () => {
+  const { input, trip } = blockedLaunch();
   const host = createPhysicalPreparation(prepareMotion);
   try {
     const result = await host.solve(input, trip, {
@@ -589,7 +594,7 @@ test('a cheaper rejected walk cannot hide a valid launch over the obstruction', 
     // A fixed launch can aim at a marker above the support. Its actual end
     // has to use the same contact as the model, including after settling.
     const raised = structuredClone(input);
-    raised.devices!.devices[0].aim = [3, 0.08, 0];
+    raised.devices!.devices[0].aim = [3, 0.4, 0];
     const collect = { ...trip, interaction: { radius: 0.25 } };
     const landing = await host.solve(raised, collect, {
       config: policy,
@@ -602,6 +607,31 @@ test('a cheaper rejected walk cannot hide a valid launch over the obstruction', 
     const [hit] = prepareMotion(raised).execute([{ query: collect, plan: landing.plan }]);
     assert.equal(hit.status, 'valid');
     assert.equal(hit.cost, landing.route.cost);
+    assert.deepEqual(landing.plan.actions[0].to, [3, 0.005, 0]);
+  } finally {
+    host.clear();
+  }
+});
+
+test('a verified jump over a blocked walk leaves a faster launcher in contention', async () => {
+  const { input, trip } = blockedLaunch();
+  trip.starts[0].position[1] = 0;
+  input.movement.model.maxJumpHeight = 5;
+  const host = createPhysicalPreparation(prepareMotion);
+  try {
+    const first: Plan[] = [];
+    const better = await host.solve(input, trip, {
+      config: { ...policy, maxCandidates: 1 },
+      binding: 'higher-jump',
+      work: physicalWork(2),
+      onPlan: (plan) => first.push(plan),
+    });
+    assert.equal(first[0]?.actions[0].mode, 'jump');
+    assert.equal(better.route.status, 'complete', better.reason);
+    assert.equal(better.plan?.actions[0].mode, 'launch');
+    const [jump] = prepareMotion(input).execute([{ query: trip, plan: first[0] }]);
+    assert.equal(jump.status, 'valid');
+    assert.ok(better.route.cost < jump.cost);
   } finally {
     host.clear();
   }

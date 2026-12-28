@@ -685,18 +685,21 @@ test('a navigation face crossing a collision window only supplies takeoffs insid
 
 test('flight discovery needs room for the inflated sweep even at a supported standing foot', () => {
   const surfaces = [floor('upper', 0, 4, 4), floor('lower', 7, 11, 0)];
-  const find = (halfWidth: number) =>
-    findJumpConnections(
-      surfaces,
-      createCollisionWorld(geometry(surfaces), {
-        bounds: { min: [-1, -halfWidth], max: [12, halfWidth] },
-      }),
-      options,
-    );
+  const find = (halfWidth: number) => {
+    const world = createCollisionWorld(geometry(surfaces), {
+      bounds: { min: [-1, -halfWidth], max: [12, halfWidth] },
+    });
+    const first = findJumpConnections(surfaces, world, options);
+    assert.deepEqual(findJumpConnections(surfaces, world, options), first);
+    return first;
+  };
   const limited = find(options.profile.radius);
   assert.equal(limited.connections.length, 0);
   assert.ok(limited.diagnostics.rejected.coverage);
-  assert.ok(find(options.profile.radius + 0.01).connections.length);
+  // Coarse chords exceed this width. Finer subdivision proves the arc.
+  const refined = find(options.profile.radius + 0.0001);
+  assert.ok(refined.connections.length);
+  assert.equal(refined.diagnostics.rejected.coverage, 0);
 });
 
 test('corrected standing feet use the closest eligible navigation support', () => {

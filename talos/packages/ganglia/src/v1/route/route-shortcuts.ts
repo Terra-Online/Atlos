@@ -216,7 +216,7 @@ export function findRouteShortcuts(
   const project =
     prepared?.surfaces === surfaces ? prepared.projectGoal : createGoalProjector(surfaces);
   const blocked = createWallChecker(walls, profile);
-  const wallCheck = flightBarrier(world, profile, blocked, diagnostics);
+  const barrier = flightBarrier(world, profile, blocked);
   const { evidence } = discoveryEvidence(world, surfaces, options);
   const cached = cache.standing!,
     approaches = cache.approaches;
@@ -302,22 +302,28 @@ export function findRouteShortcuts(
           ...variant.value,
           profile,
           walls,
-          wallCheck,
+          wallCheck: barrier.wallCheck,
           sweep: (a, b, body) => world.sweepCapsule(a, b, body),
         };
         const arc =
           variant.value.mode === 'drop'
-            ? runOffConnection(
-                start.position,
-                end.position,
-                { ...motion, world, maxSlope },
-                approaches,
-                evidence.approach,
+            ? barrier.prove(() =>
+                runOffConnection(
+                  start.position,
+                  end.position,
+                  { ...motion, world, maxSlope },
+                  approaches,
+                  evidence.approach,
+                ),
               )
             : evidence.arc(JSON.stringify([start.position, end.position, variant.value]), () =>
-                jumpConnection(start.position, end.position, motion),
+                barrier.prove(() => jumpConnection(start.position, end.position, motion)),
               );
-        if (arc && arc.times.at(-1)! < entry.candidate.end.time - entry.candidate.start.time) {
+        if (
+          arc &&
+          arc !== 'coverage' &&
+          arc.times.at(-1)! < entry.candidate.end.time - entry.candidate.start.time
+        ) {
           connections.push({
             id: `route-shortcut/${connections.length}`,
             ...arc,
@@ -329,7 +335,7 @@ export function findRouteShortcuts(
           accepted.add(key);
           continue;
         }
-        diagnostics.rejected.motion++;
+        diagnostics.rejected[arc === 'coverage' ? 'coverage' : 'motion']++;
       }
       next.push(entry);
     }

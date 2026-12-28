@@ -19,6 +19,10 @@ interface Options {
 const vector = (v: unknown): v is Vec3 =>
   Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]));
+// Ports use a small standing offset in the proposal graph. Keep the
+// underlying support point when asking the executor to settle a fixed aim.
+const portClearance = 0.01;
+
 function launchRay(
   { gravity, fallingGravity, maxFallingSpeed, apexTime }: Options['model'],
   start: Vec3,
@@ -54,8 +58,11 @@ export function realignLaunch(input: PhysicalInput, motion: Motion, plan: Plan, 
     { from, to } = action;
   let end: Vec3 | undefined;
   if (Math.hypot(to[0] - aim[0], to[2] - aim[2]) <= 1e-6) {
-    const [contact] = motion.contacts([aim], plan.placements);
-    if ('feet' in contact) end = contact.feet;
+    const support: Vec3 = [to[0], to[1] - portClearance, to[2]];
+    // An aim above the ordinary standing envelope can still project onto
+    // this support. The launch validator alone decides if it matches.
+    const contacts = motion.contacts([aim, support], plan.placements);
+    end = contacts.find((contact) => 'feet' in contact)?.feet;
   }
   if (!end) {
     const ray = launchRay(input.movement.model, from, aim, pad.height, pad.aimClearance);
@@ -142,7 +149,7 @@ const launchLanding = (
       // solve landing time and support height together on slopes. the stop
       // tolerance bounds position error, independent of any scene distance.
       for (let iteration = 0; iteration < 16; iteration++) {
-        const time = jumpDuration(start[1], seed[1] + 0.01, model);
+        const time = jumpDuration(start[1], seed[1] + portClearance, model);
         if (!time) {
           break;
         }
@@ -210,7 +217,7 @@ export const prepareDeviceConnections = (input: DeviceFacts, options: Options) =
     if (!hit) {
       return null;
     }
-    const foot: Vec3 = [hit.position[0], hit.position[1] + 0.01, hit.position[2]];
+    const foot: Vec3 = [hit.position[0], hit.position[1] + portClearance, hit.position[2]];
     if (
       !project(foot, { maxVertical: profile.radius }).length ||
       blocked(foot, foot) ||
