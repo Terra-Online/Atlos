@@ -7,8 +7,9 @@ import {
   type Motion,
   type Plan,
 } from '#@/src/model/plan.ts';
-import type { Route } from '#@/src/route.ts';
+import type { GroundArrival, Route } from '#@/src/route.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
+import { blockedWalk, recover, type Recovery } from '#@/src/v1/solver/physical/recovery.ts';
 
 type Complete = Extract<Route, { status: 'complete' }>;
 export type Ruling =
@@ -19,6 +20,23 @@ export type Ruling =
 // Keep its controls only as long as that exact playback is live. A lookup does
 // not establish feasibility, even when the source and destination look equal.
 const controls = new WeakMap<object, Plan>();
+
+const atStart = (point: Vec3, start: GroundArrival) =>
+  Math.hypot(point[0] - start.position[0], point[2] - start.position[2]) <= 1e-6;
+
+// A device port and the arrival can use different clearances above the
+// same foot contact. Try the device directly from the resolved start. The
+// model still checks the trigger, flight or ascent, and every later action.
+function startOnDevice(motion: Motion, start: GroundArrival, plan: Plan) {
+  const [first, next] = plan.actions;
+  const entry = first?.mode === 'walk' ? next : first;
+  if (!entry?.from || (entry.mode !== 'launch' && entry.mode !== 'rope')) return;
+  if (!atStart(entry.from, start) || (first.from && !atStart(first.from, start))) return;
+  const [contact] = motion.contacts([start], plan.placements);
+  if (!('feet' in contact) || Math.abs(contact.feet[1] - entry.from[1]) > 0.01) return;
+  if (entry !== first) plan.actions.shift();
+  entry.from = contact.feet;
+}
 
 export function replayScene(
   motion: Motion,
@@ -51,17 +69,22 @@ export function replay(
   query: RouteQuery,
   proposal: Complete,
   rejectWalkPoint?: (point: Vec3) => void,
+  recovery?: Recovery,
 ): Ruling {
   const plan = planFromRoute(proposal);
   if (!plan) return { status: 'unsupported', reason: 'incomplete-plan', index: 0 };
+  const start = query.starts.find((s) => s.id === plan.start);
+  if (start) startOnDevice(motion, start, plan);
   // The TS planner records walk origins at navigation heights. Resolve them in
-  // one batch after checking the original schedule's continuity. Flight aims
-  // and device entries remain authored. Use the same joint box layout.
+  // one batch after checking the original schedule's continuity.
   const walks = plan.actions.filter((a) => a.mode === 'walk' && a.from);
   const denied: Vec3[] = [];
   if (walks.length) {
     const contacts = motion.contacts(
-      walks.map((a) => a.from!),
+      // Only the first chord may inherit the arrival's settling band.
+      walks.map((a) =>
+        a === plan.actions[0] && start && atStart(a.from!, start) ? start : a.from!,
+      ),
       plan.placements,
     );
     for (const [i, contact] of contacts.entries()) {
@@ -71,11 +94,17 @@ export function replay(
     }
   }
   const proof = executePlan(motion, query, proposal, plan);
+  if (recovery && proof.status === 'rejected') {
+    const answer = recover(recovery, plan, proof, (trial) =>
+      executePlan(motion, query, proposal, trial),
+    );
+    if (answer) return answer;
+  }
   if (
     rejectWalkPoint &&
     proof.status === 'rejected' &&
     plan.actions.every((a) => a.mode === 'walk') &&
-    (proof.reason === 'collision' || proof.reason === 'support' || proof.reason === 'step')
+    blockedWalk(plan, proof)
   ) {
     // Both ends may stand even when the chord is blocked. Steer the next
     // proposal away from its middle without claiming a contact there.

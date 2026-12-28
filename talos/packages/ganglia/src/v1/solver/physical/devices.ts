@@ -1,10 +1,11 @@
 import type { CollisionWorld } from '#@/src/collision.ts';
 import type { Surface, Vec3, Wall } from '#@/src/geometry.ts';
 import { createGoalProjector, findGoalHit } from '#@/src/model/goals.ts';
+import type { Motion, Plan } from '#@/src/model/plan.ts';
 import { createWallChecker } from '#@/src/model/walls.ts';
 import type { InteractionGoal, SpeedBoost } from '#@/src/movement.ts';
 import type { GroundConnection } from '#@/src/route.ts';
-import type { DeviceFacts } from '#@/src/solver/physical.ts';
+import type { DeviceFacts, PhysicalInput } from '#@/src/solver/physical.ts';
 import { jumpConnection, jumpDuration } from '#@/src/v1/motion/jumps.ts';
 interface Options {
   surfaces: Surface[];
@@ -18,6 +19,58 @@ interface Options {
 const vector = (v: unknown): v is Vec3 =>
   Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]));
+function launchRay(
+  { gravity, fallingGravity, maxFallingSpeed, apexTime }: Options['model'],
+  start: Vec3,
+  aim: Vec3,
+  height: number,
+  aimClearance?: number,
+) {
+  const model = {
+    gravity,
+    fallingGravity,
+    maxFallingSpeed,
+    apexTime,
+    // Only fixed pads must clear an authored aim.
+    maxJumpHeight:
+      aimClearance === undefined ? height : Math.max(height, aim[1] + aimClearance - start[1]),
+    mode: 'jump' as const,
+  };
+  const time = jumpDuration(start[1], aim[1], model);
+  if (!time) return;
+  return { model, vx: (aim[0] - start[0]) / time, vz: (aim[2] - start[2]) / time };
+}
+
+// A change in the launch contact moves a fixed ray's landing. Propose a
+// corrected endpoint and let full execution check the arc and its suffix.
+export function realignLaunch(input: PhysicalInput, motion: Motion, plan: Plan, index: number) {
+  const action = plan.actions[index];
+  if (action.mode !== 'launch' || !action.from) return;
+  const pad = input.devices?.devices.find(
+    (d) => d.fixedLaunch && 'launch/' + d.id === action.connection,
+  );
+  if (!pad || !vector(pad.aim)) return;
+  const { aim } = pad,
+    { from, to } = action;
+  let end: Vec3 | undefined;
+  if (Math.hypot(to[0] - aim[0], to[2] - aim[2]) <= 1e-6) {
+    const [contact] = motion.contacts([aim], plan.placements);
+    if ('feet' in contact) end = contact.feet;
+  }
+  if (!end) {
+    const ray = launchRay(input.movement.model, from, aim, pad.height, pad.aimClearance);
+    if (!ray) return;
+    const time = jumpDuration(from[1], to[1], ray.model);
+    if (!time) return;
+    end = [from[0] + ray.vx * time, to[1], from[2] + ray.vz * time];
+  }
+  const actions = plan.actions.slice();
+  actions[index] = { ...action, to: end };
+  const next = actions[index + 1];
+  if (next?.mode === 'walk') actions[index + 1] = { ...next, from: end };
+  return { ...plan, actions };
+}
+
 // A reference aim may be airborne. Preserve its proposed horizontal velocity
 // while descending to support, then validate the complete swept arc.
 const launchLanding = (
@@ -38,23 +91,17 @@ const launchLanding = (
     }
   }
   for (const start of starts) {
-    // Fixed pads clear their aim; free steering retains the authored pad height.
-    const model = {
-      gravity: options.model.gravity,
-      fallingGravity: options.model.fallingGravity,
-      maxFallingSpeed: options.model.maxFallingSpeed,
-      apexTime: options.model.apexTime,
-      maxJumpHeight:
-        freeSpeed === undefined ? Math.max(height, aim[1] + aimClearance - start[1]) : height,
-      mode: 'jump' as const,
-    };
-    const aimTime = jumpDuration(start[1], aim[1], model);
+    const ray = launchRay(
+      options.model,
+      start,
+      aim,
+      height,
+      freeSpeed === undefined ? aimClearance : undefined,
+    );
+    if (!ray) continue;
+    const { model, vx, vz } = ray;
     const endTime = jumpDuration(start[1], minimum, model);
-    if (!aimTime || !endTime) {
-      continue;
-    }
-    const vx = (aim[0] - start[0]) / aimTime;
-    const vz = (aim[2] - start[2]) / aimTime;
+    if (!endTime) continue;
     const speed = Math.hypot(vx, vz);
     if (freeSpeed !== undefined && speed > freeSpeed + 1e-7) continue;
     const speedTolerance = Math.max(1, speed) * 1e-7;

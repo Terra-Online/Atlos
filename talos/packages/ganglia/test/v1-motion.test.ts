@@ -323,6 +323,48 @@ test('v1 replays the full window union and replaces the proposed cost and sample
   }
 });
 
+test('a rejected navigation chord can supply a short jump across a trench absent from navigation', async () => {
+  const input = structuredClone(physical);
+  input.collision = {
+    positions: [-5, -0.6, 0.6, 5].flatMap((x) => [x, 0, -5, x, 0, 5]),
+    indices: [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7],
+  };
+  const trip = structuredClone(query);
+  trip.starts[0].position = [-1.5, 0, 0];
+  trip.goal = [1.5, 0, 0];
+  const host = createPhysicalPreparation(prepareMotion);
+  const options = { binding: 'trench', config: { ...policy, maxCandidates: 1 } };
+  try {
+    const walk = await host.solve(input, trip, { ...options, work: physicalWork(0) });
+    assert.notEqual(walk.route.status, 'complete');
+    const answer = await host.solve(input, trip, { ...options, work: physicalWork(2) });
+    assert.equal(answer.route.status, 'complete', answer.reason);
+    assert.ok(answer.plan);
+    assert.ok(answer.plan.actions.some((action) => action.mode === 'jump'));
+    const [proof] = prepareMotion(input).execute([{ query: trip, plan: answer.plan }]);
+    assert.equal(proof.status, 'valid');
+    assert.equal(proof.cost, answer.route.cost);
+    const controller = new AbortController();
+    const received: Plan[] = [];
+    await assert.rejects(
+      host.solve(input, trip, {
+        ...options,
+        config: { ...options.config, maxShortcutCandidates: 16 },
+        work: physicalWork(2),
+        signal: controller.signal,
+        onPlan(plan) {
+          received.push(plan);
+          controller.abort();
+        },
+      }),
+      { name: 'AbortError' },
+    );
+    assert.deepEqual(received, [answer.plan]);
+  } finally {
+    host.clear();
+  }
+});
+
 test('the physical host can report a verified jump before refinement without changing its final plan', async () => {
   const input = structuredClone(physical);
   input.ground.surfaces = [
@@ -482,8 +524,6 @@ function blockedFloor() {
 
 test('a cheaper rejected walk cannot hide a valid launch over the obstruction', async () => {
   const input = blockedFloor();
-  // Match the pad's authored standing height so the planner need not propose
-  // a vertical walk in place to join either end of the launch.
   for (const vertex of input.ground.surfaces[0].vertices) vertex[1] = 0.01;
   const trip = structuredClone(query);
   trip.starts[0].position[1] = trip.goal[1] = 0.01;
@@ -521,6 +561,47 @@ test('a cheaper rejected walk cannot hide a valid launch over the obstruction', 
     assert.ok(result.plan.actions.some((a) => a.mode === 'launch'));
     const [proof] = prepareMotion(input).execute([{ query: trip, plan: result.plan }]);
     assert.equal(proof.status, 'valid');
+    // A start on the physical floor settles 5 mm below the pad's proposed
+    // entry. The launcher must fire from those feet without a vertical walk.
+    trip.starts[0].position[1] = 0;
+    const settled = await host.solve(input, trip, {
+      config: policy,
+      binding: 'launch',
+      work: physicalWork(1),
+    });
+    assert.equal(settled.route.status, 'complete', settled.reason);
+    assert.ok(settled.plan);
+    assert.equal(settled.plan.actions[0].mode, 'launch');
+    const [flight] = prepareMotion(input).execute([{ query: trip, plan: settled.plan }]);
+    assert.equal(flight.status, 'valid');
+    assert.deepEqual(flight.arrival.position, [-3, 0.005, 0]);
+    assert.deepEqual(flight.segments[0].points[0], flight.arrival.position);
+    const lower = structuredClone(input);
+    for (const vertex of lower.ground.surfaces[0].vertices)
+      vertex[1] = 0.005 + ((vertex[0] + 3) * 0.005) / 6;
+    const joined = await host.solve(lower, trip, {
+      config: policy,
+      binding: 'lower-entry',
+      work: physicalWork(1),
+    });
+    assert.equal(joined.route.status, 'complete', joined.reason);
+    assert.equal(joined.plan?.actions[0].mode, 'launch');
+    // A fixed launch can aim at a marker above the support. Its actual end
+    // has to use the same contact as the model, including after settling.
+    const raised = structuredClone(input);
+    raised.devices!.devices[0].aim = [3, 0.08, 0];
+    const collect = { ...trip, interaction: { radius: 0.25 } };
+    const landing = await host.solve(raised, collect, {
+      config: policy,
+      binding: 'raised-aim',
+      work: physicalWork(1),
+    });
+    assert.equal(landing.route.status, 'complete', landing.reason);
+    assert.ok(landing.plan);
+    assert.equal(landing.plan.actions[0].mode, 'launch');
+    const [hit] = prepareMotion(raised).execute([{ query: collect, plan: landing.plan }]);
+    assert.equal(hit.status, 'valid');
+    assert.equal(hit.cost, landing.route.cost);
   } finally {
     host.clear();
   }

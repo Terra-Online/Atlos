@@ -1,4 +1,4 @@
-import type { Contact, Motion } from '#@/src/model/plan.ts';
+import type { Contact, Motion, Plan } from '#@/src/model/plan.ts';
 import { checkpoint } from '#@/src/solver/checkpoint.ts';
 import type {
   PreparedRouteSolver,
@@ -23,9 +23,11 @@ export async function preparePhysicalSolver(
   config: SolverConfig,
   {
     motion,
+    onRepair,
     ...context
   }: Omit<PhysicalContext, 'emit' | 'origin' | 'evaluate' | 'rideEndpoints'> & {
     motion?: Motion;
+    onRepair?: (plan: Plan) => void;
     observe?: (
       result: RouteResult,
       optimizing: boolean,
@@ -66,6 +68,20 @@ export async function preparePhysicalSolver(
     const model = motion;
     const origins = batchOrigins ?? model?.contacts(query.starts);
     for (const [index, arrival] of query.starts.entries()) {
+      // A failed walk on an otherwise connected mesh may have no exposed
+      // boundary for ordinary jump discovery. Share a small trial budget
+      // across all proposals for this arrival, only in the full search.
+      const recovery = model && {
+        input: fixed,
+        motion: model,
+        remaining:
+          (!context.effort || context.effort === 'all') && config.maxCandidates > 0
+            ? Math.min(config.maxCandidates, config.maxAttempts * 4)
+            : undefined,
+        truncated: false,
+        checkDeadline: context.checkDeadline,
+        onPlan: onRepair,
+      };
       await solvePhysicalRoute(
         fixed,
         {
@@ -80,7 +96,8 @@ export async function preparePhysicalSolver(
           origin: origins?.[index],
           rideEndpoints: model?.rideEndpoints,
           evaluate:
-            model && ((route, rejectWalkPoint) => replay(model, query, route, rejectWalkPoint)),
+            model &&
+            ((route, rejectWalkPoint) => replay(model, query, route, rejectWalkPoint, recovery)),
           cache: preparation,
           checkpoint: () => checkpoint(options.signal),
           progress(progress) {
@@ -103,7 +120,7 @@ export async function preparePhysicalSolver(
             options.signal?.throwIfAborted();
           },
           async emit(result, optimizing, diagnostics) {
-            truncated ||= diagnostics.truncated === true;
+            truncated ||= diagnostics.truncated === true || recovery?.truncated === true;
             const route = result.route;
             if (
               best.route.status !== 'complete' &&

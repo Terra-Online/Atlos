@@ -62,6 +62,7 @@ export function createPhysicalPreparation(prepare?: PrepareMotion) {
         onPlan = options.onPlan;
       const solver = await preparePhysicalSolver(input, snapshotGangliaV1Config(options.config), {
         motion,
+        onRepair: onPlan,
         // Keep the observer independent of ordinary result selection. A
         // proposal must never change the optimizer's prices or rejection state.
         onIncumbent:
