@@ -9,6 +9,7 @@ import {
   type MotionControl,
   type Arc,
   createMotionVariants,
+  flightBarrier,
   jumpConnection,
   jumpDuration,
   runOffConnection,
@@ -50,7 +51,12 @@ export function findGoalFlights(
   if (!first || maxCandidates === 0) return { candidates: [], diagnostics };
   validateDiscovery(world, { ...options, from: first.position, to: goal });
   const project = options.groundPlanner?.project ?? createGoalProjector(surfaces);
-  const blocked = createWallChecker(options.walls, profile);
+  const blocked = flightBarrier(
+    world,
+    profile,
+    createWallChecker(options.walls, profile),
+    diagnostics,
+  );
   const radius = Math.hypot(
     options.maxHorizontalDistance + interaction.radius,
     options.maxDrop + model.maxJumpHeight + interaction.radius,

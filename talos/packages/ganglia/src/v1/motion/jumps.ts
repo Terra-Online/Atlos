@@ -1,5 +1,6 @@
 import type { CollisionWorld } from '#@/src/collision.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
+import { containsSweep } from '#@/src/model/coverage.ts';
 import {
   horizontalLeg,
   maximumStep,
@@ -11,6 +12,26 @@ import {
 } from '#@/src/model/flight.ts';
 import type { JumpModel } from '#@/src/movement.ts';
 export * from '#@/src/model/flight.ts';
+
+// The capsule can fit at both ends and still lack collision coverage for
+// an inflated arc. Let the normal subdivision retry a tighter chord.
+export function flightBarrier(
+  world: CollisionWorld,
+  profile: JumpOptions['profile'],
+  blocked: NonNullable<JumpOptions['wallCheck']>,
+  diagnostics: { truncated: boolean; rejected?: { coverage: number } },
+): NonNullable<JumpOptions['wallCheck']> {
+  const { bounds } = world;
+  if (!bounds) return blocked;
+  return (from, to, inflation = 0) => {
+    if (!containsSweep(bounds, from, to, profile.radius + inflation)) {
+      if (diagnostics.rejected) diagnostics.rejected.coverage++;
+      diagnostics.truncated = true;
+      return true;
+    }
+    return blocked(from, to, inflation);
+  };
+}
 
 // Bounded control primitives share the same vertical model and collision proof.
 // A split moves partway early, brakes, then completes the motion late. This can
@@ -57,13 +78,16 @@ export function createMotionVariants(
     };
     const padding =
       profile.radius +
-      (Math.hypot(
-        Math.max(model.gravity, model.fallingGravity),
-        model.airAcceleration!,
-        model.airDeceleration!,
-      ) *
-        maximumStep ** 2) /
-        8;
+      Math.max(
+        0.005,
+        (Math.hypot(
+          Math.max(model.gravity, model.fallingGravity),
+          model.airAcceleration!,
+          model.airDeceleration!,
+        ) *
+          maximumStep ** 2) /
+          8,
+      );
     if (exit) {
       const key = JSON.stringify([start, exit]);
       if (!exits.has(key)) {

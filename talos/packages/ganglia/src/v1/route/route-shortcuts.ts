@@ -8,6 +8,7 @@ import { discoveryEvidence } from '#@/src/v1/motion/evidence.ts';
 import {
   type MotionControl,
   type JumpOptions,
+  flightBarrier,
   jumpConnection,
   jumpDuration,
   jumpTravel,
@@ -85,7 +86,15 @@ export function findRouteShortcuts(
     accepted: 0,
     truncated: false,
     goalFaces: 0,
-    rejected: { support: 0, projection: 0, clearance: 0, range: 0, motion: 0, groundDominated: 0 },
+    rejected: {
+      coverage: 0,
+      support: 0,
+      projection: 0,
+      clearance: 0,
+      range: 0,
+      motion: 0,
+      groundDominated: 0,
+    },
     limits: {
       seedChecks: maxCandidates * 4 + baseline.segments.length * 2,
       neighbourChecks: maxCandidates * 64,
@@ -207,6 +216,7 @@ export function findRouteShortcuts(
   const project =
     prepared?.surfaces === surfaces ? prepared.projectGoal : createGoalProjector(surfaces);
   const blocked = createWallChecker(walls, profile);
+  const wallCheck = flightBarrier(world, profile, blocked, diagnostics);
   const { evidence } = discoveryEvidence(world, surfaces, options);
   const cached = cache.standing!,
     approaches = cache.approaches;
@@ -292,7 +302,7 @@ export function findRouteShortcuts(
           ...variant.value,
           profile,
           walls,
-          wallCheck: blocked,
+          wallCheck,
           sweep: (a, b, body) => world.sweepCapsule(a, b, body),
         };
         const arc =

@@ -39,6 +39,22 @@ export type Coverage =
       tiles: readonly { x: number; z: number }[];
       tileSpan: number;
     };
+
+/** The radius includes any curvature inflation applied to this chord. */
+export function containsSweep(
+  bounds: { min: [number, number]; max: [number, number] },
+  a: Vec3,
+  b: Vec3,
+  radius: number,
+) {
+  return (
+    Math.min(a[0], b[0]) - radius >= bounds.min[0] &&
+    Math.min(a[2], b[2]) - radius >= bounds.min[1] &&
+    Math.max(a[0], b[0]) + radius <= bounds.max[0] &&
+    Math.max(a[2], b[2]) + radius <= bounds.max[1]
+  );
+}
+
 /** Check declared geometry coverage without building a collision index. */
 export function createCoverage(
   coverage: Coverage,
@@ -62,12 +78,12 @@ export function createCoverage(
     coverage === 'complete' ? [] : coverage.tiles.map(({ x, z }) => `${x},${z}`),
   );
   return (a: Vec3, b: Vec3, radius = defaultRadius) => {
-    const low = [Math.min(a[0], b[0]) - radius, Math.min(a[2], b[2]) - radius];
-    const high = [Math.max(a[0], b[0]) + radius, Math.max(a[2], b[2]) + radius];
     // A prepared bounded index cannot claim facts outside its own scope,
     // including when the caller otherwise declares complete source geometry.
-    if (scope && low.some((v, i) => v < scope.min[i] || high[i] > scope.max[i])) return false;
+    if (scope && !containsSweep(scope, a, b, radius)) return false;
     if (coverage === 'complete') return true;
+    const low = [Math.min(a[0], b[0]) - radius, Math.min(a[2], b[2]) - radius];
+    const high = [Math.max(a[0], b[0]) + radius, Math.max(a[2], b[2]) + radius];
     if (
       low.some((v, i) => v < coverage.bounds.min[i]) ||
       high.some((v, i) => v > coverage.bounds.max[i])

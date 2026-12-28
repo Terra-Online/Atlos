@@ -1,6 +1,7 @@
 import type { CollisionWorld } from '#@/src/collision.ts';
 import type { Vec3, Surface, Portal, Wall } from '#@/src/geometry.ts';
 import { type Bounds, createBoundsIndex } from '#@/src/model/bounds.ts';
+import { containsSweep } from '#@/src/model/coverage.ts';
 import { createWallChecker } from '#@/src/model/walls.ts';
 import type { InteractionGoal, JumpModel } from '#@/src/movement.ts';
 import type { GroundConnection } from '#@/src/route.ts';
@@ -8,6 +9,7 @@ import { type SharedPortal, surfacePortals, directedPortals } from '#@/src/v1/ge
 import { discoveryEvidence } from '#@/src/v1/motion/evidence.ts';
 import {
   createMotionVariants,
+  flightBarrier,
   jumpConnection,
   jumpDuration,
   jumpTravel,
@@ -71,6 +73,7 @@ export interface DiscoveryDiagnostics {
   goalFaces: number;
   goalComponents: number;
   rejected: {
+    coverage: number;
     projection: number;
     support: number;
     clearance: number;
@@ -126,7 +129,7 @@ interface Transfer {
 }
 type Standing = { position: Vec3; surface: string; reason?: never };
 type Rejection = {
-  reason: 'support' | 'projection' | 'clearance';
+  reason: 'support' | 'projection' | 'clearance' | 'coverage';
   position?: never;
   surface?: never;
 };
@@ -336,6 +339,10 @@ export const standingFoot = (
     project: ReturnType<typeof movementGeometry>['project'];
   },
 ): Standing | Rejection => {
+  // A navigation face can extend beyond the loaded collision window. Keep
+  // other takeoffs on that face, but require the whole body at this seed.
+  if (world.bounds && !containsSweep(world.bounds, nav.position, nav.position, profile.radius))
+    return { reason: 'coverage' };
   const support = world.groundAt(nav.position, {
     maxUp: profile.radius,
     maxDown: profile.radius,
@@ -429,7 +436,7 @@ export function findJumpConnections(
       pairChecks: maxCandidates * 64,
       seedChecks: maxCandidates * 64,
     },
-    rejected: { projection: 0, support: 0, clearance: 0, range: 0, motion: 0 },
+    rejected: { coverage: 0, projection: 0, support: 0, clearance: 0, range: 0, motion: 0 },
   };
   const connections: DiscoveredConnection[] = [];
   const geometry = movementGeometry(surfaces, options);
@@ -975,7 +982,7 @@ export function findJumpConnections(
     ...model,
     profile,
     walls,
-    wallCheck: blocked,
+    wallCheck: flightBarrier(world, profile, blocked, diagnostics),
     sweep: world.sweepCapsule.bind(world),
   };
   const validate = (entry: Transfer): DiscoveredConnection | null | undefined => {

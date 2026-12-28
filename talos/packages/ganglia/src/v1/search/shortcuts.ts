@@ -10,6 +10,7 @@ import {
   type ExitCache,
   type MotionControl,
   type JumpOptions,
+  flightBarrier,
   jumpConnection,
   jumpDuration,
   jumpTravel,
@@ -73,6 +74,7 @@ export interface ShortcutDiagnostics {
   truncated: boolean;
   goalFaces: number;
   rejected: {
+    coverage: number;
     support: number;
     projection: number;
     clearance: number;
@@ -414,7 +416,15 @@ function findConnections(
     accepted: 0,
     truncated: false,
     goalFaces: 0,
-    rejected: { support: 0, projection: 0, clearance: 0, range: 0, motion: 0, groundDominated: 0 },
+    rejected: {
+      coverage: 0,
+      support: 0,
+      projection: 0,
+      clearance: 0,
+      range: 0,
+      motion: 0,
+      groundDominated: 0,
+    },
     limits: {
       seedChecks: maxCandidates * 16,
       neighbourChecks: maxCandidates * 64,
@@ -427,6 +437,7 @@ function findConnections(
   options.checkDeadline?.();
   if (cache) cache.geometry = prepared;
   const { blocked, byId, centers, project, projectSupport, boundaries } = prepared;
+  const wallCheck = flightBarrier(world, profile, blocked, diagnostics);
   const connections: GroundConnection[] = [];
   let visibility = cache?.visibility ?? prepared.visibility;
   const traces = cache?.traces ?? new Map<string, Vec3[] | null>();
@@ -1416,7 +1427,7 @@ function findConnections(
         ...model,
         profile,
         walls,
-        wallCheck: blocked,
+        wallCheck,
         ...variant,
         sweep: (from, to, body) => world.sweepCapsule(from, to, body),
       };

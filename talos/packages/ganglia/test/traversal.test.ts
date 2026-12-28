@@ -667,6 +667,38 @@ test('partial shared edges retain their exposed ledge interval and perpendicular
   assert.ok(ledge.inward[0] < 0);
 });
 
+test('a navigation face crossing a collision window only supplies takeoffs inside the index', () => {
+  const floorFace = floor('wide', -2, 5, 0);
+  const world = createCollisionWorld(geometry([floorFace]), {
+    bounds: { min: [0, -2], max: [4, 2] },
+  });
+  const check = (x: number) =>
+    standingFoot({ position: [x, 0, 0] }, world, {
+      ...options,
+      blocked: () => false,
+      project: createGoalProjector([floorFace]),
+    });
+  assert.equal(check(-1).reason, 'coverage');
+  assert.equal(check(0.2).reason, 'coverage');
+  assert.equal(check(0.3).surface, 'wide');
+});
+
+test('flight discovery needs room for the inflated sweep even at a supported standing foot', () => {
+  const surfaces = [floor('upper', 0, 4, 4), floor('lower', 7, 11, 0)];
+  const find = (halfWidth: number) =>
+    findJumpConnections(
+      surfaces,
+      createCollisionWorld(geometry(surfaces), {
+        bounds: { min: [-1, -halfWidth], max: [12, halfWidth] },
+      }),
+      options,
+    );
+  const limited = find(options.profile.radius);
+  assert.equal(limited.connections.length, 0);
+  assert.ok(limited.diagnostics.rejected.coverage);
+  assert.ok(find(options.profile.radius + 0.01).connections.length);
+});
+
 test('corrected standing feet use the closest eligible navigation support', () => {
   const surfaces: Surface[] = [floor('voxel', 0, 4, 0.1), floor('support', 0, 4, 0)];
   const world = createCollisionWorld(geometry([floor('physical', 0, 4, 0)]));
