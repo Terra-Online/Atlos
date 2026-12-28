@@ -43,8 +43,12 @@ The Git base and the set of deployed apps are separate decisions.
 | --- | --- |
 | Only Intel or user hub, shared inputs unchanged | Build and publish with matching `--app intel` or `--app user-hub` |
 | Main map, Layers, shared data, or several apps | Build the complete selected site and publish its changed resources |
-| Only a Worker or World | Use its own release command from matching source in the original checkout |
+| Only Worker implementation or World | Check and deploy just that service from matching source in the original checkout. Relink's social-preview and region helpers also feed site builds, so check their importers. |
 | Existing validated build or interrupted upload | Use `run publish --dist-dir` or repeat the original command with `--resume` |
+
+For a Relink-only change, use `pnpm worker relink check` and
+`pnpm run test --app relink` before `pnpm worker relink deploy`. Do not use
+an all-site deploy for a Worker fix.
 
 For a CN code fix with unchanged OG inputs, build in the candidate's
 `talos/`. Use a fresh path if reusing a commit with different build inputs.
@@ -149,6 +153,20 @@ the generic social preview image.
 Release preparation reuses the generated search index and relink previews
 when their inputs and output files match. Use `pnpm data search-index` or
 `pnpm data relink-preview` to regenerate either output directly.
+
+Full local builds and deploys reuse the latest verified local build per site
+and channel in the same checkout. Keep the previous output until the next
+build finishes. A new `--dist-dir` under `dist/` can reuse it. Use a regular
+pnpm install in the candidate checkout. External dependency symlinks disable
+reuse. Remove `.cache/local-builds/<target>-<channel>.json` for a cold build.
+
+The main map and Layers share a renderer. Changes under `src/pages/` or
+`apps/layers/` rebuild both, including the point HTML bound to the new map
+entry. Intel and user hub can rebuild separately. Shared inputs such as
+app translations, fonts, dependencies and config invalidate all bundles.
+Each staged site gets its own receipt and shared images from the selected
+bundles. A complete cache hit still verifies the artifact. This selection
+only saves compilation work. A full publish still covers the complete site.
 
 Deployment checks data and complete artifacts. Types, lint and tests run
 through `pnpm check` and CI. Each parallel site reports its result; a successful

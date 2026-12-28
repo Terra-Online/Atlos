@@ -22,7 +22,7 @@ import { buildMarkerLookup } from './build-marker-lookup.mjs';
 import { buildClipIndex } from './tile-index.js';
 import { completeSeoOgFullVerification, enqueueSeoOgPublishChanges, readSeoOgPublishQueue } from './seo-og-publish-queue.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
-import { Worker } from 'node:worker_threads';
+import { stagePublic } from './lib/stage-files.mjs';
 
 test('staged public copies exclude stale point exports, keep independent files and materialize links', async (t) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-public-copy-'));
@@ -42,11 +42,7 @@ test('staged public copies exclude stale point exports, keep independent files a
     async function copy(name) {
         const output = path.join(root, name);
         await fs.mkdir(output);
-        const worker = new Worker(new URL('./build-staged-main.mjs', import.meta.url), {
-            workerData: { source, output },
-        });
-        const [status] = await once(worker, 'exit');
-        assert.equal(status, 0);
+        await stagePublic(source, output);
         return output;
     }
     const regular = await copy('regular');
@@ -1069,6 +1065,58 @@ test('local builds reuse only matching source, installed dependencies, environme
     await (await inspect()).record(dist);
     runner.env.VITE_AUTH_BASE = 'https://other.invalid';
     assert.equal((await inspect()).matches, false);
+});
+
+test('selective CN builds reuse only independent bundles and recompose shared assets across candidates', async (t) => {
+    const f = await fixture(t);
+    await f.write(path.join(f.root, 'node_modules/example/package.json'), '{}');
+    const built = [];
+    const image = text => 'assets/shared/' + createHash('sha256').update(text).digest('hex').slice(0, 20) + '.png';
+    const intel = path.join(f.root, 'apps/intel/src/App.tsx');
+    await f.write(intel, 'old');
+    await f.write(path.join(f.root, 'src/pages/MapPage.tsx'));
+    const execute = async (command, args, context) => {
+        await f.execute(command, args, context);
+        const main = args.includes('./scripts/build-staged-main.mjs');
+        if (!main && path.basename(args[0] || '') !== 'vite.js') return;
+        const app = main ? 'main' : path.basename(context.cwd);
+        built.push(app);
+        const out = main ? args[1] : args[args.indexOf('--outDir') + 1];
+        const content = app === 'intel' ? await fs.readFile(intel, 'utf8') : app;
+        await f.write(path.join(out, image(content)), content);
+        await f.write(path.join(out, image('common')), 'common');
+        if (main) await f.write(path.join(out, 'clips/WL/1/1_1.webp'));
+    };
+    const build = async (dir, expected, action = 'build') => {
+        built.length = 0;
+        f.calls.length = 0;
+        const args = action === 'deploy' ? ['--skip-og'] : ['--dist-dir', dir];
+        await runTask([action, '--target', 'cn', ...args], { ...f, execute });
+        assert.deepEqual(built.sort(), expected);
+        assert.equal(countScript(f.calls, 'build-seo-pages.mjs'), Number(expected.includes('main')));
+        const info = await verifyArtifact(dir, { channel: 'prod' }, 'cn');
+        const files = await verifyReferences(dir, info, 'https://opendfieldmap.cn');
+        const images = ['common', 'main', 'layers', 'user-hub', await fs.readFile(intel, 'utf8')];
+        assert.deepEqual(Object.keys(files).filter(file => file.startsWith('assets/shared/')).sort(), images.map(image).sort());
+    };
+    const first = path.join(f.root, 'dist/releases/first/oss');
+    const next = path.join(f.root, 'dist/oss');
+    const all = ['intel', 'layers', 'main', 'user-hub'];
+    await build(first, all);
+    await f.write(intel, 'new');
+    f.env.CODEX_TOOL_CALL_ID = 'another-call';
+    await build(next, ['intel']);
+    await fs.access(path.join(first, image('old')));
+    await f.write(path.join(f.root, 'src/pages/sideBar/Button.tsx'));
+    await build(next, ['layers', 'main']);
+    await f.write(path.join(f.root, 'apps/user-hub/src/App.tsx'));
+    await build(next, ['user-hub'], 'deploy');
+    assert.equal(f.states.get('cn-prod').status, 'ready');
+    await build(next, []);
+    await f.write(path.join(f.root, 'apps/intel/src/locale/data/ui/zh-CN.json'), '{}');
+    await build(next, all);
+    await f.write(path.join(next, 'me/index.html'), 'damaged');
+    await build(next, all);
 });
 
 test('failed local rebuild preserves the verified site and corrupt receipts rebuild normally', async (t) => {

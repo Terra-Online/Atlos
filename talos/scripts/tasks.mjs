@@ -328,8 +328,7 @@ const buildSite = async (runner, options, target, inspect) => {
         console.log(`[build] reused verified ${target}/${options.channel} artifact`);
         return;
     }
-    // Deploy always compiles fresh, but can still overlap the public tree
-    // copy and all app builds without emptying the previous release first.
+    // Stage full deploys even when local reuse is unavailable.
     const stageDeploy = options.command === 'deploy' && !options.app;
     if (!cached && !stageDeploy) return buildSiteAt(runner, options, target, dir, resources);
     if (runner.dryRun) {
@@ -350,7 +349,7 @@ const buildSite = async (runner, options, target, inspect) => {
     const site = path.join(work, 'site');
     let keepBackup = false;
     try {
-        await buildSiteAt(runner, options, target, site, resources, work);
+        await buildSiteAt(runner, options, target, site, resources, work, cached);
         await cached?.record(site);
         // Overlapping builders can both finish. If another complete site won
         // the rename race, verify its destination again before replacing it.
@@ -386,7 +385,7 @@ const buildSite = async (runner, options, target, inspect) => {
 const writeCnRegionShares = (runner, options, dir) =>
     runner.run('node', ['./scripts/seo/cn-region-shares.mjs', dir], targetEnv(options, 'cn'));
 
-const buildSiteAt = async (runner, options, target, dir, resources, work) => {
+const buildSiteAt = async (runner, options, target, dir, resources, work, cached) => {
     const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
     // still invalidate the full-site receipt because Vite empties that root.
@@ -432,7 +431,11 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
         if (work) {
             // Main empties its root. Build siblings beside it until all Vite
             // processes have exited, then install their complete directories.
-            await finishTasks([buildApp('main').then(seo), ...standalone.map(buildApp)]);
+            await finishTasks(names.map(async name => {
+                if (await cached?.restore(name, name === 'main' ? dir : work)) return;
+                await buildApp(name);
+                if (name === 'main') await seo();
+            }));
             for (const name of standalone) {
                 const output = path.join(dir, apps[name]);
                 await runner.local(`install staged ${name}`, async () => {
@@ -452,6 +455,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
     } else {
         await buildApp(standalone[0]);
     }
+    await cached?.capture(dir, names);
     // Assemble shared font paths in order after the parallel app builds finish.
     for (const name of standalone) {
         const sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
