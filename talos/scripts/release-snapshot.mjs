@@ -11,6 +11,8 @@ import {
 } from './release-artifact.mjs';
 import { isSharedAsset, matchesSharedDigest, sharedDirectory } from './lib/shared-assets.mjs';
 import { pagesConfig } from './pages-config.mjs';
+import { collectTileHashes, isExcludedClipDir, tileDigests } from './tile-index.js';
+import { copyFiles, stageFiles } from './lib/stage-files.mjs';
 
 export const appReceipt = '.atlos-app.json';
 const snapshotReceipt = '.atlos-snapshot.json';
@@ -21,7 +23,7 @@ const hashFile = async (file) => {
     return hash.digest('hex');
 };
 
-export const hashFiles = async (directory) => {
+const listFiles = async (directory, ignoreReceipts = true) => {
     const names = [];
     const visit = async (relative) => {
         for (const item of (
@@ -34,7 +36,7 @@ export const hashFiles = async (directory) => {
                 throw new Error(
                     `Symlinks are not allowed in release artifacts: ${name}`,
                 );
-            if (['.DS_Store', snapshotReceipt, appReceipt].includes(item.name))
+            if (item.name === '.DS_Store' || (ignoreReceipts && [snapshotReceipt, appReceipt].includes(item.name)))
                 continue;
             if (item.isDirectory()) await visit(name);
             else if (item.isFile()) names.push(name);
@@ -42,6 +44,11 @@ export const hashFiles = async (directory) => {
         }
     };
     await visit('');
+    return names;
+};
+
+export const hashFiles = async (directory) => {
+    const names = await listFiles(directory);
     const files = Object.fromEntries(names.map(name => [name, null]));
     const pending = names.values();
     await Promise.all(Array.from({ length: 8 }, async () => {
@@ -59,6 +66,73 @@ export const digest = (files) =>
             Object.entries(files).sort(([a], [b]) => a.localeCompare(b, 'en')),
         ),
     );
+
+export function tileDigest(files) {
+    const keys = Object.keys(files);
+    for (const source of ['clips', 'satellite']) {
+        if (!keys.some(file => file.startsWith(source + '/')))
+            throw new Error(`Missing ${source} tiles. Check Atlos-assets before building.`);
+    }
+    return digest(files);
+}
+
+export async function sourceTiles(root, expected) {
+    const files = {};
+    await collectTileHashes(path.join(root, 'public'), isExcludedClipDir, path.join(root, '.cache/tile-digests'), files);
+    if (tileDigest(files) !== expected)
+        throw new Error('Tile inputs differ from the build. Restore the matching Atlos-assets or rebuild.');
+    return files;
+}
+
+// Pin the first publication of each tile set in the publishing checkout.
+// Later candidates and app snapshots can outlive the build worktree.
+async function openTileLayer(root, expected) {
+    if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error('Invalid build tile digest.');
+    const parent = path.join(root, '.release-work/tiles');
+    const dir = path.join(parent, expected);
+    await fs.mkdir(parent, { recursive: true });
+    if (await fs.realpath(parent) !== path.join(await fs.realpath(root), '.release-work/tiles'))
+        throw new Error('Tile layer directories must not be symlinks.');
+    const read = async directory => {
+        if (!(await fs.lstat(directory)).isDirectory()) throw new Error('Expected a tile directory.');
+        const names = await listFiles(directory, false);
+        const cache = path.join(root, '.cache/tile-digests', `layer-${expected}.json`);
+        const entries = await tileDigests(directory, names, cache);
+        const files = Object.fromEntries(names.map(name => [name, entries[name][1]]));
+        if (tileDigest(files) !== expected) throw new Error(`Modified tile layer: ${directory}`);
+        return files;
+    };
+    try { return { dir, files: await read(dir) }; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+
+    const keys = Object.keys(await sourceTiles(root, expected));
+    const work = await fs.mkdtemp(path.join(parent, '.stage-'));
+    try {
+        const directories = new Set(keys.map(file => path.dirname(file)));
+        for (const sub of directories) await fs.mkdir(path.join(work, sub), { recursive: true });
+        await copyFiles(keys.map(file => [path.join(root, 'public', file), path.join(work, file)]));
+        const files = await read(work);
+        try { await fs.rename(work, dir); }
+        catch (error) {
+            if (!['ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error;
+            // A concurrent release of the other site installed this set first.
+            return { dir, files: await read(dir) };
+        }
+        return { dir, files };
+    } finally {
+        await fs.rm(work, { recursive: true, force: true });
+    }
+}
+
+export function releaseTiles(runner, info) {
+    if (!info.tileDigest) return;
+    // A dual-target deploy can share the same immutable bytes and verification.
+    runner.tileLayers ??= new Map();
+    if (!runner.tileLayers.has(info.tileDigest))
+        runner.tileLayers.set(info.tileDigest, openTileLayer(runner.root, info.tileDigest));
+    return runner.tileLayers.get(info.tileDigest);
+}
+
 // Cloudflare Pages may rewrite HTML at the edge (for example, removing
 // preconnect hints or injecting its hidden challenge marker). Those changes
 // do not alter the app entrypoint or its asset references, so ignore only the
@@ -129,8 +203,13 @@ export const siteUrl = async (runner, options, target) => {
 
 // Resolve build-time references against the same URL layout used by the browser.
 // Runtime-computed URLs are covered separately by the shared-resource comparison.
-export const verifyReferences = async (dir, info, origin) => {
+export const verifyReferences = async (dir, info, origin, tiles) => {
     const files = await hashFiles(dir);
+    if (info.tileDigest) {
+        if (!tiles || Object.keys(files).some(file => /^(clips|satellite)\/(?!_index\/|index\.html$)/.test(file)))
+            throw new Error('Split builds require a separate tile layer and no embedded imagery.');
+        Object.assign(files, tiles);
+    }
     for (const [file, hash] of Object.entries(files)) {
         if (file.startsWith(sharedDirectory + '/') &&
             !matchesSharedDigest(file, hash))
@@ -397,12 +476,13 @@ export const composeApp = async (runner, options, target, source, state) => {
         );
     }
     const baseline = saved.directory;
-    const baselineFiles = await hashFiles(baseline);
+    const info = await verifyArtifact(baseline, options, target);
+    const tiles = await releaseTiles(runner, info);
+    const baselineFiles = Object.assign(await hashFiles(baseline), tiles?.files);
     if (saved.id !== state.id || digest(baselineFiles) !== state.digest)
         throw new Error(
             'Published snapshot is stale or modified. Complete a full publish first.',
         );
-    const info = await verifyArtifact(baseline, options, target);
     const resources = await resourceConfig(
         runner.root,
         runner.env,
@@ -464,10 +544,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         'releases',
         `${target}-${options.channel}-${randomUUID()}`,
     );
-    await fs.cp(baseline, work, {
-        recursive: true,
-        mode: constants.COPYFILE_FICLONE,
-    });
+    await stageFiles(baseline, work);
     await fs.rm(path.join(work, snapshotReceipt), { force: true });
     const destination = path.join(work, apps[options.app]);
     // Keep old hashed chunks so already-open app sessions can finish loading them.
@@ -543,7 +620,7 @@ export async function previousInventory(runner, options, target, state) {
         saved.policy === runner.uploadPolicy && digest(saved.files) === state.digest) return saved.files;
 }
 
-export const saveSnapshot = async (runner, options, target, dir, id, files, info) => {
+export const saveSnapshot = async (runner, options, target, dir, id, files, info, tiles) => {
     const destination = await snapshotPath(runner, target, options.channel, true);
     const temporary = `${destination}-${randomUUID()}`;
     // The regular dist is already a complete site. Only materialize an independent
@@ -553,8 +630,8 @@ export const saveSnapshot = async (runner, options, target, dir, id, files, info
     if (regular) {
         await fs.mkdir(temporary);
     } else {
-        await fs.cp(dir, temporary, { recursive: true, mode: constants.COPYFILE_FICLONE });
-        if (digest(await hashFiles(temporary)) !== fingerprint)
+        await stageFiles(dir, temporary);
+        if (digest(Object.assign(await hashFiles(temporary), tiles)) !== fingerprint)
             throw new Error('Release artifact changed while saving its snapshot. Complete a full publish again.');
     }
     await writeJson(path.join(temporary, snapshotReceipt), {

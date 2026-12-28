@@ -166,7 +166,7 @@ export function localBuildCache(runner, options, target, dir) {
         // A different AI invocation or pnpm script does not change the bundle.
         const environment = Object.entries(env).filter(([key]) =>
             !/^(?:CODEX_|BROWSER_USE_|npm_lifecycle_|_$|OLDPWD$|SHLVL$)/.test(key)).sort();
-        const base = hash([target, options.channel, options.skipIntel, process.execPath, process.versions,
+        const base = hash([target, options.channel, options.skipIntel, options.splitTiles, process.execPath, process.versions,
             environment, signature.shared, dependencies]);
         const inputs = Object.fromEntries(Object.keys(apps).map(name =>
             [name, hash([base, signature[name === 'main' || name === 'layers' ? 'map' : name]])]));
@@ -184,7 +184,7 @@ export function localBuildCache(runner, options, target, dir) {
             ]);
             if (!dependencies) return;
             const { key, inputs } = identity(source, dependencies);
-            const intact = output && saved.artifact === hash([output, saved.shared]) && saved.seo === seo;
+            const intact = output && saved.artifact === hash([output, saved.shared, saved.tileDigest]) && saved.seo === seo;
             let reused = false;
             const shared = {};
             return {
@@ -192,6 +192,7 @@ export function localBuildCache(runner, options, target, dir) {
                 async restore(name, destination) {
                     if (!intact || saved.inputs?.[name] !== inputs[name] || !Array.isArray(saved.shared?.[name])) return false;
                     await restoreApp(saved.dir, destination, name, saved.shared[name]);
+                    if (name === 'main') runner.tileDigest = saved.tileDigest;
                     reused = true;
                     console.log(`[build] ${target}: reused ${name}`);
                     return true;
@@ -219,7 +220,9 @@ export function localBuildCache(runner, options, target, dir) {
                         await fs.promises.mkdir(cacheDir, { recursive: true });
                         const temp = filename + '.' + randomUUID();
                         try {
-                            const data = { dir, identity: key, inputs, shared, artifact: hash([artifact, shared]), seo: state };
+                            const { tileDigest } = runner;
+                            const data = { dir, identity: key, inputs, shared, tileDigest,
+                                artifact: hash([artifact, shared, tileDigest]), seo: state };
                             await fs.promises.writeFile(temp, JSON.stringify(data));
                             await fs.promises.rename(temp, filename);
                         } finally { await fs.promises.rm(temp, { force: true }); }

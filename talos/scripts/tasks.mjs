@@ -20,6 +20,9 @@ import {
     digest,
     localSnapshot,
     previousInventory,
+    releaseTiles,
+    sourceTiles,
+    tileDigest,
     hashFiles,
     verifyReferences,
     verifyPublishedSharedAssets,
@@ -54,6 +57,7 @@ const help = `Usage: pnpm <command> [options]
 Common: --channel prod|beta, --dry-run, --help
 CI source checks/builds: --source-only (omits private Intel icons; artifact cannot be published)
 Build/deploy: --skip-intel; --skip-subset/--skip-subset-fonts are accepted legacy no-ops
+Build/deploy: --split-tiles binds a full site to a separate, reusable tile set
 Publish/deploy: --skip-og (alias --skip-seo-og), --keep-remote-objects (skip R2/OSS deletions)
 Full publish/deploy: --resume (continue this release), --reconcile (full storage scan)
 Publish/deploy: --verify-live (optional post-deploy HTTP diagnostics)
@@ -65,6 +69,7 @@ Build and check never deploy. Dry-run only prints commands; it does not validate
 const schemas = {
     preflight: ['target', 'channel', 'dist-dir'],
     build: [
+        'split-tiles',
         'target',
         'channel',
         'app',
@@ -75,6 +80,7 @@ const schemas = {
         'source-only',
     ],
     deploy: [
+        'split-tiles',
         'resume', 'reconcile', 'verify-live',
         'app',
         'target',
@@ -87,6 +93,7 @@ const schemas = {
         'skip-intel',
     ],
     publish: [
+        'split-tiles',
         'resume', 'reconcile', 'verify-live',
         'app',
         'target',
@@ -120,6 +127,7 @@ const schemas = {
     data: ['app', 'source-only'],
 };
 const flags = new Set([
+    'split-tiles',
     'resume', 'reconcile', 'verify-live',
     'compact',
     'skip-subset',
@@ -174,6 +182,8 @@ export const parseTask = (argv, env = process.env) => {
     if (values.app === 'world' && !['build', 'type-check', 'test'].includes(command))
         throw new Error('World builds and deploys independently; use pnpm world:build or pnpm world:deploy.');
     if (command === 'build' && values.app === 'all') delete values.app;
+    if (values['split-tiles'] && (values.app || values['source-only']))
+        throw new Error('--split-tiles requires a full build with private assets.');
     if (values.app && values['skip-intel'])
         throw new Error('--app and --skip-intel cannot be combined.');
     const only = values.only || 'all';
@@ -259,6 +269,7 @@ export const parseTask = (argv, env = process.env) => {
         ),
         dryRun: !!values['dry-run'],
         sourceOnly: !!values['source-only'],
+        splitTiles: !!values['split-tiles'],
     };
 };
 
@@ -330,7 +341,7 @@ const buildSite = async (runner, options, target, inspect) => {
     }
     // Stage full deploys even when local reuse is unavailable.
     const stageDeploy = options.command === 'deploy' && !options.app;
-    if (!cached && !stageDeploy) return buildSiteAt(runner, options, target, dir, resources);
+    if (!cached && !stageDeploy && !options.splitTiles) return buildSiteAt(runner, options, target, dir, resources);
     if (runner.dryRun) {
         const work = path.join(path.dirname(dir), '.atlos-build-XXXXXX');
         await buildSiteAt(runner, options, target, path.join(work, 'site'), resources, work);
@@ -402,6 +413,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work, cached
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
+            ATLOS_SPLIT_TILES: options.splitTiles ? '1' : '0',
             ATLOS_SITE_FONT_OWNER: !options.app && name !== 'main' ? 'main' : '',
             ...(name === 'main' || name === 'layers' ? { ATLOS_MAP_REVISIONS: await runner.mapRevisions() } : {}),
             ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
@@ -507,10 +519,14 @@ const buildSiteAt = async (runner, options, target, dir, resources, work, cached
                     ['status', '--porcelain'],
                     { cwd: runner.root, encoding: 'utf8' },
                 ).trim();
-                await fs.writeFile(
-                    path.join(dir, receipt),
-                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
-                );
+                const info = { target, channel: options.channel, source, sourceDirty, apps: appNames(options),
+                    resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() };
+                if (options.splitTiles) {
+                    info.tileDigest = runner.tileDigest;
+                    // The publishers write indexes here. Satellite already has its SPA entry.
+                    await fs.mkdir(path.join(dir, 'clips'), { recursive: true });
+                }
+                await fs.writeFile(path.join(dir, receipt), `${JSON.stringify(info, null, 2)}\n`);
                 try {
                     await verifyArtifact(dir, options, target);
                 } catch (error) {
@@ -584,7 +600,8 @@ const preflight = async (runner, options) => {
     const dir = distPath(runner, options, target);
     const info = await verifyPublish(runner, options, target, dir);
     const origin = await siteUrl(runner, options, target);
-    const inventory = await verifyReferences(dir, info, origin);
+    const tiles = info.tileDigest && await sourceTiles(runner.root, info.tileDigest);
+    const inventory = await verifyReferences(dir, info, origin, tiles);
     const files = Object.keys(inventory);
     for (const [source, snapshot] of [['clips', 'tileCoverage'], ['satellite', 'satelliteCoverage']]) {
         const expected = JSON.parse(await fs.readFile(path.join(runner.root, 'src/data/map', snapshot + '.json'), 'utf8'));
@@ -622,6 +639,7 @@ const publishTransports = async (runner, options, target, info, changes = '') =>
     const env = {
         ...targetEnv(options, target),
         DIST_DIR: dir,
+        ATLOS_TILE_DIR: options.tileDir || '',
         ATLOS_RELEASE_CHANGES: changes,
         ...(options.reconcile ? { SEO_OG_FORCE_VERIFY: '1' } : {}),
         ATLOS_KEEP_REMOTE_OBJECTS: options.keepRemoteObjects ? '1' : '0',
@@ -722,7 +740,8 @@ const publish = async (runner, options, target) => {
     if (target === 'cn' && options.app === 'layers') await writeCnRegionShares(runner, options, dir);
     const info = verified ?? await verifyPublish(runner, options, target, dir);
     const origin = await siteUrl(runner, options, target);
-    const files = await verifyReferences(dir, info, origin);
+    const tiles = await releaseTiles(runner, info);
+    const files = await verifyReferences(dir, info, origin, tiles?.files);
     // The storage publishers regenerate these deterministic files. Include them
     // in the receipt before computing a delta or binding a retry to the artifact.
     if (runner.progress) {
@@ -762,7 +781,7 @@ const publish = async (runner, options, target) => {
         await store.write({ status: 'publishing', id, assets: protectedAssets });
         record('upload');
     }
-    const transport = { ...options, distDir: dir };
+    const transport = { ...options, distDir: dir, tileDir: tiles?.dir };
     if (options.only !== 'all') {
         await publishTransports(runner, transport, target, info);
     } else {
@@ -793,6 +812,7 @@ const publish = async (runner, options, target) => {
             id,
             files,
             info,
+            tiles?.files,
         );
         runner.signal?.throwIfAborted();
         const now = Date.now();
@@ -875,8 +895,14 @@ const executeTask = async (argv, dependencies = {}) => {
     // Share one revision calculation across targets and map entrypoints.
     // It runs only after data preparation and on a build cache miss.
     let revisions;
-    runner.mapRevisions = () => runner.dryRun || options.sourceOnly ? '' :
-        (revisions ??= mapRevisions(runner.root).then(JSON.stringify));
+    runner.mapRevisions = () => {
+        if (runner.dryRun || options.sourceOnly) return '';
+        const files = options.splitTiles ? {} : undefined;
+        return revisions ??= mapRevisions(runner.root, files).then(value => {
+            if (files) runner.tileDigest = tileDigest(files);
+            return JSON.stringify(value);
+        });
+    };
     runner.fetch = (url, init = {}) =>
         (dependencies.fetch || globalThis.fetch)(url, {
             ...init,

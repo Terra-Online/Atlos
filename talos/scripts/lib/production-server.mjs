@@ -14,6 +14,7 @@ const within = (root, file) => file === root || file.startsWith(root + path.sep)
 export async function readProductionArtifact(dist) {
     const root = await realpath(path.resolve(dist));
     const info = JSON.parse(await readFile(path.join(root, '.atlos-build.json'), 'utf8'));
+    if (info.tileDigest) throw new Error('Local preview requires a self-contained build. Rebuild without --split-tiles.');
     if (info.sourceOnly || !['main', 'intel', 'user-hub'].every((app) => info.apps.includes(app)))
         throw new Error('A complete local-asset production artifact is required.');
     for (const entry of ['index.html', 'intel/index.html', 'me/index.html']) await stat(path.join(root, entry));

@@ -55,7 +55,7 @@ For a CN code fix with unchanged OG inputs, build in the candidate's
 
 ```sh
 candidate="$PWD/dist/releases/$(git rev-parse --short HEAD)/oss"
-pnpm build --target cn --dist-dir "$candidate"
+pnpm build --target cn --split-tiles --dist-dir "$candidate"
 ```
 
 Use that absolute path in the original Atlos checkout's `talos/` to compare
@@ -64,7 +64,7 @@ in the build checkout with its matching coverage files instead.
 
 ```sh
 pnpm preflight --target cn --dist-dir "$candidate"
-pnpm run publish --target cn --dist-dir "$candidate" --skip-og --verify-live
+pnpm run publish --target cn --split-tiles --dist-dir "$candidate" --skip-og --verify-live
 ```
 
 Use `--skip-og` only when the selected changes leave OG inputs intact.
@@ -75,6 +75,29 @@ Standalone apps take the parent of `intel/` or `me/` as `--dist-dir` and use
 their own verification. Reserve `--only` for transport recovery since it
 leaves the release partial. Report the candidate SHA, included and excluded
 changes, each site's result and any live diagnostics separately.
+
+### Separate tiles for release candidates
+
+Use `--split-tiles` for full-site builds or deploys on CN and ORG. Keep it
+on the publish command so the original checkout must support split builds.
+Use ordinary builds for self-contained archives, previews, or publishing
+with older tooling. Standalone app releases inherit the live site's tiles.
+
+The application directory contains the satellite HTML entry, both map
+bundles and a receipt binding them to the paths and SHA-256 hashes of the
+tile images. Preflight checks that binding against the installed assets.
+The first publish of a tile set freezes and verifies a copy in the original
+checkout's `.release-work/tiles/<digest>/`. Its private assets must match
+the candidate at that point. Subsequent publishes can reuse that copy
+across sites and channels even after the build worktree is gone.
+
+Keep the referenced sets for retries and rollback. They are independent of
+the build cache and are not automatically deleted. A changed tile set needs
+space for a new copy. The frozen copy has an independent digest cache.
+Publication checks its paths and file identities against the build digest,
+reading changed files again. The publishers still compare individual files and
+generate indexes under the site directory. CN merges both trees in its
+rsync or ZIP transfer. Never upload the application directory on its own.
 
 ## Normal release
 
@@ -431,8 +454,8 @@ use an 11-character base64url `v` query on the existing tile paths. A full
 build shares tile revisions across both targets. Local source digests in
 `.cache/tile-digests/` are reusable when device, inode, size, modification
 and change timestamps match. Removing the cache forces a fresh read. Every
-build still enumerates the tiles, and publishing independently hashes the
-packaged bytes. The revision calculation hashes
+build still enumerates the tiles, and publishing verifies the packaged
+bytes or the separate tile set. The revision calculation hashes
 sorted paths and content per source and region, and per 8×8 block within
 each zoom, floor and lighting mode.
 

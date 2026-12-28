@@ -14,7 +14,7 @@ import path from "path";
 import { isSharedAsset } from './lib/shared-assets.mjs';
 import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload, selectUploads } from "./lib/cdn-object-policy.mjs";
 import { getDeployChannel, resolveDeployPrefix } from "./release-channel.js";
-import { uploadInventory, normalizeObjectKey, toPrefixedObjectKey } from "./tile-index.js";
+import { uploadFilePath, uploadInventory, normalizeObjectKey, toPrefixedObjectKey } from "./tile-index.js";
 
 const distDir = path.resolve(process.cwd(), process.env.DIST_DIR || "dist/r2");
 const appPath = process.env.PUBLISH_APP_PATH || '';
@@ -234,7 +234,7 @@ const upload = async (relativePath, retryCount = 0, remoteObjectInfoIndex) => {
   // Remove leading slash from prefix to avoid double slashes
   const cleanPrefix = prefix.replace(/^\/+/, '').replace(/\/+$/, '');
   const objectKey = cleanPrefix ? `${cleanPrefix}/${normalizedPath}` : normalizedPath;
-  const localPath = path.resolve(distDir, relativePath);
+  const localPath = uploadFilePath(distDir, relativePath);
 
   try {
     const payload = await prepareUploadPayload(relativePath, localPath, fs.statSync(localPath).size);

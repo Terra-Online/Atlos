@@ -152,6 +152,7 @@ const build = () => {
 const packageDist = async () => {
   const distDir = path.resolve(ROOT, distDirArg);
   const info = await verifyArtifact(distDir, { channel, skipIntel: !!values['skip-intel'] }, target);
+  if (info.tileDigest) throw new Error('Offline archives require a full build. Run pnpm package without --skip-build.');
 
   const pruneReport = await excludedClips(distDir);
 

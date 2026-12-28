@@ -5,7 +5,7 @@ import path from "path";
 import { isSharedAsset } from './lib/shared-assets.mjs';
 import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload, selectUploads } from './lib/cdn-object-policy.mjs';
 import { getDeployChannel, resolveDeployPrefix } from "./release-channel.js";
-import { uploadInventory, normalizeObjectKey, toPrefixedObjectKey } from './tile-index.js';
+import { uploadFilePath, uploadInventory, normalizeObjectKey, toPrefixedObjectKey } from './tile-index.js';
 
 const distDir = path.resolve(process.cwd(), process.env.DIST_DIR || 'dist/oss');
 const appPath = process.env.PUBLISH_APP_PATH || '';
@@ -189,7 +189,7 @@ const upload = async (relativePath, retryCount = 0, remoteObjectInfoIndex) => {
   const normalizedPath = relativePath.replace(/\\/g, '/');
   const cleanPrefix = prefix.replace(/^\/+/, '').replace(/\/+$/, '');
   const objectKey = cleanPrefix ? `${cleanPrefix}/${normalizedPath}` : normalizedPath;
-  const localPath = path.resolve(distDir, relativePath);
+  const localPath = uploadFilePath(distDir, relativePath);
   
   const headers = {
     'x-oss-storage-class': 'Standard',

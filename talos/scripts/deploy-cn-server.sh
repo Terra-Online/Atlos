@@ -151,8 +151,25 @@ if [[ -d "$DIST_DIR/oss" || -d "$DIST_DIR/dist/oss" ]]; then
     exit 1
 fi
 
+# Both source trees have the same public layout. The tile tree contains only
+# imagery, leaving satellite/index.html and the generated indexes in the site.
+SOURCES=("$DIST_DIR/")
+if [[ -n "${ATLOS_TILE_DIR:-}" ]]; then
+    [[ -d "$ATLOS_TILE_DIR/clips" && -d "$ATLOS_TILE_DIR/satellite" ]] || { echo 'Missing tile layer' >&2; exit 1; }
+    node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        import { basename } from "node:path";
+        const receipt = JSON.parse(readFileSync(process.argv[1]));
+        if (receipt.tileDigest !== basename(process.env.ATLOS_TILE_DIR)) throw Error("Tile layer differs from build");
+    ' "$DIST_DIR/.atlos-build.json"
+    SOURCES+=("$ATLOS_TILE_DIR/")
+elif [[ -f "$DIST_DIR/.atlos-build.json" ]] && grep -q '"tileDigest"' "$DIST_DIR/.atlos-build.json"; then
+    echo 'Split tile build requires pnpm run publish' >&2
+    exit 1
+fi
+
 # Neither transport should dereference links or read devices.
-UNSAFE_ENTRY="$(find "$DIST_DIR" ! -type d ! -type f -print -quit)"
+UNSAFE_ENTRY="$(find "${SOURCES[@]}" ! -type d ! -type f -print -quit)"
 if [[ -n "$UNSAFE_ENTRY" ]]; then
     echo "CN build contains a link or special file; refusing to publish: $UNSAFE_ENTRY" >&2
     exit 1
@@ -186,6 +203,9 @@ if [[ "$RSYNC" == 0 ]]; then
         cd "$DIST_DIR"
         zip -qr "$ARCHIVE_PATH" . -x "${EXCLUDES[@]}"
     )
+    if [[ -n "${ATLOS_TILE_DIR:-}" ]]; then
+        (cd "$ATLOS_TILE_DIR" && zip -qr "$ARCHIVE_PATH" clips satellite -x "${EXCLUDES[@]}")
+    fi
     if [[ -d "$OVERLAY" ]]; then
         (cd "$OVERLAY" && zip -q "$ARCHIVE_PATH" "${REPLACEMENTS[@]}")
     fi
@@ -233,7 +253,7 @@ PREPARE
         # in this private tree. Never write in-place across shared hard links.
         rsync -rcz --stats --delete-excluded --exclude=.DS_Store --link-dest=../../dist \
             --rsync-path="umask 077 && rsync" \
-            "$DIST_DIR/" "$SSH_HOST:$REMOTE_DIR/$stage/dist/" || {
+            "${SOURCES[@]}" "$SSH_HOST:$REMOTE_DIR/$stage/dist/" || {
                 local status=$?
                 ssh "$SSH_HOST" "rm -rf -- '$REMOTE_DIR/$stage'" || echo "Incomplete stage: $stage" >&2
                 return "$status"

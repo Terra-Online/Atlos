@@ -19,7 +19,7 @@ try {
                 if (!fs.existsSync(source)) return;
                 // Rollup can transform sources while the complete public tree
                 // is copied. Its generated assets still win any name collisions.
-                copy = stagePublic(source, output);
+                copy = stagePublic(source, output, process.env.ATLOS_SPLIT_TILES === '1');
                 copy.catch(() => {}); // Observed by both generateBundle and finally.
                 return { build: { emptyOutDir: false, copyPublicDir: false } };
             },

@@ -125,6 +125,8 @@ export const verifyArtifact = async (dir, options, target) => {
         throw new Error(
             `Artifact target/channel mismatch in ${dir}. Rebuild for ${target}/${options.channel}.`,
         );
+    if ((options.splitTiles || 'tileDigest' in info) && !/^[a-f0-9]{64}$/.test(info.tileDigest))
+        throw new Error('Missing or invalid split tile digest. Rebuild the site.');
     const requiredApps = Object.keys(apps).filter(
         (name) => !options.skipIntel || name !== 'intel',
     );

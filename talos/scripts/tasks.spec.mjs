@@ -272,6 +272,8 @@ test('rejects invalid release arguments before any work and accepts pnpm separat
         ['publish', '--target', 'cn', '--only', 'server', '--channel', 'beta'],
         ['build', '--channel', 'typo'],
         ['build', '--target', 'all', '--dist-dir', 'x'],
+        ['build', '--split-tiles', '--source-only'],
+        ['deploy', '--split-tiles', '--app', 'intel'],
         ['type-check', '--app', 'scripts'],
         ['test', '--app', 'search'],
         ['deploy', '--app', 'main'],
@@ -620,6 +622,18 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
         await write(changes, JSON.stringify({ changed: ['satellite/' + tile], reconcile: [] }));
         assert.deepEqual(run({ ATLOS_RELEASE_CHANGES: changes, SEO_SKIP_OG_UPLOAD: '1' })
             .filter(line => line.startsWith('PUT ') || line.startsWith('DELETE ')), ['PUT prod/satellite/' + tile]);
+        const split = path.join(root, 'application');
+        const layer = path.join(root, 'tiles', 'a'.repeat(64));
+        await write(path.join(split, '.atlos-build.json'), JSON.stringify({ tileDigest: path.basename(layer) }));
+        await write(path.join(split, 'satellite/index.html'), 'satellite shell');
+        for (const source of sources) await write(path.join(layer, source, tile), webp);
+        const uploaded = run({ DIST_DIR: split, ATLOS_TILE_DIR: layer, SEO_SKIP_OG_UPLOAD: '1' });
+        for (const source of sources) {
+            assert.ok(uploaded.includes('PUT prod/' + source + '/' + tile));
+            const manifest = JSON.parse(await fs.readFile(path.join(split, source, '_index/manifest.v1.json')));
+            assert.deepEqual(manifest.tileFiles, [tile]);
+        }
+        assert.ok(uploaded.includes('PUT prod/satellite/index.html'));
         if (store === 'oss') {
             const point = 'seo/points/oss/Ab12345.html';
             await write(path.join(dist, point), 'point page');
@@ -795,6 +809,59 @@ test('offline preflight checks built coverage without contacting the release sto
     await assert.rejects(runTask(['preflight'], f), /target\/channel mismatch/);
 });
 
+test('split candidates pin the two tile trees, reuse them for app releases and isolate repairs', async (t) => {
+    const f = await fixture(t);
+    const dist = path.join(f.root, 'dist/releases/task/oss');
+    const site = ['--target', 'cn', '--dist-dir', dist];
+    const tile = 'clips/WL/1/1_1.webp';
+    const night = 'satellite/WL/night/1/1_1.webp';
+    const input = path.join(f.root, 'public', tile);
+    await f.write(input, 'old');
+    await f.write(path.join(f.root, 'public', night), 'night');
+    await f.write(path.join(f.root, 'public/clips/Jinlong/1/1_1.webp'));
+    await f.write(path.join(f.root, 'public/clips/tool.sh'));
+    await f.write(path.join(f.root, 'node_modules/example/package.json'), '{}');
+    for (const [name, layer] of [['tile', ''], ['satellite', 'night']]) {
+        await f.write(path.join(f.root, `src/data/map/${name}Coverage.json`),
+            JSON.stringify({ regions: { WL: { 1: { [layer]: { 1: [1, 1] } } } } }));
+    }
+    const build = () => runTask(['build', ...site, '--split-tiles'], f);
+    const publish = () => runTask(['publish', ...site, '--skip-og'], f);
+    await build();
+    await runTask(['preflight', ...site], f);
+    await f.write(input, 'new');
+    await assert.rejects(publish(), /Tile inputs differ/);
+    assert.equal(f.states.size, 0);
+    await f.write(input, 'old');
+    await publish();
+    const server = () => f.calls.filter(call => call.args.includes('./scripts/deploy-cn-server.sh')).at(-1);
+    const layer = server().env.ATLOS_TILE_DIR;
+    assert.deepEqual(Object.keys(await hashFiles(layer)), [tile, night]);
+    await fs.access(path.join(dist, 'clips/_index/manifest.v1.json'));
+    await assert.rejects(fs.access(path.join(dist, tile)), { code: 'ENOENT' });
+    await f.write(input, 'new');
+    await runTask(['deploy', '--target', 'cn', '--app', 'intel'], f);
+    assert.equal(server().env.ATLOS_TILE_DIR, layer);
+    await build();
+    await publish();
+    const updated = server().env.ATLOS_TILE_DIR;
+    assert.notEqual(updated, layer);
+    assert.equal(await fs.readFile(path.join(layer, tile), 'utf8'), 'old');
+    assert.equal(await fs.readFile(path.join(updated, tile), 'utf8'), 'new');
+    const pinned = path.join(updated, tile);
+    const prior = await fs.stat(pinned);
+    await f.write(pinned, 'bad');
+    await fs.utimes(pinned, prior.atime, prior.mtime);
+    f.calls.length = 0;
+    await assert.rejects(publish(), /Modified tile layer/);
+    assert.equal(f.calls.some(isRemote), false);
+    await f.write(pinned, 'new');
+    await fs.unlink(path.join(updated, night));
+    f.calls.length = 0;
+    await assert.rejects(publish(), /Missing satellite tiles/);
+    assert.equal(f.calls.some(isRemote), false);
+});
+
 test('publish preflight does not count macOS metadata as app assets', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'cn'], f);
@@ -882,9 +949,10 @@ test('CN swaps readable ZIP and incremental releases and leaves non-public files
         await f.write(file, content);
         await fs.chmod(file, 0o755);
     }
+    let tileDir = '';
     const run = (...options) => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
         '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote, ...options], {
-        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, RSYNC_RSH: 'ssh' },
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, RSYNC_RSH: 'ssh', ATLOS_TILE_DIR: tileDir },
     });
     const mode = async (file) => (await fs.stat(file)).mode & 0o777;
     const assets = ['index.html', 'assets/main.js', 'layer/regions/WL/level.bin',
@@ -961,6 +1029,20 @@ test('CN swaps readable ZIP and incremental releases and leaves non-public files
     await fs.symlink(path.join(dist, 'index.html'), path.join(live, 'layer/regions/index.json'));
     assert.throws(run, /Staged CN release contains a link or special file/);
     assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), changed);
+    await fs.unlink(path.join(live, 'layer/regions/index.json'));
+    await fs.unlink(path.join(dist, tile));
+    tileDir = path.join(f.root, 'f'.repeat(64));
+    await f.write(path.join(dist, '.atlos-build.json'), JSON.stringify({ tileDigest: path.basename(tileDir) }));
+    await f.write(path.join(tileDir, tile), 'tiles only');
+    await f.write(path.join(tileDir, 'satellite/WL/night/1/1_1.webp'), 'night');
+    for (const args of [[], ['--rsync']]) {
+        const shell = args.length ? 'updated' : 'original';
+        await f.write(path.join(dist, 'satellite/index.html'), shell);
+        run(...args);
+        assert.equal(await fs.readFile(path.join(live, tile), 'utf8'), 'tiles only');
+        assert.equal(await fs.readFile(path.join(live, 'satellite/index.html'), 'utf8'), shell);
+        assert.equal(await fs.readFile(path.join(live, 'satellite/WL/night/1/1_1.webp'), 'utf8'), 'night');
+    }
 });
 
 test('publish-only selects each recovery transport without rebuilding', async (t) => {

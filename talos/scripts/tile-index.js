@@ -28,15 +28,15 @@ export const collectClipFiles = async (clipsDir, inventory) => {
     .sort((a, b) => a.localeCompare(b));
 };
 
-// Cache only source digests. Rebuild the path list and block membership on
-// every run. Published artifacts are hashed independently after packaging.
-async function tileDigests(directory, tiles, cache) {
+// Source and frozen copies have separate caches. Always enumerate the actual
+// paths and check the file identity before reusing a byte digest.
+export async function tileDigests(directory, tiles, cache) {
   const saved = cache ? await fs.readJson(cache).catch(() => null) : null;
   const entries = {};
   let changed = false;
   const pending = tiles.values();
   await Promise.all(Array.from({ length: 32 }, async () => {
-    for (const { file } of pending) {
+    for (const file of pending) {
       const name = path.join(directory, file);
       let signature;
       if (cache) {
@@ -59,14 +59,14 @@ async function tileDigests(directory, tiles, cache) {
       await fs.rename(tmp, cache);
     } catch (error) {
       await fs.remove(tmp).catch(() => {});
-      console.warn('[tiles] Could not cache source digests:', error.message);
+      console.warn('[tiles] Could not cache tile digests:', error.message);
     }
   }
   return entries;
 }
 
 /** Hash paths and bytes so additions, removals and same-size repairs all change the block. */
-export const collectTileHashes = async (publicDir, isExcludedRegion, cacheDir) => {
+export const collectTileHashes = async (publicDir, isExcludedRegion, cacheDir, inventory) => {
   const versions = {};
   for (const source of ['clips', 'satellite']) {
     const directory = path.join(publicDir, source);
@@ -77,8 +77,9 @@ export const collectTileHashes = async (publicDir, isExcludedRegion, cacheDir) =
       return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region, block: tileBlock(tile) }] : [];
     });
     // Parallel reads must not make the revision depend on completion order.
-    const digests = await tileDigests(directory, tiles, cacheDir && path.join(cacheDir, source + '.json'));
+    const digests = await tileDigests(directory, tiles.map(tile => tile.file), cacheDir && path.join(cacheDir, source + '.json'));
     for (const { file, region, block } of tiles) {
+      if (inventory) inventory[source + '/' + file] = digests[file][1];
       const digest = Buffer.from(digests[file][1], 'hex');
       for (const key of [region, block]) {
         if (!hashes.has(key)) hashes.set(key, createHash('sha256'));
@@ -209,7 +210,7 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips', fil
   const resolvedDist = path.resolve(distDir);
   const clipsDir = path.resolve(resolvedDist, source);
 
-  if (!(await fs.pathExists(clipsDir))) {
+  if (!(await fs.pathExists(clipsDir)) && !files?.some(file => file.startsWith(source + '/'))) {
     return {
       generated: false,
       reason: `${source} directory does not exist`,
@@ -278,11 +279,28 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips', fil
   };
 };
 
-// The publisher owns its file list. Indexes may replace old files, so
-// substitute the new index names before intersecting with an upload plan.
+export function uploadFilePath(distDir, file) {
+  const tile = process.env.ATLOS_TILE_DIR && /^(clips|satellite)\//.test(file) &&
+    parseTile(file.slice(file.indexOf('/') + 1));
+  return path.resolve(tile ? process.env.ATLOS_TILE_DIR : distDir, file);
+}
+
+// Indexes may replace old files, so substitute the new index names before
+// intersecting the combined file list with the upload plan.
 export async function uploadInventory(distDir, appPath) {
   const files = [];
   await walkFiles(distDir, distDir, files);
+  const layer = process.env.ATLOS_TILE_DIR;
+  const receipt = path.join(distDir, '.atlos-build.json');
+  const expected = files.includes('.atlos-build.json') && (await fs.readJson(receipt)).tileDigest;
+  if ((expected || layer) && (!expected || !layer || path.basename(layer) !== expected)) {
+    throw new Error('Split tile build requires the matching layer. Use pnpm run publish.');
+  }
+  if (layer && !appPath) {
+    for (const source of ['clips', 'satellite']) {
+      await walkFiles(path.join(layer, source), layer, files);
+    }
+  }
   const tileIndexes = [];
   if (!appPath) {
     for (const source of ['clips', 'satellite']) {

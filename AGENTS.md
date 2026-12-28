@@ -91,6 +91,8 @@ Compare each requested site's last release with the candidate. Preserve active f
 
 Use an independent build directory when the checkout is mixed. Build and check the selected source once, then publish those exact files from the original checkout with `pnpm run publish --target … --dist-dir …`. Prefer the smallest release covering the full difference from the live site. Keep unrelated sites and Workers untouched.
 
+For full-site release candidates, prefer `--split-tiles` on both build and publish when the original checkout has the matching publisher. Keep normal self-contained builds for offline archives and local previews. Never pass a split candidate to an older publisher or upload its application directory alone.
+
 ### Tool selection
 
 Prefer `rclone` for Cloudflare R2 file management and transfers, reusing existing configuration where available. Before operations that overwrite or delete data, verify the bucket, paths, and affected scope. Prefer the `gh` CLI for GitHub operations involving repository information, issues, pull requests, reviews, or Actions. Use `git` for local version control. Use an alternative only when the preferred tool is unavailable or cannot meet the task's requirements, and explain the reason instead of introducing redundant scripts.
