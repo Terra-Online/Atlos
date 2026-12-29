@@ -1,6 +1,6 @@
 diff --git a/packages/formats/src/endfield/collision-heightfield.test.ts b/packages/formats/src/endfield/collision-heightfield.test.ts
 new file mode 100644
-index 00000000..237606af
+index 0000000..237606a
 --- /dev/null
 +++ b/packages/formats/src/endfield/collision-heightfield.test.ts
 @@ -0,0 +1,60 @@
@@ -66,7 +66,7 @@ index 00000000..237606af
 +});
 diff --git a/packages/formats/src/endfield/collision-heightfield.ts b/packages/formats/src/endfield/collision-heightfield.ts
 new file mode 100644
-index 00000000..cce8a7e0
+index 0000000..cce8a7e
 --- /dev/null
 +++ b/packages/formats/src/endfield/collision-heightfield.ts
 @@ -0,0 +1,72 @@
@@ -143,12 +143,12 @@ index 00000000..cce8a7e0
 +	};
 +};
 diff --git a/packages/formats/src/endfield/dynamic-scene.test.ts b/packages/formats/src/endfield/dynamic-scene.test.ts
-index e3484c08..c7ebc428 100644
+index c179916..109cf7e 100644
 --- a/packages/formats/src/endfield/dynamic-scene.test.ts
 +++ b/packages/formats/src/endfield/dynamic-scene.test.ts
-@@ -342,3 +342,128 @@ test('reads the sludge core a sludge patch belongs to', () => {
- 	assert.equal(entities[2].erosionCore, null);
- 	assert.equal(entities[0].sludgeCore, null);
+@@ -443,3 +443,128 @@ test('ranks resource groups belonging to a ResourceComp.LodInfo chain', () => {
+ 		[null, 0, 1],
+ 	);
  });
 +
 +const buildConveyors = (): Uint8Array => {
@@ -179,7 +179,7 @@ index e3484c08..c7ebc428 100644
 +		grid.get(33)!,
 +		w.structs(
 +			84,
-+			types.map((_, i) => [10 + i, 0].concat(ref(1, i, 1))),
++			types.map((_, i) => [10 + i, 0, ...ref(1, i, 1), 0, 1, 49, GRID, 0, 0, 0, 1, 49, GRID, 0, 0, 0]),
 +		),
 +	);
 +	const groupId = 0x100000005n;
@@ -220,7 +220,7 @@ index e3484c08..c7ebc428 100644
 +};
 +
 +test('preserves conveyor identity, signed speed, box offsets and cross-grid path rows', () => {
-+	const conveyors = readDynamicEntities(buildConveyors()).map((entity) => entity.conveyor);
++	const conveyors = readDynamicScene(buildConveyors()).entities.map((entity) => entity.conveyor);
 +	assert.deepEqual(conveyors.slice(0, 3), [
 +		{ kind: 'belt', group: 0x100000005n, entry: true, exit: false },
 +		{ kind: 'box', group: 0x100000005n, fixedProgress: -7, lateralOffset: -0.25 },
@@ -250,7 +250,7 @@ index e3484c08..c7ebc428 100644
 +			},
 +		],
 +	});
-+	assert.ok(readDynamicEntities(build()).every((entity) => entity.conveyor === undefined));
++	assert.ok(readDynamicScene(build()).entities.every((entity) => entity.conveyor === undefined));
 +});
 +
 +test('rejects malformed conveyor references, flags and non-finite geometry', () => {
@@ -266,20 +266,20 @@ index e3484c08..c7ebc428 100644
 +			rows = fb.vector(grid, slot);
 +		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 +		view.setInt32(rows.start + offset, value, true);
-+		assert.throws(() => readDynamicEntities(bytes), expected);
++		assert.throws(() => readDynamicScene(bytes), expected);
 +	}
 +	const bytes = buildConveyors(),
 +		fb = new FlatBuffer(bytes);
 +	const grid = fb.tableAt(fb.vector(fb.root(), 3).start, 1),
 +		paths = fb.vector(grid, 41);
 +	new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setFloat32(paths.start + 84 + 4, NaN, true);
-+	assert.throws(() => readDynamicEntities(bytes), /non-finite conveyor/);
++	assert.throws(() => readDynamicScene(bytes), /non-finite conveyor/);
 +});
 diff --git a/packages/formats/src/endfield/dynamic-scene.ts b/packages/formats/src/endfield/dynamic-scene.ts
-index bff8b7ae..760f44ca 100644
+index 09776b1..b035514 100644
 --- a/packages/formats/src/endfield/dynamic-scene.ts
 +++ b/packages/formats/src/endfield/dynamic-scene.ts
-@@ -36,6 +36,10 @@ export const DynamicData = {
+@@ -26,6 +26,10 @@ export const DynamicData = {
  	ResourceComp: 30,
  	ErosionRootComp: 34,
  	ModelViewStateControllerNewComp: 35,
@@ -289,8 +289,8 @@ index bff8b7ae..760f44ca 100644
 +	ConveyorPath: 39,
  	SludgeComp: 42,
  	ExtraSceneComp: 44,
- 	MapVarControlComp: 51,
-@@ -120,6 +124,29 @@ export interface DynamicViewState {
+ 	WaterPipeComp: 47,
+@@ -151,6 +155,29 @@ export interface DynamicViewState {
  	oldVersion: boolean;
  }
  
@@ -320,16 +320,16 @@ index bff8b7ae..760f44ca 100644
  /** a DynamicStreaming entity */
  export interface DynamicEntity {
  	/** grid unique id */
-@@ -146,6 +173,8 @@ export interface DynamicEntity {
- 	erosionCore: ErosionCoreLink | null;
- 	/** the erosion sludge core whose sludge this entity is, `null` for other entities */
+@@ -185,6 +212,8 @@ export interface DynamicEntity {
  	sludgeCore: SludgeCoreLink | null;
+ 	/** water pipe or outfall configuration (`WaterPipeComp`), `null` for other entities */
+ 	waterPipe: WaterPipe | null;
 +	/** absent on entities without a conveyor component; not a sampled world-space trajectory */
 +	conveyor?: Conveyor;
  }
  
- /** the blight core an erosion root belongs to */
-@@ -193,6 +222,10 @@ const Slot = {
+ /** a dynamic water pipe or outfall (`FBDynamicSceneWaterPipeComp`) */
+@@ -281,6 +310,10 @@ const Slot = {
  	RootComp: 33,
  	ErosionRootComp: 36,
  	ModelViewStateControllerNewComp: 37,
@@ -339,8 +339,8 @@ index bff8b7ae..760f44ca 100644
 +	ConveyorPath: 41,
  	SludgeComp: 44,
  	ExtraSceneComp: 46,
- 	MapVarControlComp: 52,
-@@ -216,6 +249,10 @@ const Width = {
+ 	WaterPipeComp: 49,
+@@ -310,6 +343,10 @@ const Width = {
  	ExtraSceneComp: 40,
  	ErosionRootComp: 48,
  	ModelViewStateControllerNewComp: 36,
@@ -349,9 +349,9 @@ index bff8b7ae..760f44ca 100644
 +	ConveyorBeltGroupComp: 40,
 +	ConveyorPath: 84,
  	SludgeComp: 264,
- } as const;
- 
-@@ -269,6 +306,21 @@ export const readDynamicEntities = (bytes: Uint8Array): DynamicEntity[] => {
+ 	WaterPipeComp: 48,
+ 	LodGridResource: 92,
+@@ -431,6 +468,21 @@ export const readDynamicScene = (bytes: Uint8Array): DynamicScene => {
  		}
  		return vector.start + index * width;
  	};
@@ -373,7 +373,7 @@ index bff8b7ae..760f44ca 100644
  	/** reads a variable component: the variable it reads, and its load gate when it controls loading */
  	const variableComp = (
  		kind: 'globalVar' | 'mapVar',
-@@ -421,6 +473,80 @@ export const readDynamicEntities = (bytes: Uint8Array): DynamicEntity[] => {
+@@ -610,6 +662,80 @@ export const readDynamicScene = (bytes: Uint8Array): DynamicScene => {
  						entity.uid = fb.u64(id);
  						break;
  					}
@@ -456,7 +456,7 @@ index bff8b7ae..760f44ca 100644
  							fb.u32(di + 8),
 diff --git a/packages/formats/src/endfield/ecs-collider.test.ts b/packages/formats/src/endfield/ecs-collider.test.ts
 new file mode 100644
-index 00000000..a49398db
+index 0000000..a49398d
 --- /dev/null
 +++ b/packages/formats/src/endfield/ecs-collider.test.ts
 @@ -0,0 +1,127 @@
@@ -589,7 +589,7 @@ index 00000000..a49398db
 +});
 diff --git a/packages/formats/src/endfield/ecs-collider.ts b/packages/formats/src/endfield/ecs-collider.ts
 new file mode 100644
-index 00000000..10c756ec
+index 0000000..10c756e
 --- /dev/null
 +++ b/packages/formats/src/endfield/ecs-collider.ts
 @@ -0,0 +1,215 @@
@@ -809,10 +809,10 @@ index 00000000..10c756ec
 +	return result;
 +};
 diff --git a/packages/formats/src/endfield/memory-pack.test.ts b/packages/formats/src/endfield/memory-pack.test.ts
-index 4f1300f8..0abdd25c 100644
+index 61a05d3..d578cdc 100644
 --- a/packages/formats/src/endfield/memory-pack.test.ts
 +++ b/packages/formats/src/endfield/memory-pack.test.ts
-@@ -225,3 +225,77 @@ test('reads compressed integers as IL2CPP metadata writes them', () => {
+@@ -267,3 +267,77 @@ test('reads compressed integers as IL2CPP metadata writes them', () => {
  	assert.equal(reader.compressedI32(), -0x80000000);
  	assert.throws(() => reader.byte(), FormatError);
  });
@@ -891,10 +891,10 @@ index 4f1300f8..0abdd25c 100644
 +	);
 +});
 diff --git a/packages/formats/src/endfield/memory-pack.ts b/packages/formats/src/endfield/memory-pack.ts
-index 76ec8e43..289de68c 100644
+index d050565..54d50a1 100644
 --- a/packages/formats/src/endfield/memory-pack.ts
 +++ b/packages/formats/src/endfield/memory-pack.ts
-@@ -75,6 +75,8 @@ const VECTORS = new Map<string, [string, number]>([
+@@ -154,6 +154,8 @@ const VECTORS = new Map<string, [string, number]>([
  
  /** structs serialized raw rather than through their wrapper (besides `*Ptr`) */
  const RAW_STRUCTS = new Set([
@@ -903,7 +903,7 @@ index 76ec8e43..289de68c 100644
  	'GameplayTag',
  	'CameraControlStateInitialParam',
  	'PosRot',
-@@ -440,6 +442,20 @@ export class MemoryPackReader {
+@@ -661,6 +663,20 @@ export class MemoryPackReader {
  		if (type.kind === 'generic') {
  			const [first, second] = type.args;
  			switch (base) {
@@ -916,15 +916,27 @@ index 76ec8e43..289de68c 100644
 +							(arg) => arg.kind === 'definition' && runtime.definitionName(arg.definition) === 'Vector3',
 +						)
 +					) {
-+						throw new FormatError(`unsupported tuple layout ${name}`);
++						throw new FormatError(`unsupported tuple layout ${runtime.typeName(type)}`);
 +					}
-+					return [this.#value(first, false), this.#value(second, false)];
++					return [this.#value(first, false, c), this.#value(second, false, c)];
 +				}
 +				case 'HashSet':
  				case 'List': {
- 					return this.#list(() => this.#value(first, true));
+ 					return this.#list(c, () => this.#value(first, true, c));
  				}
-@@ -568,7 +584,7 @@ export class MemoryPackReader {
+@@ -762,6 +778,11 @@ export class MemoryPackReader {
+ 		if (type.kind === 'generic') {
+ 			const [first, second] = type.args;
+ 			switch (base) {
++				case 'ValueTuple': {
++					this.#value(type, listElement, c);
++					return;
++				}
++				case 'HashSet':
+ 				case 'List': {
+ 					const count = readListCount(c);
+ 					for (let i = 0; i < count; i++) {
+@@ -955,7 +976,7 @@ export class MemoryPackReader {
  			return false;
  		}
  		const definition = this.schema.runtime.metadata.typeDefinition(type.definition);
@@ -934,19 +946,33 @@ index 76ec8e43..289de68c 100644
  
  	/** @returns the unmanaged layout of a type, or `null` if it holds references or is unknown */
 diff --git a/packages/formats/src/hg/spark-buffer.test.ts b/packages/formats/src/hg/spark-buffer.test.ts
-index 58a5cc22..4f0c2d95 100644
+index bce8a27..4f0c2d9 100644
 --- a/packages/formats/src/hg/spark-buffer.test.ts
 +++ b/packages/formats/src/hg/spark-buffer.test.ts
-@@ -1,7 +1,7 @@
+@@ -1,21 +1,7 @@
  import assert from 'node:assert/strict';
  import { test } from 'node:test';
  
--import { parseSparkTable, SparkType } from './spark-buffer.ts';
+-import { parseSparkTable } from './spark-buffer.ts';
+-
+-const SparkType = {
+-	Bool: 0,
+-	Byte: 1,
+-	Int: 2,
+-	Long: 3,
+-	Float: 4,
+-	Double: 5,
+-	Enum: 6,
+-	String: 7,
+-	Bean: 8,
+-	Array: 9,
+-	Map: 10,
+-} as const;
 +import { parseSparkBean, parseSparkTable, SparkType } from './spark-buffer.ts';
  
  /** little byte-buffer builder with natural alignment */
  class Buffer {
-@@ -308,3 +308,79 @@ test('decodes bool, byte, float and double fields with natural alignment', () =>
+@@ -322,3 +308,79 @@ test('decodes bool, byte, float and double fields with natural alignment', () =>
  test('rejects unsupported field types', () => {
  	assert.throws(() => parseSparkTable(buildBeanTable(42)), /unsupported spark type 42 in LevelDescData\.id/);
  });
@@ -1027,18 +1053,19 @@ index 58a5cc22..4f0c2d95 100644
 +	assert.throws(() => parseSparkBean(new Uint8Array(b.bytes)), /spark|bounds|range/i);
 +});
 diff --git a/packages/formats/src/hg/spark-buffer.ts b/packages/formats/src/hg/spark-buffer.ts
-index 041f239a..1e3f38a6 100644
+index 0bb993a..6f19729 100644
 --- a/packages/formats/src/hg/spark-buffer.ts
 +++ b/packages/formats/src/hg/spark-buffer.ts
-@@ -10,6 +10,7 @@ import { ByteView } from '../binary/byte-view.ts';
- //   type ref: u8 type, then [pad4, u32 typeHash] for beans and enums, the element's type ref for arrays, or
- //             the key's and the value's type refs for maps
- //   root:  u8 0x0a (map), cstring name, key type ref, value type ref
-+//          or u8 0x08 (bean), cstring name, pad4, u32 bean type hash
- //   data:  u32 slotCount, slotCount × (u32 entriesOffset, u32 entryCount); entries are `key ‖ value` packed
- //          with natural alignment. bools and bytes are u8, enums i32, floats f32, doubles f64. strings, beans,
- //          arrays and maps are stored as u32 absolute offsets (0xFFFFFFFF = null); a bean's fields follow the
-@@ -73,14 +74,43 @@ export interface SparkTable {
+@@ -5,7 +5,7 @@ import { ByteView } from '../binary/byte-view.ts';
+ // docs/game-data/containers.md#sparkbuffer-config-tables).
+ 
+ /** value type codes (the game's `SparkType`) */
+-const SparkType = {
++export const SparkType = {
+ 	Bool: 0,
+ 	Byte: 1,
+ 	Int: 2,
+@@ -58,14 +58,43 @@ export interface SparkTable {
  	entries: [key: number | bigint | string, value: SparkValue][];
  }
  
@@ -1081,50 +1108,50 @@ index 041f239a..1e3f38a6 100644
 +
 +const parseSparkDocument = (bytes: Uint8Array): Document => {
  	const view = new ByteView(bytes, 'spark');
- 	const u32 = (at: number): number => view.u32(at);
- 	const u8 = (at: number): number => view.u8(at);
-@@ -155,18 +185,20 @@ export const parseSparkTable = (bytes: Uint8Array): SparkTable => {
+ 	let pos = 0;
  
- 	const rootAt = u32(4);
- 	const rootKind = u8(rootAt);
+@@ -145,18 +174,20 @@ export const parseSparkTable = (bytes: Uint8Array): SparkTable => {
+ 
+ 	pos = view.u32(4);
+ 	const rootKind = view.u8(pos++);
 -	if (rootKind !== SparkType.Map) {
 +	if (rootKind !== SparkType.Map && rootKind !== SparkType.Bean) {
  		throw new FormatError(`unsupported spark root kind ${rootKind}`);
  	}
- 	const [name, afterName] = cString(rootAt + 1);
--	const [keyRef, afterKeyRef] = readRef(afterName, `${name} key`);
--	const [valueRef] = readRef(afterKeyRef, `${name} value`);
+ 	const name = readCString();
+-	const keyRef = readRef(`${name} key`);
+-	const valueRef = readRef(`${name} value`);
  
- 	/** reads a value of type `ref` packed at or after `pos`; returns it and the position after it */
- 	const read = (ref: TypeRef, pos: number): [SparkValue, number] => {
+ 	/** reads a value of type `ref` packed at or after `pos`, advancing `pos` past it */
+ 	const read = (ref: TypeRef): SparkValue => {
  		switch (ref.type) {
  			case SparkType.Bool: {
--				return [u8(pos) !== 0, pos + 1];
-+				const value = u8(pos);
+-				return view.u8(pos++) !== 0;
++				const value = view.u8(pos++);
 +				if (value > 1) {
 +					throw new FormatError(`invalid spark boolean ${value}`);
 +				}
-+				return [value !== 0, pos + 1];
++				return value !== 0;
  			}
  			case SparkType.Byte: {
- 				return [u8(pos), pos + 1];
-@@ -279,7 +311,12 @@ export const parseSparkTable = (bytes: Uint8Array): SparkTable => {
+ 				return view.u8(pos++);
+@@ -280,7 +311,12 @@ export const parseSparkTable = (bytes: Uint8Array): SparkTable => {
  		return entries;
  	};
  
--	return { name, entries: readMap(keyRef, valueRef, u32(8), name) };
+-	return { name, entries: readMap(keyRef, valueRef, view.u32(8), name) };
 +	if (rootKind === SparkType.Bean) {
-+		return { kind: 'bean', name, value: readBean(u32(align(afterName, 4)), u32(8)) };
++		return { kind: 'bean', name, value: readBean(view.u32(align(pos, 4)), view.u32(8)) };
 +	}
-+	const [keyRef, afterKeyRef] = readRef(afterName, `${name} key`);
-+	const [valueRef] = readRef(afterKeyRef, `${name} value`);
-+	return { kind: 'map', name, entries: readMap(keyRef, valueRef, u32(8), name) };
++	const keyRef = readRef(`${name} key`);
++	const valueRef = readRef(`${name} value`);
++	return { kind: 'map', name, entries: readMap(keyRef, valueRef, view.u32(8), name) };
  };
  
  const align = (at: number, to: number): number => Math.ceil(at / to) * to;
 diff --git a/packages/formats/src/unity/collision-mesh.test.ts b/packages/formats/src/unity/collision-mesh.test.ts
 new file mode 100644
-index 00000000..6f592994
+index 0000000..6f59299
 --- /dev/null
 +++ b/packages/formats/src/unity/collision-mesh.test.ts
 @@ -0,0 +1,94 @@
@@ -1224,7 +1251,7 @@ index 00000000..6f592994
 +});
 diff --git a/packages/formats/src/unity/collision-mesh.ts b/packages/formats/src/unity/collision-mesh.ts
 new file mode 100644
-index 00000000..45faace1
+index 0000000..45faace
 --- /dev/null
 +++ b/packages/formats/src/unity/collision-mesh.ts
 @@ -0,0 +1,107 @@
@@ -1337,7 +1364,7 @@ index 00000000..45faace1
 +};
 diff --git a/packages/formats/src/unity/convex-mesh.test.ts b/packages/formats/src/unity/convex-mesh.test.ts
 new file mode 100644
-index 00000000..5df8fed7
+index 0000000..5df8fed
 --- /dev/null
 +++ b/packages/formats/src/unity/convex-mesh.test.ts
 @@ -0,0 +1,222 @@
@@ -1565,7 +1592,7 @@ index 00000000..5df8fed7
 +});
 diff --git a/packages/formats/src/unity/convex-mesh.ts b/packages/formats/src/unity/convex-mesh.ts
 new file mode 100644
-index 00000000..64de336c
+index 0000000..64de336
 --- /dev/null
 +++ b/packages/formats/src/unity/convex-mesh.ts
 @@ -0,0 +1,197 @@
@@ -1768,7 +1795,7 @@ index 00000000..64de336c
 +};
 diff --git a/packages/formats/src/unity/navmesh.test.ts b/packages/formats/src/unity/navmesh.test.ts
 new file mode 100644
-index 00000000..a86f76c6
+index 0000000..a86f76c
 --- /dev/null
 +++ b/packages/formats/src/unity/navmesh.test.ts
 @@ -0,0 +1,35 @@
@@ -1809,7 +1836,7 @@ index 00000000..a86f76c6
 +});
 diff --git a/packages/formats/src/unity/navmesh.ts b/packages/formats/src/unity/navmesh.ts
 new file mode 100644
-index 00000000..5dbe61ba
+index 0000000..5dbe61b
 --- /dev/null
 +++ b/packages/formats/src/unity/navmesh.ts
 @@ -0,0 +1,73 @@
@@ -1886,24 +1913,11 @@ index 00000000..5dbe61ba
 +	}
 +	return { x, z, vertices: points, polygons: faces };
 +};
-diff --git a/packages/package-format/src/materials.ts b/packages/package-format/src/materials.ts
-index c2f8bd38..9c1bb0c6 100644
---- a/packages/package-format/src/materials.ts
-+++ b/packages/package-format/src/materials.ts
-@@ -17,6 +17,8 @@ export interface ReadyMaterial {
- 	status: 'ready';
- 	/** the faces the game culls */
- 	cull: MaterialCull;
-+	/** authored draw queue, including the after-depth-of-field range; absent in earlier packages */
-+	renderQueue?: number;
- 	/** what the material draws, interpreted by the extractor */
- 	surface: MaterialSurface;
- }
-diff --git a/packages/package-format/src/navigation.test.ts b/packages/package-format/src/navigation.test.ts
+diff --git a/apps/noclip/format/src/navigation.test.ts b/apps/noclip/format/src/navigation.test.ts
 new file mode 100644
-index 00000000..b275f914
+index 0000000..b275f91
 --- /dev/null
-+++ b/packages/package-format/src/navigation.test.ts
++++ b/apps/noclip/format/src/navigation.test.ts
 @@ -0,0 +1,61 @@
 +import { strict as assert } from 'node:assert';
 +import { it } from 'node:test';
@@ -1966,11 +1980,11 @@ index 00000000..b275f914
 +	assert.equal(matchesNavigation({ ...data, release: 'old' }, catalog), false);
 +	assert.equal(isNavigation({ ...data, routes: [{ scene: 'scene' }] }), false);
 +});
-diff --git a/packages/package-format/src/navigation.ts b/packages/package-format/src/navigation.ts
+diff --git a/apps/noclip/format/src/navigation.ts b/apps/noclip/format/src/navigation.ts
 new file mode 100644
-index 00000000..5c94d082
+index 0000000..5c94d08
 --- /dev/null
-+++ b/packages/package-format/src/navigation.ts
++++ b/apps/noclip/format/src/navigation.ts
 @@ -0,0 +1,128 @@
 +import type { PackageManifest } from './manifest.ts';
 +import type { Catalog } from './oem.ts';
@@ -2100,11 +2114,11 @@ index 00000000..5c94d082
 +	data.routes.every(
 +		(r) => Object.hasOwn(catalog.packages, r.scene) && Object.hasOwn(catalog.files, r.subregion),
 +	);
-diff --git a/packages/package-format/src/oem.test.ts b/packages/package-format/src/oem.test.ts
+diff --git a/apps/noclip/format/src/oem.test.ts b/apps/noclip/format/src/oem.test.ts
 new file mode 100644
-index 00000000..12c63475
+index 0000000..12c6347
 --- /dev/null
-+++ b/packages/package-format/src/oem.test.ts
++++ b/apps/noclip/format/src/oem.test.ts
 @@ -0,0 +1,133 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
@@ -2239,11 +2253,11 @@ index 00000000..12c63475
 +		assert.equal(isCompanion({ ...companion, controls: [{ ...control, source }] }), false);
 +	}
 +});
-diff --git a/packages/package-format/src/oem.ts b/packages/package-format/src/oem.ts
+diff --git a/apps/noclip/format/src/oem.ts b/apps/noclip/format/src/oem.ts
 new file mode 100644
-index 00000000..19fa7e18
+index 0000000..19fa7e1
 --- /dev/null
-+++ b/packages/package-format/src/oem.ts
++++ b/apps/noclip/format/src/oem.ts
 @@ -0,0 +1,312 @@
 +import type { PackageManifest } from './manifest.ts';
 +import type { ControlDriver, MissionInfo, SceneControl, StatesInfo } from './states.ts';
@@ -2557,11 +2571,11 @@ index 00000000..19fa7e18
 +	Object.values(value.labels).every(dictionary) &&
 +	Array.isArray(value.points) &&
 +	value.points.every(validPoint);
-diff --git a/packages/package-format/src/photo-filters.ts b/packages/package-format/src/photo-filters.ts
+diff --git a/apps/noclip/format/src/photo-filters.ts b/apps/noclip/format/src/photo-filters.ts
 new file mode 100644
-index 00000000..b5839188
+index 0000000..b583918
 --- /dev/null
-+++ b/packages/package-format/src/photo-filters.ts
++++ b/apps/noclip/format/src/photo-filters.ts
 @@ -0,0 +1,74 @@
 +import type { BloomSettings, ColorGradingConfig, VignetteSettings } from './environment.ts';
 +import type { ParticleSystemInfo } from './particles.ts';
@@ -2637,10 +2651,10 @@ index 00000000..b5839188
 +		levels: string[];
 +	};
 +}
-diff --git a/packages/package-format/src/story.test.ts b/packages/package-format/src/story.test.ts
-index 5733e4ec..150cc42d 100644
---- a/packages/package-format/src/story.test.ts
-+++ b/packages/package-format/src/story.test.ts
+diff --git a/apps/noclip/format/src/story.test.ts b/apps/noclip/format/src/story.test.ts
+index 5733e4e..ef06d07 100644
+--- a/apps/noclip/format/src/story.test.ts
++++ b/apps/noclip/format/src/story.test.ts
 @@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
  import { it } from 'node:test';
  
@@ -2725,12 +2739,12 @@ index 5733e4ec..150cc42d 100644
  it('a story point completes what came before it and leaves what follows unstarted', () => {
  	assert.deepEqual(
  		storyPointPicks(CONTROLS, MISSIONS, { mission: 0, step: 5 }),
-@@ -88,3 +156,26 @@ it('lists a point per mission start and per step quest controls sit at, once per
+@@ -88,3 +156,34 @@ it('lists a point per mission start and per step quest controls sit at, once per
  		],
  	);
  });
 +
-+it('opens traversal doors without destroying supports or overriding derived gates', () => {
++it('opens traversal doors and extends bridges without destroying supports or overriding derived gates', () => {
 +	const door: SceneControl = {
 +		...control('quest', 'a', E1M1, 1),
 +		kind: 'door',
@@ -2745,18 +2759,26 @@ index 5733e4ec..150cc42d 100644
 +	const controls: SceneControl[] = [
 +		door,
 +		{ ...door, kind: 'activation', id: 'activation:a' },
++		{ ...door, kind: 'bridge', id: 'bridge:a' },
 +		{ ...door, kind: 'destruction', id: 'destruction:a' },
 +		{ ...door, id: 'door:derived', source: { kind: 'derived' as const, condition: 0, rule: ['test gate'] } },
 +	];
-+	assert.deepEqual(openTraversalPicks(controls), { 'door:a': 1, 'activation:a': 1 });
-+	assert.deepEqual(openTraversalPicksByIndex(controls), new Map([[0, 1], [1, 1]]));
++	assert.deepEqual(openTraversalPicks(controls), { 'door:a': 1, 'activation:a': 1, 'bridge:a': 1 });
++	assert.deepEqual(
++		openTraversalPicksByIndex(controls),
++		new Map([
++			[0, 1],
++			[1, 1],
++			[2, 1],
++		]),
++	);
 +	assert.deepEqual(completedProgressionPicksByIndex(controls), new Map());
 +});
-diff --git a/packages/package-format/src/story.ts b/packages/package-format/src/story.ts
-index f4bbf3bf..4548264f 100644
---- a/packages/package-format/src/story.ts
-+++ b/packages/package-format/src/story.ts
-@@ -11,6 +11,80 @@ const NONE = 0;
+diff --git a/apps/noclip/format/src/story.ts b/apps/noclip/format/src/story.ts
+index 97d740f..5337dc0 100644
+--- a/apps/noclip/format/src/story.ts
++++ b/apps/noclip/format/src/story.ts
+@@ -11,6 +11,83 @@ const NONE = 0;
  const PROCESSING = 2;
  const COMPLETED = 3;
  
@@ -2799,7 +2821,10 @@ index f4bbf3bf..4548264f 100644
 +	return indexedPicks(controls, completedProgressionPicks(controls));
 +};
 +
-+const indexedPicks = (controls: readonly SceneControl[], byId: Record<string, number>): Map<number, number> => {
++const indexedPicks = (
++	controls: readonly SceneControl[],
++	byId: Record<string, number>,
++): Map<number, number> => {
 +	return new Map(
 +		controls.flatMap((control, index) => {
 +			const value = byId[control.id];
@@ -2817,7 +2842,7 @@ index f4bbf3bf..4548264f 100644
 +	for (const control of controls) {
 +		if (
 +			control.source.kind === 'user' &&
-+			(control.kind === 'door' || control.kind === 'activation') &&
++			(control.kind === 'door' || control.kind === 'activation' || control.kind === 'bridge') &&
 +			control.default !== 1 &&
 +			control.values.some((value) => value.value === 1)
 +		) {

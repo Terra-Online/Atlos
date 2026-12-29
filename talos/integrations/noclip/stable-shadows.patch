@@ -1,0 +1,475 @@
+diff --git a/apps/noclip/viewer/src/render/core/bind-layouts.ts b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+index 257bcb83..635481d2 100644
+--- a/apps/noclip/viewer/src/render/core/bind-layouts.ts
++++ b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+@@ -68,20 +68,18 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 			{ binding: 6, visibility: lighting, texture: { sampleType: 'float', viewDimension: '3d' } },
+ 			{ binding: 7, visibility: lighting, sampler: { type: 'filtering' } },
+ 			{ binding: 8, visibility: lighting, sampler: { type: 'filtering' } },
+-			// raw shadow-map depth reads
+-			{ binding: 9, visibility: lighting, sampler: { type: 'non-filtering' } },
+ 			// the shadow's penumbra ramp
+-			{ binding: 10, visibility: lighting, texture: { sampleType: 'float' } },
++			{ binding: 9, visibility: lighting, texture: { sampleType: 'float' } },
+ 			// local lights and their bins
++			storage(10, lighting),
+ 			storage(11, lighting),
+-			storage(12, lighting),
+ 			// the cloud shadow texture, sampled with the repeating sampler
+-			{ binding: 13, visibility: lighting, texture: { sampleType: 'float' } },
++			{ binding: 12, visibility: lighting, texture: { sampleType: 'float' } },
+ 			// the local lights' shadow atlas, compared through the shadow sampler
+-			{ binding: 14, visibility: lighting, texture: { sampleType: 'depth' } },
++			{ binding: 13, visibility: lighting, texture: { sampleType: 'depth' } },
+ 			// local reflection probes: 32-slot cube-array cache and probe records
+-			{ binding: 15, visibility: lighting, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
+-			storage(16, lighting),
++			{ binding: 14, visibility: lighting, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
++			storage(15, lighting),
+ 		],
+ 	});
+ 	const terrain = device.createBindGroupLayout({
+diff --git a/apps/noclip/viewer/src/render/core/frame-core.ts b/apps/noclip/viewer/src/render/core/frame-core.ts
+index 2ff15b3e..61dcd1fa 100644
+--- a/apps/noclip/viewer/src/render/core/frame-core.ts
++++ b/apps/noclip/viewer/src/render/core/frame-core.ts
+@@ -27,7 +27,7 @@ import { gradientNoise } from './shader-math.ts';
+ // #region group 0 layout
+ 
+ /**
+- * group 0 bind group layout matching `createBindLayouts().frame` (bindings 0..16). shaders that only
++ * group 0 bind group layout matching `createBindLayouts().frame` (bindings 0..15). shaders that only
+  * reference `frameLayout.$.frame` emit only `@group(0) @binding(0)` and are compatible with
+  * `BindLayouts.frameCore`.
+  */
+@@ -42,7 +42,6 @@ export const frameLayout = tgpu
+ 		irradianceB: { texture: d.texture3d(d.f32) },
+ 		irradianceRepeat: { sampler: 'filtering' },
+ 		irradianceClamp: { sampler: 'filtering' },
+-		shadowGatherSampler: { sampler: 'non-filtering' },
+ 		shadowRamp: { texture: d.texture2d(d.f32) },
+ 		lights: { storage: d.arrayOf(d.vec4f), access: 'readonly' },
+ 		lightBins: { storage: d.arrayOf(d.u32), access: 'readonly' },
+diff --git a/apps/noclip/viewer/src/render/frame/frame-bindings.ts b/apps/noclip/viewer/src/render/frame/frame-bindings.ts
+index d105a372..b499e621 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-bindings.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-bindings.ts
+@@ -140,14 +140,13 @@ export class FrameBindings {
+ 				{ binding: 6, resource: clipmaps.b },
+ 				{ binding: 7, resource: irradiance.sampler },
+ 				{ binding: 8, resource: irradiance.clampSampler },
+-				{ binding: 9, resource: shadows.gatherSampler },
+-				{ binding: 10, resource: this.#views.shadowRamp },
+-				{ binding: 11, resource: { buffer: lights.lightBuffer } },
+-				{ binding: 12, resource: { buffer: lights.binBuffer } },
+-				{ binding: 13, resource: this.#views.cloudShadow },
+-				{ binding: 14, resource: lights.shadows.view },
+-				{ binding: 15, resource: reflectionProbes.view },
+-				{ binding: 16, resource: { buffer: reflectionProbes.buffer } },
++				{ binding: 9, resource: this.#views.shadowRamp },
++				{ binding: 10, resource: { buffer: lights.lightBuffer } },
++				{ binding: 11, resource: { buffer: lights.binBuffer } },
++				{ binding: 12, resource: this.#views.cloudShadow },
++				{ binding: 13, resource: lights.shadows.view },
++				{ binding: 14, resource: reflectionProbes.view },
++				{ binding: 15, resource: { buffer: reflectionProbes.buffer } },
+ 			],
+ 		});
+ 	}
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
+index 68976050..824b995c 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
+@@ -483,7 +483,7 @@ const shade = tgpu.fn(
+ 		if (s.foliage) {
+ 			direct = std.mul(
+ 				std.mul(foliageSun(s, n, v, l, a2, f0, diffuseColor), frame.sunColor.xyz),
+-				std.mul(sunVisibility(rel, n, coord), frame.sun.w),
++				std.mul(sunVisibility(rel, n), frame.sun.w),
+ 			);
+ 		} else {
+ 			const h = std.normalize(std.add(l, v));
+@@ -502,7 +502,7 @@ const shade = tgpu.fn(
+ 			}
+ 			let visibility = d.vec3f(0);
+ 			if (nDotL > 0 || scatters) {
+-				visibility = sunVisibility(rel, n, coord);
++				visibility = sunVisibility(rel, n);
+ 			}
+ 			const sun = std.mul(std.mul(frame.sunColor.xyz, visibility), frame.sun.w);
+ 			direct = std.mul(direct, sun);
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/forward-shading.ts b/apps/noclip/viewer/src/render/lighting/shaders/forward-shading.ts
+index b63e8c51..fca573ee 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/forward-shading.ts
++++ b/apps/noclip/viewer/src/render/lighting/shaders/forward-shading.ts
+@@ -119,7 +119,7 @@ export const shadeSurfaceForward = tgpu.fn(
+ 	if (s.foliage) {
+ 		direct = std.mul(
+ 			std.mul(foliageSun(s, n, v, l, a2, f0, diffuseColor), frame.sunColor.xyz),
+-			std.mul(sunVisibility(rel, n, px), frame.sun.w),
++			std.mul(sunVisibility(rel, n), frame.sun.w),
+ 		);
+ 	} else {
+ 		const h = std.normalize(std.add(l, v));
+@@ -138,7 +138,7 @@ export const shadeSurfaceForward = tgpu.fn(
+ 		}
+ 		let visibility = d.vec3f(0);
+ 		if (nDotL > 0 || scatters) {
+-			visibility = sunVisibility(rel, n, px);
++			visibility = sunVisibility(rel, n);
+ 		}
+ 		direct = std.mul(direct, std.mul(std.mul(frame.sunColor.xyz, visibility), frame.sun.w));
+ 	}
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
+index 3430e2ba..67abf92a 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
++++ b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
+@@ -7,26 +7,31 @@
+ import tgpu, { d, std } from 'typegpu';
+ 
+ import { frameLayout } from '../../core/frame-core.ts';
+-import { gradientNoise } from '../../core/shader-math.ts';
+ 
+-const POISSON = tgpu.const(d.arrayOf(d.vec2f, 16), [
+-	d.vec2f(-0.94201624, -0.39906216),
+-	d.vec2f(0.94558609, -0.76890725),
+-	d.vec2f(-0.0941841, -0.9293887),
+-	d.vec2f(0.34495938, 0.2938776),
+-	d.vec2f(-0.91588581, 0.45771432),
+-	d.vec2f(-0.81544232, -0.87912464),
+-	d.vec2f(-0.38277543, 0.27676845),
+-	d.vec2f(0.97484398, 0.75648379),
+-	d.vec2f(0.44323325, -0.97511554),
+-	d.vec2f(0.53742981, -0.4737342),
+-	d.vec2f(-0.26496911, -0.41893023),
+-	d.vec2f(0.79197514, 0.19090188),
+-	d.vec2f(-0.2418884, 0.99706507),
+-	d.vec2f(-0.81409955, 0.9143759),
+-	d.vec2f(0.19984126, 0.78641367),
+-	d.vec2f(0.14383161, -0.1410079),
+-]);
++// Bilinear comparison weights reconstruct the separable [1, w, 1] kernel
++// at the subtexel receiver position. The taps track the snapped shadow map
++// instead of changing phase with screen pixels or the temporal AA jitter.
++const visibilityAt = tgpu.fn(
++	[d.vec3f, d.u32, d.f32],
++	d.f32,
++)((p, layer, softness) => {
++	'use gpu';
++	const dimensions = d.vec2f(std.textureDimensions(frameLayout.$.shadowMap));
++	const uv = std.sub(std.mul(p.xy, dimensions), d.vec2f(0.5));
++	const t = std.fract(uv);
++	const center = std.add(std.floor(uv), d.vec2f(0.5));
++	const w = std.clamp(3.75 - softness * dimensions.x, 1, 4);
++	const left = std.sub(d.vec2f(1 + w), std.mul(t, w));
++	const right = std.add(d.vec2f(1), std.mul(t, w));
++	const lo = std.div(std.sub(center, std.div(std.sub(d.vec2f(1), t), left)), dimensions);
++	const hi = std.div(std.add(std.add(center, d.vec2f(1)), std.div(t, right)), dimensions);
++	const a = std.textureSampleCompareLevel(frameLayout.$.shadowMap, frameLayout.$.shadowSampler, lo, layer, p.z);
++	const b = std.textureSampleCompareLevel(frameLayout.$.shadowMap, frameLayout.$.shadowSampler, d.vec2f(hi.x, lo.y), layer, p.z);
++	const c = std.textureSampleCompareLevel(frameLayout.$.shadowMap, frameLayout.$.shadowSampler, d.vec2f(lo.x, hi.y), layer, p.z);
++	const last = std.textureSampleCompareLevel(frameLayout.$.shadowMap, frameLayout.$.shadowSampler, hi, layer, p.z);
++	const mix = std.div(right, w + 2);
++	return std.mix(std.mix(a, b, mix.x), std.mix(c, last, mix.x), mix.y);
++});
+ 
+ const shadowReceiver = tgpu.fn(
+ 	[d.vec3f, d.vec3f, d.u32],
+@@ -37,49 +42,20 @@ const shadowReceiver = tgpu.fn(
+ 	const texel =
+ 		(2 * std.sqrt(frame.shadowSpheres[layer].w)) / d.f32(std.textureDimensions(frameLayout.$.shadowMap).x);
+ 	const nDotL = std.dot(normal, frame.sun.xyz);
+-	return std.add(rel, std.mul(normal, texel * 1.5 * (1 - std.max(nDotL, 0) * 0.5)));
++	return std.add(rel, std.mul(normal, texel * (1.35 - 0.8 * std.clamp(nDotL, 0, 1))));
+ });
+ 
+ const cascadeShadow = tgpu.fn(
+-	[d.vec3f, d.vec3f, d.u32, d.vec2f],
++	[d.vec3f, d.vec3f, d.u32],
+ 	d.f32,
+-)((rel, normal, cascade, px) => {
++)((rel, normal, cascade) => {
+ 	'use gpu';
+ 	const frame = frameLayout.$.frame;
+ 	const p = std.mul(frame.shadowMatrices[cascade], d.vec4f(shadowReceiver(rel, normal, cascade), 1));
+ 	if (std.any(std.le(p.xyz, d.vec3f(0))) || std.any(std.ge(p.xyz, d.vec3f(1)))) {
+ 		return -1;
+ 	}
+-	const cell = d.vec2u(d.u32(px.x) % d.u32(4), d.u32(px.y) % d.u32(4));
+-	const angle = d.f32(cell.x * d.u32(4) + cell.y) * ((2 * Math.PI) / 16);
+-	const cosA = std.cos(angle);
+-	const sinA = std.sin(angle);
+-	const rotation = d.mat2x2f(cosA, sinA, -sinA, cosA);
+-	const radius = frame.shadowPenumbra[cascade];
+-	let gap = d.f32(0);
+-	let blockers = d.f32(0);
+-	// Accumulate the sixteen Poisson offsets over four jitter phases.
+-	const first = (d.u32(frame.params.w) & d.u32(3)) * d.u32(4);
+-	for (let k = d.u32(0); k < d.u32(4); k++) {
+-		const offset = std.mul(std.mul(rotation, POISSON.$[first + k]), radius);
+-		const depths = std.textureGather(
+-			frameLayout.$.shadowMap,
+-			frameLayout.$.shadowGatherSampler,
+-			std.add(p.xy, offset),
+-			cascade,
+-		);
+-		const blocked = std.step(depths, d.vec4f(p.z));
+-		gap += std.dot(std.sub(d.vec4f(p.z), depths), blocked);
+-		blockers += std.dot(blocked, d.vec4f(1));
+-	}
+-	if (blockers === 0) {
+-		return 1;
+-	}
+-	const t = 2 * std.clamp(blockers / 16, 0, 1) - 1;
+-	const s = std.sign(t);
+-	const u = 1 - s * t;
+-	const k = std.clamp(gap / blockers / std.max(1 - p.z, 1e-5), 0, 1);
+-	return 0.5 - 0.5 * s * (1 - std.mix(u * u * u, u, k));
++	return visibilityAt(p.xyz, cascade, frame.shadowPenumbra[cascade]);
+ });
+ 
+ const farShadow = tgpu.fn(
+@@ -92,46 +68,16 @@ const farShadow = tgpu.fn(
+ 	if (std.any(std.le(p.xyz, d.vec3f(0))) || std.any(std.ge(p.xyz, d.vec3f(1)))) {
+ 		return 1;
+ 	}
+-	const halfTexel = std.div(d.vec2f(0.5), d.vec2f(std.textureDimensions(frameLayout.$.shadowMap)));
+-	// 4 hardware-bilinear comparison taps at (±0.5, ±0.5) texels form a 3×3 tent filter
+-	const sum =
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.shadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.add(p.xy, d.vec2f(-halfTexel.x, -halfTexel.y)),
+-			3,
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.shadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.add(p.xy, d.vec2f(halfTexel.x, -halfTexel.y)),
+-			3,
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.shadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.add(p.xy, d.vec2f(-halfTexel.x, halfTexel.y)),
+-			3,
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.shadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.add(p.xy, d.vec2f(halfTexel.x, halfTexel.y)),
+-			3,
+-			p.z,
+-		);
++	const visibility = visibilityAt(p.xyz, d.u32(3), 0);
+ 	const diff = std.sub(rel, frame.shadowSpheres[3].xyz);
+ 	const edge = std.clamp((1 - std.dot(diff, diff) / frame.shadowSpheres[3].w) * 5, 0, 1);
+-	return std.mix(1, sum * 0.25, edge);
++	return std.mix(1, visibility, edge);
+ });
+ 
+ const sunShadow = tgpu.fn(
+-	[d.vec3f, d.vec3f, d.vec2f],
++	[d.vec3f, d.vec3f],
+ 	d.f32,
+-)((rel, normal, px) => {
++)((rel, normal) => {
+ 	'use gpu';
+ 	const frame = frameLayout.$.frame;
+ 	if (frame.shadowFade.w < 0.5) {
+@@ -148,17 +94,19 @@ const sunShadow = tgpu.fn(
+ 				break;
+ 			}
+ 		}
++		if (cascade < d.u32(3)) {
++			sharp = cascadeShadow(rel, normal, cascade);
++		}
+ 		if (cascade < d.u32(2)) {
+ 			const diff = std.sub(rel, frame.shadowSpheres[cascade].xyz);
+-			const next = std.sub(rel, frame.shadowSpheres[cascade + d.u32(1)].xyz);
+-			if (std.dot(next, next) < frame.shadowSpheres[cascade + d.u32(1)].w) {
+-				const outer = (std.sqrt(std.dot(diff, diff) / frame.shadowSpheres[cascade].w) - 0.9) * 12;
+-				cascade += d.u32(std.step(gradientNoise(px), outer));
++			const outer = std.smoothstep(0.81, 1, std.dot(diff, diff) / frame.shadowSpheres[cascade].w);
++			if (outer > 0) {
++				const next = cascadeShadow(rel, normal, cascade + d.u32(1));
++				if (next >= 0) {
++					sharp = std.select(next, std.mix(sharp, next, outer), sharp >= 0);
++				}
+ 			}
+ 		}
+-		if (cascade < d.u32(3)) {
+-			sharp = cascadeShadow(rel, normal, cascade, px);
+-		}
+ 	}
+ 	if (near >= 1 && sharp >= 0) {
+ 		return sharp;
+@@ -231,13 +179,12 @@ const sunLook = tgpu.fn(
+  *
+  * @param rel camera-relative position
+  * @param normal world-space surface normal
+- * @param px pixel coordinates (for cascade dithering and Poisson rotation)
+  * @returns per-channel sun visibility
+  */
+ export const sunVisibility = tgpu.fn(
+-	[d.vec3f, d.vec3f, d.vec2f],
++	[d.vec3f, d.vec3f],
+ 	d.vec3f,
+-)((rel, normal, px) => {
++)((rel, normal) => {
+ 	'use gpu';
+ 	const frame = frameLayout.$.frame;
+ 	if (frame.shadowFade.w < 0.5) {
+@@ -245,7 +192,7 @@ export const sunVisibility = tgpu.fn(
+ 	}
+ 	let shadow = frame.shadowLook.z;
+ 	if (frame.shadowLook.y < 0.99) {
+-		shadow = std.mix(sunShadow(rel, normal, px) * cloudShadow(rel), frame.shadowLook.z, frame.shadowLook.y);
++		shadow = std.mix(sunShadow(rel, normal) * cloudShadow(rel), frame.shadowLook.z, frame.shadowLook.y);
+ 	}
+ 	return sunLook(shadow);
+ });
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index 45605ceb..2a13b8b0 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -16,8 +16,8 @@ const SUN_SHADOW_FORMAT_16: GPUTextureFormat = 'depth16unorm';
+ const SUN_SHADOW_FORMAT_32: GPUTextureFormat = 'depth32float';
+ /** extra depth margin towards the sun when `unclippedDepth` clamps casters past the near plane, m */
+ const CLAMPED_CASTER_MARGIN = 64;
+-/** far distance of each layer, m; the first three are the game's cascades (ratios 0.15 and 0.375 of 80 m) */
+-const SPLITS = [12, 30, 80, 800];
++/** Give nearby edges more texels without increasing map size or moving the 80 m handoff. */
++const SPLITS = [8, 24, 80, 800];
+ /** the sharp cascades fade into the far layer between these distances, m */
+ const SHARP_REACH = 80;
+ const SHARP_FADE_START = 0.8 * SHARP_REACH;
+@@ -26,7 +26,7 @@ const SHARP_FADE_START = 0.8 * SHARP_REACH;
+  * splits, and as the game computes it, 40 m for the third) in uv of the game's 2 × 2 atlas, so twice that in
+  * one layer's uv
+  */
+-const PENUMBRA_SPLITS = [12, 30, 40];
++const PENUMBRA_SPLITS = [SPLITS[0], SPLITS[1], 40];
+ /**
+  * the far layer is centred on the camera, its centre snapped to this grid across and along the light, so it
+  * keeps its fit (and can keep its casters) until the camera crosses a cell, as the game's cached far map
+@@ -91,10 +91,8 @@ export class ShadowMap {
+ 		return this.#active.views;
+ 	}
+ 
+-	/** depth comparison, for the far layer's grid */
++	/** linear comparison sampler shared by all four cascades */
+ 	readonly sampler: GPUSampler;
+-	/** raw depth reads, for the sharp cascades' gathers */
+-	readonly gatherSampler: GPUSampler;
+ 	readonly layers: ShadowLayer[];
+ 	/** Sharp layers still using the previous draw's world-space depth. */
+ 	reused = 0;
+@@ -128,7 +126,6 @@ export class ShadowMap {
+ 		this.#device = device;
+ 		this.#full = this.#active = this.#allocate(disabled ? 1 : SHADOW_SIZE);
+ 		this.sampler = sampler(device, { ...LINEAR_CLAMP, compare: 'less-equal' });
+-		this.gatherSampler = sampler(device, {});
+ 		this.layers = Array.from({ length: SHADOW_LAYERS }, () => ({
+ 			render: new Float32Array(16),
+ 			sample: new Float32Array(16),
+diff --git a/apps/noclip/viewer/src/render/meshes/effects/six-way-smoke.ts b/apps/noclip/viewer/src/render/meshes/effects/six-way-smoke.ts
+index 69d72838..06c87bec 100644
+--- a/apps/noclip/viewer/src/render/meshes/effects/six-way-smoke.ts
++++ b/apps/noclip/viewer/src/render/meshes/effects/six-way-smoke.ts
+@@ -242,7 +242,7 @@ export const sixWaySmoke = tgpu.fn(
+ 	const through = std.dot(std.mul(lt, lt), std.select(negative, positive.xyz, std.ge(lt, d.vec3f(0))));
+ 	const sun = std.mul(
+ 		std.mul(std.mul(frame.sunColor.xyz, frame.sun.w / Math.PI), swAbsorb(through, exponent, range)),
+-		sunVisibility(data.rel, n, data.position.xy),
++		sunVisibility(data.rel, n),
+ 	);
+ 	const shaded = std.add(ambient, sun);
+ 	return fxAccumulate(
+diff --git a/apps/noclip/viewer/src/render/meshes/effects/water-sheet.ts b/apps/noclip/viewer/src/render/meshes/effects/water-sheet.ts
+index f6416a92..be01d28f 100644
+--- a/apps/noclip/viewer/src/render/meshes/effects/water-sheet.ts
++++ b/apps/noclip/viewer/src/render/meshes/effects/water-sheet.ts
+@@ -313,7 +313,7 @@ export const waterSheet = tgpu.fn(
+ 	if (fxRow(id, d.u32(WS_MISC)).z > 0.5) {
+ 		visibility = sunVisibilityFar(data.rel, n);
+ 	} else {
+-		visibility = sunVisibility(data.rel, n, data.position.xy);
++		visibility = sunVisibility(data.rel, n);
+ 	}
+ 	const sun = std.mul(
+ 		std.mul(
+diff --git a/apps/noclip/viewer/src/render/post/auto-exposure.ts b/apps/noclip/viewer/src/render/post/auto-exposure.ts
+index 9caa54bd..66dccc2a 100644
+--- a/apps/noclip/viewer/src/render/post/auto-exposure.ts
++++ b/apps/noclip/viewer/src/render/post/auto-exposure.ts
+@@ -36,6 +36,9 @@ export class AutoExposure {
+ 	// TAA alternates two history views. Release their groups when the targets change.
+ 	readonly #groups = new WeakMap<GPUTextureView, TgpuBindGroup>();
+ 	#metered: number | null = null;
++	// Readbacks can complete after a camera cut or after a newer histogram.
++	#submitted = 0;
++	#accepted = 0;
+ 	/** jump straight to the next metered exposure instead of easing (a new level or a fresh start) */
+ 	#snap = true;
+ 	/** whether new histograms may move the target; see {@link update} */
+@@ -68,6 +71,7 @@ export class AutoExposure {
+ 
+ 	/** forgets the metered exposure, so the next histogram is taken at once rather than eased towards */
+ 	reset(): void {
++		this.#accepted = this.#submitted;
+ 		this.#metered = null;
+ 		this.#snap = true;
+ 	}
+@@ -131,6 +135,7 @@ export class AutoExposure {
+ 		}
+ 		this.#pending = null;
+ 		const { buffer, settings } = pending;
++		const sample = ++this.#submitted;
+ 		buffer
+ 			.mapAsync(GPUMapMode.READ)
+ 			.then(() => {
+@@ -143,7 +148,10 @@ export class AutoExposure {
+ 				const bins = Array.from(words, (w) => w / WEIGHT_SCALE);
+ 				buffer.unmap();
+ 				this.#idle.push(buffer);
+-				this.#metered = meteredExposure(bins, settings);
++				if (sample > this.#accepted) {
++					this.#accepted = sample;
++					this.#metered = meteredExposure(bins, settings);
++				}
+ 			})
+ 			.catch(() => {
+ 				if (this.#destroyed) {
+diff --git a/apps/noclip/viewer/src/render/water/water-shader.ts b/apps/noclip/viewer/src/render/water/water-shader.ts
+index 20e1b21a..7e913c9c 100644
+--- a/apps/noclip/viewer/src/render/water/water-shader.ts
++++ b/apps/noclip/viewer/src/render/water/water-shader.ts
+@@ -504,7 +504,7 @@ export const fsWater = tgpu.fragmentFn({
+ 
+ 	const l = frame.sun.xyz;
+ 	const visibility = std.mul(
+-		sunVisibility(std.add(input.rel, std.mul(d.vec3f(n.x, 0, n.z), 2)), nGeo, input.position.xy),
++		sunVisibility(std.add(input.rel, std.mul(d.vec3f(n.x, 0, n.z), 2)), nGeo),
+ 		frame.sun.w,
+ 	);
+ 	const irradiance = ambientIrradiance(world, n);
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index e9f1108c..e07382cd 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -972,7 +972,10 @@ export class Viewer {
+ 			this.#renderer.post.resetFocus();
+ 			this.#renderer.post.resetAntialiasing();
+ 		}
+-		let dirty = this.#dirtyOptions | OptionDirty.Shadows;
++		// Dragging compensation changes post-processing only. Keep the last depth
++		// feedback and shadow cache valid, including while a new selection is loading.
++		let dirty = this.#dirtyOptions;
++		if (patch.exposure === undefined || Object.keys(patch).length !== 1) dirty |= OptionDirty.Shadows;
+ 		if (patch.renderScale !== undefined) {
+ 			dirty |= OptionDirty.Targets;
+ 		}

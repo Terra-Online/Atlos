@@ -1,0 +1,82 @@
+diff --git a/apps/noclip/viewer/src/render/lighting/local-lights.ts b/apps/noclip/viewer/src/render/lighting/local-lights.ts
+index 507791f8..1fa86ba1 100644
+--- a/apps/noclip/viewer/src/render/lighting/local-lights.ts
++++ b/apps/noclip/viewer/src/render/lighting/local-lights.ts
+@@ -171,8 +171,7 @@ export class LocalLights {
+ 		const right = camera.right();
+ 		const up = camera.up();
+ 		const forward = camera.forward();
+-		const f = 1 / Math.tan(camera.fovY / 2);
+-		const aspect = width / height;
++		const scale = height / (2 * Math.tan(camera.fovY / 2));
+ 		const near = camera.near;
+ 
+ 		let records = 0;
+@@ -206,34 +205,16 @@ export class LocalLights {
+ 				bins[zBase + s * LIGHT_MASK_WORDS + word] |= bit;
+ 			}
+ 
+-			// screen tiles: the extremes of the sphere's view-space box over its nearest depth, or the whole
+-			// screen when it reaches the near plane
+-			let tx0 = 0;
+-			let tx1 = tilesX - 1;
+-			let ty0 = 0;
+-			let ty1 = tilesY - 1;
+-			const zNear = z - radius;
+-			if (zNear > near) {
+-				const sx = f / aspect;
+-				const zFar = z + radius;
+-				const x0 = ndc(x - radius, zNear, sx);
+-				const x1 = ndc(x - radius, zFar, sx);
+-				const x2 = ndc(x + radius, zNear, sx);
+-				const x3 = ndc(x + radius, zFar, sx);
+-				const y0 = ndc(y - radius, zNear, f);
+-				const y1 = ndc(y - radius, zFar, f);
+-				const y2 = ndc(y + radius, zNear, f);
+-				const y3 = ndc(y + radius, zFar, f);
+-				const pxMin = (Math.min(x0, x1, x2, x3) * 0.5 + 0.5) * width - 1;
+-				const pxMax = (Math.max(x0, x1, x2, x3) * 0.5 + 0.5) * width + 1;
+-				// ndc y up, pixels down
+-				const pyMin = (0.5 - Math.max(y0, y1, y2, y3) * 0.5) * height - 1;
+-				const pyMax = (0.5 - Math.min(y0, y1, y2, y3) * 0.5) * height + 1;
+-				tx0 = Math.max(0, Math.floor(pxMin / LIGHT_TILE_SIZE));
+-				tx1 = Math.min(tilesX - 1, Math.floor(pxMax / LIGHT_TILE_SIZE));
+-				ty0 = Math.max(0, Math.floor(pyMin / LIGHT_TILE_SIZE));
+-				ty1 = Math.min(tilesY - 1, Math.floor(pyMax / LIGHT_TILE_SIZE));
+-			}
++			// Project the actual bounding sphere, including near-plane intersections.
++			// Pad by one raster pixel for temporal jitter at the edge of a tile.
++			const pxMin = width * 0.5 - scale * maxSlope(-x, z, radius, near) - 1;
++			const pxMax = width * 0.5 + scale * maxSlope(x, z, radius, near) + 1;
++			const pyMin = height * 0.5 - scale * maxSlope(y, z, radius, near) - 1;
++			const pyMax = height * 0.5 + scale * maxSlope(-y, z, radius, near) + 1;
++			const tx0 = Math.max(0, Math.floor(pxMin / LIGHT_TILE_SIZE));
++			const tx1 = Math.min(tilesX - 1, Math.floor(pxMax / LIGHT_TILE_SIZE));
++			const ty0 = Math.max(0, Math.floor(pyMin / LIGHT_TILE_SIZE));
++			const ty1 = Math.min(tilesY - 1, Math.floor(pyMax / LIGHT_TILE_SIZE));
+ 			for (let ty = ty0; ty <= ty1; ty++) {
+ 				for (let tx = tx0; tx <= tx1; tx++) {
+ 					bins[(ty * tilesX + tx) * LIGHT_MASK_WORDS + word] |= bit;
+@@ -341,8 +322,20 @@ export class LocalLights {
+ 	}
+ }
+ 
+-/** @returns a view-space coordinate's NDC at a view depth, for a projection scale */
+-const ndc = (value: number, depth: number, scale: number): number => (value * scale) / depth;
++// Upper slope from the eye to a sphere clipped by the near plane.
++// The extremum is the tangent point unless it falls behind the clip,
++// in which case it is the outer end of the near-plane chord.
++const maxSlope = (x: number, z: number, r: number, near: number): number => {
++	const norm2 = x * x + z * z;
++	const tangent2 = norm2 - r * r;
++	if (tangent2 > 0) {
++		const tangent = Math.sqrt(tangent2);
++		const depth = z * tangent - x * r;
++		if (depth * tangent >= near * norm2) return (x * tangent + z * r) / depth;
++	}
++	const offset = near - z;
++	return (x + Math.sqrt(Math.max(0, r * r - offset * offset))) / near;
++};
+ 
+ /** @returns whether a sphere is at least partly inside every plane */
+ const sphereInPlanes = (planes: readonly Plane[], center: Vec3, radius: number): boolean => {

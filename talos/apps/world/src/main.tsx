@@ -1,65 +1,77 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider } from '@endfield-noclip/viewer/host';
-import '@endfield-noclip/viewer/style.css';
+import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo } from '@endfield/noclip-viewer/host';
 import '@/styles/global.scss';
 import './style.scss';
-import './components/preview/preview.css';
+import './preview.css';
 import { i18nInitPromise } from '@/locale';
-import { startFaviconSystemFollow } from '@/platform/theme';
-import { Panel } from './components/panel/panel';
-import { Preview } from './components/preview/preview';
-import { readLaunch } from './routing/route';
+import { Preview } from './preview';
+import { Failure } from './failure';
+import { Panel } from './panel';
+import type { Scenes } from './services/scene';
 
-startFaviconSystemFollow();
-const routePreview = new URL(location.href).searchParams.get('routePreview');
-const RouteInspection = import.meta.env.DEV
-    ? lazy(() => import('./components/routeInspection/route-inspection'))
-    : null;
+const search = new URL(location.href).searchParams;
+const BenchmarkRoute =
+    import.meta.env.DEV && search.has('benchmark')
+        ? lazy(() => import('./route-inspection'))
+        : null;
 
-const root = createRoot(document.getElementById('root')!);
-void i18nInitPromise.then(() => {
+// Keep the controls out of the route inspection view.
+const inspectRoute =
+    BenchmarkRoute !== null ||
+    (import.meta.env.DEV && search.get('planRoute') === 'nearest');
+
+export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']>) {
+    // Normal selection owns retries, errors and any subsequent navigation.
+    void initial?.ready.then((selection) => {
+        if (selection?.source.rangeWindow) prepareViewerPackage(selection.source);
+    }, () => {});
+    const stop = () => scenes.stop();
+    let graphics: GraphicsInfo | undefined;
+    const root = createRoot(document.getElementById('root')!);
+    root.render(
+        <StrictMode>
+            <PanelProvider component={inspectRoute ? () => null : Panel}>
+                <ViewerApp
+                    graphics={(info) => { graphics = info; }}
+                    failureView={(reason, retry, reduced) => (
+                        <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} stop={stop} />
+                    )}
+                    showSidePanels={inspectRoute}
+                    filtersUrl={
+                        import.meta.env.VITE_WORLD_FILTERS_URL as
+                            | string
+                            | undefined
+                    }
+                    overlay={(viewer, panelRoot) => (
+                        <>
+                            <Preview
+                                viewer={viewer}
+                                graphics={graphics}
+                                scenes={scenes}
+                                panelRoot={panelRoot}
+                                showCamera={!inspectRoute}
+                            />
+                            {BenchmarkRoute && (
+                                <Suspense fallback={null}>
+                                    <BenchmarkRoute
+                                        viewer={viewer}
+                                        panelRoot={panelRoot}
+                                    />
+                                </Suspense>
+                            )}
+                        </>
+                    )}
+                />
+            </PanelProvider>
+        </StrictMode>,
+    );
+    // The region menu subscribes to the locale store. Loading its labels and
+    // fonts can overlap WebGPU device allocation and pipeline compilation.
     try {
-        const launch = readLaunch(
-            new URL(location.href),
-            import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
-        );
-        root.render(
-            <StrictMode>
-                <PanelProvider component={Panel}>
-                    <ViewerApp
-                        filtersUrl={
-                            import.meta.env.VITE_WORLD_FILTERS_URL as
-                                | string
-                                | undefined
-                        }
-                        overlay={(viewer, panelRoot) => (
-                            <>
-                                <Preview
-                                    viewer={viewer}
-                                    launch={launch}
-                                    panelRoot={panelRoot}
-                                />
-                                {RouteInspection && (
-                                    <Suspense fallback={null}>
-                                        <RouteInspection
-                                            viewer={viewer}
-                                            source={routePreview}
-                                            panelRoot={panelRoot}
-                                        />
-                                    </Suspense>
-                                )}
-                            </>
-                        )}
-                    />
-                </PanelProvider>
-            </StrictMode>,
-        );
+        await i18nInitPromise;
     } catch (error) {
-        root.render(
-            <main role='alert'>
-                {error instanceof Error ? error.message : String(error)}
-            </main>,
-        );
+        root.unmount();
+        throw error;
     }
-});
+}

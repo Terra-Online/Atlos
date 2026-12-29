@@ -1,0 +1,84 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index e74b0590..46e93478 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -191,6 +191,38 @@ it('waits for depth after a cached foreground upload even when the network is al
+ 	assert.equal(visibility.awaitingFeedback, false);
+ });
+ 
++it('delays sky through small loading gaps, but admits a clear skyline and a real window', () => {
++	const camera = new Camera();
++	const gap = (time: number, cells = 1) => {
++		const depth = sample(camera, time);
++		depth.depth.fill(0, 0, cells);
++		return depth;
++	};
++	const open = () => {
++		const visibility = new StreamVisibility('map01', 400);
++		visibility.update(camera, null, true, 0);
++		visibility.update(camera, gap(220), true, 240);
++		visibility.update(camera, gap(430), true, 450);
++		assert.equal(visibility.pending, false);
++		assert.equal(visibility.skyVisible, false);
++		assert.equal(visibility.awaitingFeedback, true);
++		return visibility;
++	};
++	const wall = open();
++	wall.update(camera, sample(camera, 670), false, 680);
++	assert.equal(wall.skyVisible, false);
++	assert.equal(wall.awaitingFeedback, false);
++	const window = open();
++	window.update(camera, gap(570), false, 590);
++	assert.equal(window.skyVisible, true);
++	const skyline = open();
++	skyline.update(camera, gap(490, 20), true, 500);
++	assert.equal(skyline.skyVisible, true);
++	const slow = open();
++	slow.update(camera, gap(1190), true, 1200);
++	assert.equal(slow.skyVisible, true);
++});
++
+ it('does not stretch brief gaps across repeated traversals of the same depth sample', () => {
+ 	const camera = new Camera();
+ 	const visibility = new StreamVisibility();
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 531fe735..85e52b87 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -10,6 +10,7 @@ import type { ShadowLayerVolumes } from '../scene/shadow-volumes.ts';
+ const FIRST_SAMPLE_MS = 350;
+ const MAX_AGE_MS = 300;
+ const SKY_CONFIRM_MS = 140;
++const SKY_FILL_MS = 650;
+ const FOREGROUND_MS = 1500;
+ // slower camera adjustments keep the full detail of a stationary inspection.
+ const CRUISE_METRES_PER_MS = 0.005;
+@@ -306,12 +307,27 @@ export class StreamVisibility {
+ 			// actual sky coverage, with a fallback if the readback stops advancing.
+ 			if (!this.pending && (depth.time - this.#firstSky >= SKY_CONFIRM_MS ||
+ 				now - this.#receivedAt >= SKY_CONFIRM_MS)) {
+-				this.#lastSky = now;
++				// Removing proxy boxes can expose a thin gap behind a loading wall.
++				// Give its geometry time to land before starting a multi-MiB panorama.
++				// Never prolong the foreground phase, a moving view or a settled window.
++				const filling = this.outdoor && busy && !this.cruising && !this.#settled &&
++					this.#lastSky === -Infinity && age < this.#foregroundTimeout + SKY_FILL_MS;
++				if (!filling || this.#openSky(depth.depth)) this.#lastSky = now;
+ 			}
+ 		}
+ 		this.skyVisible = !this.pending && now - this.#lastSky < MAX_AGE_MS;
+ 	}
+ 
++	/** More than one percent of the depth cells see through to the sky. */
++	#openSky(cells: Float32Array): boolean {
++		const threshold = Math.floor(cells.length / 100);
++		let count = 0;
++		for (let i = this.#firstOpening; i < cells.length; i++) {
++			if (cells[i] <= 0 && ++count > threshold) return true;
++		}
++		return false;
++	}
++
+ 	/**
+ 	 * Only postpone a new, small projected mesh that will leave the frame
+ 	 * before a response can arrive. A second instance inside the forecast

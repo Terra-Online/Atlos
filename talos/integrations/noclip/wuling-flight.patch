@@ -1,0 +1,300 @@
+diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
+index 43dacf04..b28d9f0f 100644
+--- a/apps/noclip/viewer/src/render/core/settings.test.ts
++++ b/apps/noclip/viewer/src/render/core/settings.test.ts
+@@ -28,32 +28,47 @@ test('the movement budget needs sustained pressure and expires even without anot
+ 	const pass = { id: 'map01_lv002', instances: 36_000 };
+ 	const quarry = { id: 'map01_lv003', instances: 24_000 };
+ 	for (let t = 0; t < 200; t += 25) lighting.update(true, t);
+-	assert.equal(lighting.valleyPixels(175, hub), undefined);
++	assert.equal(lighting.motionPixels(175, hub), undefined);
+ 	lighting.update(true, 200);
+-	const open = lighting.valleyPixels(200, quarry);
+-	const dense = lighting.valleyPixels(200, hub);
++	const open = lighting.motionPixels(200, quarry);
++	const dense = lighting.motionPixels(200, hub);
+ 	assert.ok(open && dense && dense < open);
+ 	assert.equal(lighting.update(false, 240), 0);
+-	assert.equal(lighting.valleyPixels(650, quarry), dense);
+-	assert.equal(lighting.valleyPixels(1000, quarry), undefined);
++	assert.equal(lighting.motionPixels(650, quarry), dense);
++	assert.equal(lighting.motionPixels(1000, quarry), undefined);
+ 	for (let t = 1100; t <= 1300; t += 25) lighting.update(true, t);
+-	assert.equal(lighting.valleyPixels(1300, quarry), open);
+-	assert.equal(lighting.valleyPixels(1300, pass), dense);
++	assert.equal(lighting.motionPixels(1300, quarry), open);
++	assert.equal(lighting.motionPixels(1300, pass), dense);
+ });
+ 
+ test('a brief pause does not bounce the Hub raster back to a larger size', () => {
+ 	const lighting = new MotionLighting();
+ 	const hub = { id: 'map01_lv001', instances: 240_000 };
+ 	for (let t = 0; t <= 200; t += 25) lighting.update(true, t);
+-	lighting.valleyPixels(200, hub);
++	lighting.motionPixels(200, hub);
+ 	assert.equal(lighting.underPressure, false);
+ 	for (let t = 225; t <= 400; t += 25) lighting.update(true, t);
+-	lighting.valleyPixels(400, hub);
++	lighting.motionPixels(400, hub);
+ 	assert.equal(lighting.underPressure, true);
+ 	lighting.update(true, 750);
+-	lighting.valleyPixels(750, hub);
++	lighting.motionPixels(750, hub);
+ 	assert.equal(lighting.underPressure, true);
+ 	lighting.update(false, 1600);
+-	assert.equal(lighting.valleyPixels(1600, hub), undefined);
++	assert.equal(lighting.motionPixels(1600, hub), undefined);
+ 	assert.equal(lighting.underPressure, false);
+ });
++
++test('Wuling keeps its finer first reduction until another slow window and resets at rest', () => {
++	const lighting = new MotionLighting();
++	const city = { id: 'map02_lv002', instances: 470_368 };
++	const grove = { id: 'map02_lv009', instances: 87_512 };
++	for (let t = 0; t <= 200; t += 25) lighting.update(true, t);
++	const first = lighting.motionPixels(200, city);
++	for (let t = 225; t <= 400; t += 25) lighting.update(true, t);
++	const reduced = lighting.motionPixels(400, city);
++	assert.ok(first && reduced && reduced < first);
++	assert.equal(lighting.motionPixels(450, grove), reduced);
++	assert.equal(lighting.motionPixels(1200, grove), undefined);
++	for (let t = 1300; t <= 1700; t += 25) lighting.update(true, t);
++	assert.ok(lighting.motionPixels(1700, grove)! > reduced);
++});
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 27398327..28b275f3 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -27,6 +27,35 @@ export const TONEMAPPERS = ['game', 'pbr neutral', 'none'] as const;
+ 
+ export type Tonemapper = (typeof TONEMAPPERS)[number];
+ 
++// Wuling's stands of trees and multi-storey buildings are more expensive
++// than the raw instance count alone suggests. Spend the second reduction
++// only after a sustained overrun, never on the opening or a still view.
++function wulingBudget(id: string): number | undefined {
++	switch (id) {
++		case 'map02_lv001':
++		case 'map02_lv002':
++		case 'map02_lv011':
++			return 2_120_000;
++		case 'map02_lv003':
++			// The river village looks through overlapping tree crowns throughout the flyby.
++			return 1_720_000;
++		case 'map02_lv004':
++		case 'map02_lv007':
++		case 'map02_lv010':
++			return 2_500_000;
++		case 'map02_lv005':
++		case 'map02_lv008':
++			return 2_900_000;
++		case 'map02_lv006':
++		case 'map02_lv009':
++			return 3_300_000;
++		case 'indie_dg005':
++		case 'indie_dg007':
++		case 'indie_dg016':
++			return 3_100_000;
++	}
++}
++
+ /**
+  * Keep full lighting while it fits. An eight-frame window filters isolated stalls.
+  * Use a single direction per camera movement so detail never pulses as the GPU
+@@ -46,8 +75,8 @@ export class MotionLighting {
+ 		return this.#underPressure;
+ 	}
+ 
+-	/** Give sparse Valley sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
+-	valleyPixels(nowMs: number, level: Pick<LevelInfo, 'id' | 'instances'> | null): number | undefined {
++	/** Give sparse sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
++	motionPixels(nowMs: number, level: Pick<LevelInfo, 'id' | 'instances'> | null): number | undefined {
+ 		if (nowMs >= this.#holdUntil) return undefined;
+ 		const instances = level?.instances ?? 0;
+ 		// A long frame can reset the lighting window before the movement hold
+@@ -59,7 +88,8 @@ export class MotionLighting {
+ 		// mines need more shading headroom than the much sparser quarry.
+ 		const heavy = instances > 100_000 || (instances > 50_000 && this.#step === 2);
+ 		const budget = dense ? 3_350_000 : heavy ? 3_550_000 : instances > 50_000 ? 3_900_000 : 4_500_000;
+-		this.#pixels = Math.min(budget, this.#pixels);
++		const reduced = this.#underPressure && level ? wulingBudget(level.id) : undefined;
++		this.#pixels = Math.min(reduced ?? budget, this.#pixels);
+ 		return this.#pixels;
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index bd9d6696..79848b12 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -654,7 +654,7 @@ export class MeshSelector {
+ 				}
+ 			}
+ 			const alphaOnly = candidate && reviewing && look.queue === 'cutout';
+-			const alpha = alphaOnly ? alphaTextureOf(look) : null;
++			const alpha = look.queue === 'cutout' ? alphaTextureOf(look) : null;
+ 			let activeSlots = this.#textureSlots.get(look);
+ 			if (activeSlots === undefined) {
+ 				const indices: number[] = [];
+@@ -700,7 +700,8 @@ export class MeshSelector {
+ 						bucket.pixels * texturePixels,
+ 						scale,
+ 						bucket.pixels * CASTER_PRIORITY,
+-						look.queue === 'opaque' && this.#stream.visibility.valley,
++						(look.queue === 'opaque' && this.#stream.visibility.outdoor) ||
++							(this.#stream.visibility.wuling && candidate && look.queue === 'cutout' && texture !== alpha),
+ 					);
+ 				} else {
+ 					this.#textures.forFootprint(texture, steps, scale, view.textureBias, bucket.pixels * 2);
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index dec812a3..54552ed8 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -287,3 +287,16 @@ it('lets the foreground settle before sky fetches and falls back when feedback i
+ 	assert.equal(visibility.skyVisible, true);
+ 	assert.equal(visibility.pending, false);
+ });
++
++it('delays flyby refinement on outdoor Wuling pans while keeping indoor reads responsive', () => {
++	for (const scene of ['map02', 'indie_dg007']) {
++		const camera = new Camera();
++		const view = new StreamVisibility(scene);
++		view.update(camera, null, true, 10, undefined, 1);
++		camera.yaw += 0.6;
++		view.update(camera, null, true, 35, undefined, 1);
++		assert.equal(view.flyby, scene === 'map02');
++		view.update(camera, null, false, 600, undefined, 1);
++		assert.equal(view.flyby, false);
++	}
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 237964c9..ae671b43 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -19,13 +19,16 @@ const RECEIVER_COLS = 6;
+ const RECEIVER_ROWS = 4;
+ const MAX_FEEDBACK_MOTION = 6;
+ 
++export const isOutdoor = (id?: string): boolean => id === 'map01' || id === 'map02';
++
+ /**
+  * Conservative screen coverage for scheduling missing content. Never used to drop a resident draw: an
+  * uploading object's temporary box can write depth.
+  */
+ export class StreamVisibility {
+ 	readonly #ship: boolean;
+-	readonly valley: boolean;
++	readonly outdoor: boolean;
++	readonly wuling: boolean;
+ 	/** Last fast pan, in the same clock as the mip feedback. */
+ 	lastPan = -Infinity;
+ 	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
+@@ -67,12 +70,13 @@ export class StreamVisibility {
+ 	constructor(scene?: string, foregroundTimeout = 3000) {
+ 		this.#foregroundTimeout = foregroundTimeout;
+ 		this.#ship = scene === 'base01_lv001';
+-		this.valley = scene === 'map01';
++		this.outdoor = isOutdoor(scene);
++		this.wuling = scene === 'map02' || scene === 'indie_dg005' || scene === 'indie_dg007' || scene === 'indie_dg016';
+ 	}
+ 
+ 	/** Outdoor turns expose many short-lived materials, including ones seen at an earlier stop. */
+ 	get flyby(): boolean {
+-		return this.valley && this.cruising;
++		return this.outdoor && this.cruising;
+ 	}
+ 
+ 	/**
+@@ -156,7 +160,7 @@ export class StreamVisibility {
+ 				const pan = sweep > Math.max(0.01, camera.fovY * dt / 1000);
+ 				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) || pan)) {
+ 					if (pan) this.lastPan = now;
+-					this.#cruiseUntil = now + (this.valley ? 450 : CRUISE_HOLD_MS);
++					this.#cruiseUntil = now + (this.outdoor ? 450 : CRUISE_HOLD_MS);
+ 				}
+ 			}
+ 			this.#poseTime = now;
+diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
+index 39791ff0..bfc6910f 100644
+--- a/apps/noclip/viewer/src/viewer/scene-loader.ts
++++ b/apps/noclip/viewer/src/viewer/scene-loader.ts
+@@ -26,6 +26,7 @@ import { type TileTree, buildTileTree } from '../scene/tile-tree.ts';
+ import { MeshSelector } from '../streaming/mesh-selection.ts';
+ import { Selector } from '../streaming/selection.ts';
+ import { StreamManager } from '../streaming/stream-manager.ts';
++import { isOutdoor } from '../streaming/stream-visibility.ts';
+ 
+ import { visibleCloth } from './visible-cloth.ts';
+ 
+@@ -39,7 +40,7 @@ const instanceLayout = (tree: TileTree, pkg: ViewerPackage) => {
+ 	// Bind the LOD policy to the owning cells. Crossing the level boundary must
+ 	// not change the bounds of a block already in memory or awaiting decode.
+ 	const cells = new Set<string>();
+-	if (pkg.manifest.scene.id === 'map01') {
++	if (isOutdoor(pkg.manifest.scene.id)) {
+ 		for (const level of pkg.manifest.levels) {
+ 			for (const id of levelCellIds(pkg.manifest, level)) cells.add(id);
+ 		}
+@@ -54,10 +55,10 @@ const instanceLayout = (tree: TileTree, pkg: ViewerPackage) => {
+ 			});
+ 			list.push({ first: ref.first, count: ref.count, tier: ref.tier });
+ 		}
+-		const valleyCell = node.cellId !== null && cells.has(node.cellId);
++		const outdoorCell = node.cellId !== null && cells.has(node.cellId);
+ 		for (const ref of [...node.detail, ...node.conditional]) {
+ 			kinds.set(ref.blob, RowKind.Detail);
+-			if (valleyCell && pkg.blobs[ref.blob].kind === BlobKind.Foliage) {
++			if (outdoorCell && pkg.blobs[ref.blob].kind === BlobKind.Foliage) {
+ 				perPlant.add(ref.blob);
+ 			}
+ 		}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 8e02764f..72d78fc3 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1083,21 +1083,24 @@ export class Viewer {
+ 			this.#dirty = true;
+ 		}
+ 		const nativeAA = this.options.antialiasing && this.options.renderScale === 1;
+-		const valley = this.scene?.pkg.manifest.scene.id === 'map01' && this.options.antialiasing &&
++		const visibility = this.scene?.stream.visibility;
++		const adaptive = visibility !== undefined && (visibility.outdoor || visibility.wuling) && this.options.antialiasing &&
+ 			!this.options.depthOfField && this.options.debugView === 'lit';
+ 		// Count the release hold while velocity eases out. The remaining motion
+ 		// still updates the camera, visibility and temporal history every frame.
+-		const lightStep = this.#motionLighting.update(moved && !this.controls.coasting && (nativeAA || valley), time);
++		const lightStep = this.#motionLighting.update(moved && !this.controls.coasting && (nativeAA || adaptive), time);
+ 		const changedLevel = this.#followCameraLevel();
+ 		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
+ 		// still views automatically return to the chosen raster and detail distance.
+-		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level) : undefined;
++		const pixels = adaptive ? this.#motionLighting.motionPixels(time, this.#level) : undefined;
+ 		const pressure = pixels !== undefined && this.#motionLighting.underPressure;
++		const canopy = pressure && visibility?.wuling === true && this.level === 'map02_lv003';
++		const minScale = pressure && visibility?.wuling ? (pixels < 2_000_000 ? 0.53 : 0.60) : 0.75;
+ 		const resized = pressure && this.level === 'map01_lv001'
+ 			? renderer.targets.update(2_700_000, 0.675)
+ 			: pressure && this.level === 'map01_lv006'
+ 				? renderer.targets.update(3_100_000, 0.7)
+-				: renderer.targets.update(pixels);
++				: renderer.targets.update(pixels, minScale);
+ 		const flight = pixels !== undefined &&
+ 			renderer.targets.height < Math.round(renderer.targets.outputHeight * renderer.targets.renderScale);
+ 		this.#blendEnvironment({ force: changedLevel, dt });
+@@ -1147,12 +1150,16 @@ export class Viewer {
+ 		// keep rendering while the exposure adapts. it meters only while the view changes or settles: water and
+ 		// particles change what it meters every frame, so a meter that kept running would never let it settle
+ 		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
+-		// Keep the full Valley foliage. Once the frame budget has been
++		// Keep the full outdoor foliage. Once the frame budget has been
+ 		// missed, spend fewer samples on lighting instead of its silhouettes.
+ 		settings.post.lightStep = nativeAA ? (flight && moved ? 2 : lightStep) : 0;
+ 		if (flight) {
+ 			// Spend the motion budget on material detail instead of long reflection rays.
+ 			settings.post.fastReflections = true;
++			// In the busiest outdoor cells use the existing reflection probes during
++			// sustained motion. Leave ambient occlusion, water and TAA intact.
++			if (pressure && visibility?.wuling && pixels <= 2_500_000) settings.post.reflections = false;
++			if (canopy) settings.post.fastAntialiasing = true;
+ 			settings.post.sharpen = 0.45;
+ 		}
+ 		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });

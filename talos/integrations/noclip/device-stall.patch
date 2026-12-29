@@ -1,0 +1,249 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 885ee843..48c684b3 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
++import { GfxUnsupportedError } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -48,6 +49,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 	const [viewer, setViewer] = useState<Viewer | null>(null);
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [attempt, setAttempt] = useState(0);
++	const recovery = useRef(false);
+ 	const [current, setCurrent] = useState<OpenPackage | null>(null);
+ 	const [status, setStatus] = useState('');
+ 	const [pointPanelRoot, setPointPanelRoot] = useState<HTMLDivElement | null>(null);
+@@ -86,19 +88,41 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 		// StrictMode mounts this effect twice in development, so the first creation is aborted mid-flight
+ 		const abort = new AbortController();
+ 		let created: Viewer | null = null;
+-		let lost = false;
+-		setError(null);
+-		Viewer.create(canvas, (reason) => {
++		let deadline: number | undefined;
++		const stopDeadline = (): void => {
++			window.clearTimeout(deadline);
++			document.removeEventListener('visibilitychange', armDeadline);
++		};
++		const fail = (reason: string, retry = true): void => {
+ 			if (abort.signal.aborted) return;
+-			lost = true;
+-			setError(`the GPU device was lost: ${reason}`);
++			abort.abort();
++			stopDeadline();
+ 			setViewer(null);
+ 			created?.destroy();
+ 			created = null;
+-		}, abort.signal, showSidePanels)
++			// A hosted session can reopen its point from the URL. Try one fresh
++			// canvas on the default adapter. Never loop on an unsupported device.
++			if (hosted && retry && !recovery.current) {
++				recovery.current = true;
++				setAttempt(value => value + 1);
++			} else {
++				setError(reason);
++			}
++		};
++		setError(null);
++		function armDeadline(): void {
++			window.clearTimeout(deadline);
++			if (!document.hidden) deadline = window.setTimeout(() => fail('WebGPU initialization timed out'), 8000);
++		}
++		if (hosted) {
++			document.addEventListener('visibilitychange', armDeadline);
++			armDeadline();
++		}
++		Viewer.create(canvas, (reason) => fail(`the GPU device was lost: ${reason}`), abort.signal, showSidePanels, recovery.current)
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+-				if (abort.signal.aborted || lost) {
++				stopDeadline();
++				if (abort.signal.aborted) {
+ 					instance.destroy();
+ 					return;
+ 				}
+@@ -114,11 +138,10 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 				}
+ 			})
+ 			.catch((err: unknown) => {
+-				if (!abort.signal.aborted) {
+-					setError(describeError(err));
+-				}
++				fail(describeError(err), !(err instanceof GfxUnsupportedError));
+ 			});
+ 		return () => {
++			stopDeadline();
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+@@ -139,12 +162,15 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 
+ 	return (
+ 		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
+-			<canvas ref={canvasRef} className="viewport" tabIndex={-1} />
++			<canvas key={attempt} ref={canvasRef} className="viewport" tabIndex={-1} />
+ 			{error !== null && (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+ 					<p>{error}</p>
+-					<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry viewer</button>
++					<button type="button" onClick={() => {
++						recovery.current = false;
++						setAttempt(value => value + 1);
++					}}>Retry viewer</button>
+ 				</div>
+ 			)}
+ 			{viewer !== null && (
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 8a8b7507..bde783c2 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -39,19 +39,25 @@ export class GfxUnsupportedError extends Error {
+ /**
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
+  * @param profileGpu enable pass timestamps for the diagnostics panel
++ * @param defaultAdapter use the browser's own choice on a recovery attempt
++ * @param signal abandon a slow adapter before requesting another device
+  * @returns the device and its capabilities
+  * @throws {GfxUnsupportedError} without WebGPU or a usable adapter
+  */
+ export const createGfxDevice = async (
+ 	onLost: (reason: string) => void,
+ 	profileGpu = true,
++	defaultAdapter = false,
++	signal?: AbortSignal,
+ ): Promise<GfxDevice> => {
+ 	if (!('gpu' in navigator)) {
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+ 	// A performance preference can fail even when the browser's default adapter is usable.
+-	const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+-		?? await navigator.gpu.requestAdapter();
++	let adapter = defaultAdapter ? null : await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
++	signal?.throwIfAborted();
++	adapter ??= await navigator.gpu.requestAdapter();
++	signal?.throwIfAborted();
+ 	if (adapter === null) {
+ 		throw new GfxUnsupportedError(`no WebGPU adapter is available. Retry after closing other 3D tabs; if this persists, restart the browser.`);
+ 	}
+@@ -103,6 +109,10 @@ export const createGfxDevice = async (
+ 			maxColorAttachmentBytesPerSample: limits.maxColorAttachmentBytesPerSample,
+ 		},
+ 	});
++	if (signal?.aborted) {
++		device.destroy();
++		throw signal.reason;
++	}
+ 	device.lost
+ 		.then((info) => {
+ 			if (info.reason !== 'destroyed') {
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
+index ec2640b7..81d740ee 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
+@@ -1,6 +1,12 @@
+ /** Bound CPU submission when animation outpaces the GPU. */
+ export class FrameQueue {
+ 	#pending = 0;
++	#blockedSince: number | null = null;
++	readonly #onStall?: () => void;
++
++	constructor(onStall?: () => void) {
++		this.#onStall = onStall;
++	}
+ 	#waiting: (() => void) | null = null;
+ 
+ 	get full(): boolean {
+@@ -13,8 +19,17 @@ export class FrameQueue {
+ 	 *
+ 	 * @param render render one tick of the simulation
+ 	 */
+-	request(render: () => void): void {
++	request(render: () => void, refresh = performance.now()): void {
+ 		if (this.full) {
++			// Some drivers never settle the queue promises or report device loss.
++			// Count visible, blocked refreshes only. An idle scene has no deadline.
++			this.#blockedSince ??= refresh;
++			if (refresh - this.#blockedSince >= 6000) {
++				this.#blockedSince = Infinity;
++				this.#waiting = null;
++				this.#onStall?.();
++				return;
++			}
+ 			this.#waiting = render;
+ 		} else {
+ 			render();
+@@ -23,6 +38,7 @@ export class FrameQueue {
+ 
+ 	/** Drop a pending draw before hiding the page or releasing the device. */
+ 	cancel(): void {
++		this.#blockedSince = null;
+ 		this.#waiting = null;
+ 	}
+ 
+@@ -32,6 +48,7 @@ export class FrameQueue {
+ 		void queue.onSubmittedWorkDone().then(
+ 			() => {
+ 				this.#pending--;
++				this.#blockedSince = null;
+ 				const render = this.#waiting;
+ 				this.#waiting = null;
+ 				render?.();
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 062f227f..2d9ac8ed 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -332,7 +332,7 @@ export class Viewer {
+ 	 * `animate` is on, so animation pauses when the view idles and resumes where it stopped
+ 	 */
+ 	#time = 0;
+-	readonly #frameQueue = new FrameQueue();
++	readonly #frameQueue: FrameQueue;
+ 	/** the wind clock (`Frame.wind.x`), which advances with {@link #time} at the wind's rate */
+ 	#windClock = 0;
+ 	/**
+@@ -352,8 +352,8 @@ export class Viewer {
+ 		this.#raf = requestAnimationFrame(this.#onFrame);
+ 		// A GPU completion can wake a blocked tick before the browser delivers
+ 		// an older animation callback. Rendering both submits frames in pairs.
+-		if (refresh > this.#lastTime) {
+-			this.#frameQueue.request(this.#tick);
++		if (refresh > this.#lastTime && !document.hidden) {
++			this.#frameQueue.request(this.#tick, refresh);
+ 		}
+ 	};
+ 	/** rewrites a row a water volume floats, made once */
+@@ -365,7 +365,8 @@ export class Viewer {
+ 		);
+ 	};
+ 
+-	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement) {
++	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
++		this.#frameQueue = new FrameQueue(() => onLost('the GPU queue stopped responding'));
+ 		this.#gfx = gfx;
+ 		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near);
+ 		this.#renderer = renderer;
+@@ -400,8 +401,9 @@ export class Viewer {
+ 		onLost: (reason: string) => void,
+ 		signal: AbortSignal,
+ 		profileGpu = true,
++		defaultAdapter = false,
+ 	): Promise<Viewer> {
+-		const gfx = await createGfxDevice(onLost, profileGpu);
++		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal);
+ 		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+ 		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+ 		// replaced it, so drop the device before touching the canvas
+@@ -411,7 +413,7 @@ export class Viewer {
+ 		}
+ 		let viewer: Viewer;
+ 		try {
+-			viewer = new Viewer(gfx, canvas);
++			viewer = new Viewer(gfx, canvas, onLost);
+ 		} catch (error) {
+ 			// Constructor failure must not leave a live device and its allocations behind.
+ 			gfx.device.destroy();

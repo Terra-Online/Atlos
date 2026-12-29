@@ -42,7 +42,7 @@ interface IMarkerStore {
     setFilter: (filter: string[]) => void;
 
     searchString: string;
-    setSearchString: (string) => void;
+    setSearchString: (value: string) => void;
 
     // Persisted selected points (for UI selected state)
     selectedPoints: string[];

@@ -1,0 +1,280 @@
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 4bd11f3e..92dbcd30 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -78,4 +78,6 @@ export interface PostSettings {
+ 	/** screen-space reflections */
+ 	reflections: boolean;
++	fastReflections: boolean;
++	fastAntialiasing: boolean;
+ 	bloom: boolean;
+ 	vignette: boolean;
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 99665f45..4aeae98e 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -44,4 +44,5 @@ export interface FrameSettings {
+ 	/** the shadow layers are drawn and sampled */
+ 	shadows: boolean;
++	localShadows: boolean;
+ 	/** surfaces and the fog are lit by the package's local lights */
+ 	localLights: boolean;
+@@ -68,4 +69,5 @@ export const frameSettings = (
+ 		debugView: DebugView;
+ 		shadows: boolean;
++		localShadows: boolean;
+ 		localLights: boolean;
+ 		heightFog: boolean;
+@@ -83,4 +85,5 @@ export const frameSettings = (
+ 		lit,
+ 		shadows: scene && lit && options.shadows,
++		localShadows: scene && lit && options.shadows && options.localShadows,
+ 		localLights: scene && lit && options.localLights,
+ 		volumetricFog: scene && lit && options.heightFog,
+diff --git a/apps/noclip/viewer/src/render/frame/scene-composer.ts b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+index 944ed257..50752249 100644
+--- a/apps/noclip/viewer/src/render/frame/scene-composer.ts
++++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+@@ -360,4 +360,5 @@ export class SceneComposer {
+ 			look: environment.post.ssr,
+ 			enabled: settings.reflections,
++			fast: settings.fastReflections,
+ 			previousScene: input.previousScene,
+ 		});
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+index 7d128119..f1c444ea 100644
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
+@@ -373,5 +373,5 @@ export class PostProcess {
+ 			this.#focus?.release();
+ 		}
+-		const resolved = this.#taa.encode(encoder, camera);
++		const resolved = this.#taa.encode(encoder, camera, settings.fastAntialiasing);
+ 		if (settings.autoExposure) {
+ 			this.#autoExposure.encode(
+diff --git a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
+index 70184906..4c333cf3 100644
+--- a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
++++ b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
+@@ -286,5 +286,5 @@ export class ScreenSpaceReflections {
+ 	encode(
+ 		encoder: GPUCommandEncoder,
+-		input: { camera: Camera; look: PostLook['ssr']; enabled: boolean; previousScene: number },
++		input: { camera: Camera; look: PostLook['ssr']; enabled: boolean; fast: boolean; previousScene: number },
+ 	): void {
+ 		const sized = this.#ensureSized();
+@@ -308,5 +308,5 @@ export class ScreenSpaceReflections {
+ 		this.#camera.write(f, camera, sized.width / sized.height);
+ 		f.set([look.onScreen, look.mirrorMul, look.mirrorAdd, 0], CAMERA_HISTORY_FLOATS);
+-		f[CAMERA_HISTORY_FLOATS + 4] = MARCH_STEPS;
++		f[CAMERA_HISTORY_FLOATS + 4] = input.fast ? MARCH_STEPS / 2 : MARCH_STEPS;
+ 		this.#root.device.queue.writeBuffer(this.#uniforms, 0, f);
+ 		encodeTgpuFullscreen(encoder, sized.march[previousScene]);
+diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
+index 23f4e0fd..49e80863 100644
+--- a/apps/noclip/viewer/src/render/post/taa-shader.ts
++++ b/apps/noclip/viewer/src/render/post/taa-shader.ts
+@@ -20,5 +20,5 @@ export const TaaSchema = d.struct({
+ 	/** the main pass's size: width, height, 1 / width, 1 / height (px) */
+ 	input: d.vec4f,
+-	/** x = new frame's weight in blend, y = 1 to pass current frame through without history, zw unused */
++	/** x = new frame's weight, y = 1 to bypass history, z = 1 to use bilinear history */
+ 	params: d.vec4f,
+ });
+@@ -56,5 +56,5 @@ const expand = tgpu.fn(
+ });
+ 
+-/** history at `uv` through a Catmull-Rom filter, from five bilinear taps (corners' weights dropped) */
++/** History at `uv`: one bilinear tap or a five-tap Catmull-Rom filter. */
+ const sampleHistory = tgpu.fn(
+ 	[d.vec2f],
+@@ -62,4 +62,7 @@ const sampleHistory = tgpu.fn(
+ )((uv) => {
+ 	'use gpu';
++	if (taaLayout.$.taa.params.z > 0.5) {
++		return std.textureSampleLevel(taaLayout.$.history, taaLayout.$.linearSampler, uv, 0).rgb;
++	}
+ 	const size = d.vec2f(std.textureDimensions(taaLayout.$.history));
+ 	const p = std.mul(uv, size);
+diff --git a/apps/noclip/viewer/src/render/post/temporal-aa.ts b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+index 53b9507f..c45b14ae 100644
+--- a/apps/noclip/viewer/src/render/post/temporal-aa.ts
++++ b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+@@ -210,7 +210,8 @@ export class TemporalAA {
+ 	 * @param encoder this frame's encoder, after the scene is composited
+ 	 * @param camera the camera (unjittered)
++	 * @param fast sample history with bilinear filtering
+ 	 * @returns the index of the history written, which the passes after it read
+ 	 */
+-	encode(encoder: GPUCommandEncoder, camera: Camera): number {
++	encode(encoder: GPUCommandEncoder, camera: Camera, fast: boolean): number {
+ 		const sized = this.#ensureSized();
+ 		const written = this.#camera.index;
+@@ -218,5 +219,5 @@ export class TemporalAA {
+ 		this.#camera.write(f, camera, sized.width / sized.height);
+ 		f.set([sized.width, sized.height, 1 / sized.width, 1 / sized.height], CAMERA_HISTORY_FLOATS);
+-		f.set([BLEND, this.enabled ? 0 : 1, 0, 0], CAMERA_HISTORY_FLOATS + 4);
++		f.set([BLEND, this.enabled ? 0 : 1, fast ? 1 : 0, 0], CAMERA_HISTORY_FLOATS + 4);
+ 		this.#root.device.queue.writeBuffer(this.#uniforms, 0, f);
+ 		if (encodeTgpuFullscreen(encoder, sized.passes[written])) {
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+index 182359fe..99b12a55 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+@@ -54,4 +54,21 @@ afterEach(() => {
+ });
+ 
++it('hands keys and touch input to a dialog without restoring stale movement', () => {
++	send(win, 'keydown', { code: 'KeyW' });
++	controls.setTouchMove([1, 0]);
++	controls.update(0.1);
++	const before = [...camera.position];
++	controls.setInputEnabled(false);
++	assert.equal(send(win, 'keydown', { code: 'ArrowRight' }).defaultPrevented, false);
++	controls.setTouchMove([0, 1]);
++	controls.update(0.1);
++	controls.setInputEnabled(true);
++	controls.update(0.1);
++	assert.deepEqual(camera.position, before);
++	send(win, 'keydown', { code: 'KeyD' });
++	controls.update(0.1);
++	assert.notDeepEqual(camera.position, before);
++});
++
+ it('keeps the point flight visible when a reused tab resumes late', (t) => {
+ 	let now = 0;
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index b779fc4a..4fd64bbb 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -67,4 +67,5 @@ export class NoclipControls {
+ 	readonly element: HTMLElement;
+ 	#keys = new Set<string>();
++	#inputEnabled = true;
+ 	#velocity: Vec3 = [0, 0, 0];
+ 	#touchMove: [number, number] = [0, 0];
+@@ -89,5 +90,5 @@ export class NoclipControls {
+ 			'keydown',
+ 			(event) => {
+-				if (isTyping(event.target) || event.metaKey || event.ctrlKey) {
++				if (!this.#inputEnabled || isTyping(event.target) || event.metaKey || event.ctrlKey || event.defaultPrevented) {
+ 					return;
+ 				}
+@@ -131,5 +132,5 @@ export class NoclipControls {
+ 			'mousedown',
+ 			(event) => {
+-				if (event.button === 2) {
++				if (this.#inputEnabled && event.button === 2) {
+ 					this.#boosting = true;
+ 				}
+@@ -153,5 +154,5 @@ export class NoclipControls {
+ 			'pointerdown',
+ 			(event) => {
+-				if (event.button !== 0) {
++				if (!this.#inputEnabled || event.button !== 0) {
+ 					return;
+ 				}
+@@ -178,5 +179,5 @@ export class NoclipControls {
+ 			'pointermove',
+ 			(event) => {
+-				if (document.pointerLockElement === element || this.#dragging) {
++				if (this.#inputEnabled && (document.pointerLockElement === element || this.#dragging)) {
+ 					this.#look(event.movementX, event.movementY);
+ 				}
+@@ -187,4 +188,5 @@ export class NoclipControls {
+ 			'wheel',
+ 			(event) => {
++				if (!this.#inputEnabled) return;
+ 				event.preventDefault();
+ 				const pixels =
+@@ -247,6 +249,18 @@ export class NoclipControls {
+ 	}
+ 
++	/** A host dialog owns the inputs while open. Never replay held movement on dismissal. */
++	setInputEnabled(enabled: boolean): void {
++		this.#inputEnabled = enabled;
++		if (enabled) return;
++		this.#keys.clear();
++		this.#dragging = this.#boosting = false;
++		this.#velocity = [0, 0, 0];
++		this.#touchMove = [0, 0];
++		if (document.pointerLockElement === this.element) document.exitPointerLock();
++	}
++
+ 	/** Updates the analog movement vector supplied by a touch joystick. */
+ 	setTouchMove(value: readonly [number, number]): void {
++		if (!this.#inputEnabled) return;
+ 		const x = Math.max(-1, Math.min(1, value[0]));
+ 		const y = Math.max(-1, Math.min(1, value[1]));
+diff --git a/apps/noclip/viewer/src/viewer/options.ts b/apps/noclip/viewer/src/viewer/options.ts
+index 84af0ccc..f2195a2f 100644
+--- a/apps/noclip/viewer/src/viewer/options.ts
++++ b/apps/noclip/viewer/src/viewer/options.ts
+@@ -71,4 +71,6 @@ export interface ViewerOptions {
+ 	/** temporal antialiasing; off shows each frame as rendered */
+ 	antialiasing: boolean;
++	/** Use a single bilinear history sample instead of Catmull-Rom reconstruction. */
++	fastAntialiasing: boolean;
+ 	/** the render size relative to the canvas, (0, 1]; temporal antialiasing upsamples to the canvas */
+ 	renderScale: number;
+@@ -88,4 +90,6 @@ export interface ViewerOptions {
+ 	atmosphereFog: boolean;
+ 	shadows: boolean;
++	/** Cast shadows for local lights as well as sunlight. Requires shadows. */
++	localShadows: boolean;
+ 	/** darken the sun under the environment's projected cloud shadow texture */
+ 	cloudShadows: boolean;
+@@ -105,4 +109,6 @@ export interface ViewerOptions {
+ 	/** screen-space reflections, as on puddles, wet floors and metal */
+ 	reflections: boolean;
++	/** Use shorter screen-space ray marches on glossy surfaces. */
++	fastReflections: boolean;
+ 	bloom: boolean;
+ 	vignette: boolean;
+@@ -148,4 +154,5 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
+ 	continuous: false,
+ 	antialiasing: true,
++	fastAntialiasing: false,
+ 	renderScale: 1,
+ 	exposure: 0,
+@@ -159,4 +166,5 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
+ 	atmosphereFog: true,
+ 	shadows: true,
++	localShadows: true,
+ 	cloudShadows: true,
+ 	flowNoise: true,
+@@ -167,4 +175,5 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
+ 	ao: true,
+ 	reflections: true,
++	fastReflections: false,
+ 	bloom: true,
+ 	vignette: true,
+@@ -194,4 +203,6 @@ export const postSettings = (options: ViewerOptions, scene: boolean): PostSettin
+ 	ao: options.ao,
+ 	reflections: options.reflections,
++	fastReflections: options.fastReflections,
++	fastAntialiasing: options.fastAntialiasing,
+ 	bloom: options.bloom,
+ 	vignette: options.vignette,
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index e57ecb8c..71c5fc4b 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -336,5 +336,5 @@ export class Renderer {
+ 		if (settings.localLights) {
+ 			lights = this.lights.prepare(camera, width, height, {
+-				enabled: settings.shadows,
++				enabled: settings.localShadows,
+ 				compiling,
+ 				contentVersion: input.content.version,
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 12dd0ad2..3fd88077 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -956,5 +956,5 @@ export class Viewer {
+ 			dirty |= OptionDirty.Targets;
+ 		}
+-		if (patch.antialiasing !== undefined || patch.debugView !== undefined) {
++		if (patch.antialiasing !== undefined || patch.fastAntialiasing !== undefined || patch.debugView !== undefined) {
+ 			dirty |= OptionDirty.Antialiasing;
+ 		}

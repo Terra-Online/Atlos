@@ -1,0 +1,96 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 95ed8eec..35514a14 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -344,6 +344,29 @@ it('confirms a short-lived large mip even on an idle link, then releases it on s
+ 	}
+ });
+ 
++it('lets a tiny reselected light probe finish on a slow link but cancels on departure', async () => {
++	const { stream, reads, draw } = queuedStream([['light', BlobKind.Irradiance, 730]]);
++	try {
++		draw(100);
++		for (let i = 0; i < 4; i++) draw();
++		await setImmediate();
++		assert.equal(stream.stats.requestsInFlight, 0);
++
++		draw(100);
++		for (let i = 0; i < 14; i++) draw();
++		await setImmediate();
++		assert.deepEqual(reads, ['light', 'light']);
++		assert.equal(stream.stats.requestsInFlight, 1);
++
++		stream.visibility.cruising = true;
++		draw();
++		await setImmediate();
++		assert.equal(stream.stats.requestsInFlight, 0);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('reopens the travel window after a turn cancels a large mesh', async (t) => {
+ 	let now = 0;
+ 	t.mock.method(performance, 'now', () => now);
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 2d482adf..395359d9 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -766,8 +766,8 @@ export class StreamManager {
+ 	#cancelStale(): void {
+ 		this.#dequeue(this.#queued, { unpinned: false });
+ 		this.#dequeue(this.#queuedCore, { unpinned: false });
+-		// Readback can oscillate at an occluder edge. Give quickly reselected
+-		// geometry the same grace as textures, while still cancelling on departure.
++		// Readback at an occluder edge can oscillate. Allow a small retry
++		// to survive a slow round trip while the camera remains stationary.
+ 		for (const request of this.#inFlight) {
+ 			if (request.abort.signal.aborted) continue;
+ 			// A static Wuling view can lose a large mip between two GPU readbacks.
+@@ -781,14 +781,21 @@ export class StreamManager {
+ 			const progress = request.progress;
+ 			const almostDone = progress && progress.received >= request.bytes * 0.7;
+ 			const grace = progress?.responding && (request.bytes <= FOREGROUND_READ_BYTES || almostDone);
+-			const meshFrames = request.retry ? 10 : grace ? 5 : 2;
++			const smallRetry = this.#rangeWindow && !this.visibility.cruising && request.bytes <= FOREGROUND_READ_BYTES;
++			const meshFrames = request.retry ? (smallRetry ? STALE_FRAMES : 10) : grace ? 5 : 2;
+ 			const detailFrames = almostDone ? Math.max(15, textureFrames) : textureFrames;
+ 			if (
+ 				request.items.every((item) => !item.pinned &&
+ 					item.wantedFrame < this.#frame - (item.kind === BlobKind.Texture ? detailFrames : meshFrames))
+ 			) {
+ 				for (const item of request.items) {
+-					if (item.kind === BlobKind.Geometry) item.cancelledFrame = this.#frame;
++					if (
++						item.kind === BlobKind.Geometry ||
++						item.kind === BlobKind.TerrainSplat ||
++						item.kind === BlobKind.Irradiance
++					) {
++						item.cancelledFrame = this.#frame;
++					}
+ 				}
+ 				if (this.visibility.flyby && request.bytes >= CANCEL_BACKOFF_BYTES) {
+ 					this.#recoveringUntil = performance.now() + TURN_RECOVERY_MS;
+@@ -964,7 +971,12 @@ export class StreamManager {
+ 			return;
+ 		}
+ 		const slots = maxRequests - this.#inFlight.size;
+-		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
++		// Let neighbouring cell misses share a CORS preflight. Only widen
++		// multipart lists with a full MiB per foreground batch. The smaller
++		// touch window benefits more from independently completing reads.
++		const wide = this.#openingRequests && this.#rangeWindow && this.#rangeWindow.batch >= 2 ** 20;
++		const maxRanges = wide ? REQUEST_RANGES * 2 : REQUEST_RANGES;
++		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * maxRanges);
+ 		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
+ 		// slot is free; one that fits neither stays queued
+ 		const open = new Map<number, RangeRequest>();
+@@ -987,7 +999,7 @@ export class StreamManager {
+ 			let request = open.get(shard.archive);
+ 			if (
+ 				request === undefined ||
+-				request.reads.length >= REQUEST_RANGES ||
++				request.reads.length >= maxRanges ||
+ 				request.bytes + bytes > requestLimit
+ 			) {
+ 				if (requests.length >= slots) {

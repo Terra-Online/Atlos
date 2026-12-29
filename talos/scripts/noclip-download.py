@@ -63,15 +63,15 @@ class SplitZip:
         self.cache.mkdir(parents=True, exist_ok=True)
         final_size = int(self.packs[-1]['package_size'])
         take = min(final_size, index_bytes)
-        # ZIP64 locators use absolute offsets in the joined archive. Preserve
-        # that address space with a sparse prefix, retaining only the tail.
-        index = self.cache / f'index-full-{take}.zip'
+        index = self.cache / f'index-{total}-{take}.zip'
         if not index.exists():
             tail = fetch_range(self.packs[-1]['url'], final_size - take, take)
             with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as output:
                 temporary = Path(output.name)
                 try:
-                    output.seek(self.total - take)
+                    # The ZIP64 locator is relative to the entire archive, even
+                    # when only the tail of the last part is materialized.
+                    output.seek(total - take)
                     output.write(tail)
                     output.close()
                     # Check the complete central directory before retaining the index.

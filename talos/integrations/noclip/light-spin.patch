@@ -1,0 +1,23 @@
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 7e7e491b..f8248f89 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1178,14 +1178,13 @@ export class Viewer {
+ 		// keep rendering while the exposure adapts. it meters only while the view changes or settles: water and
+ 		// particles change what it meters every frame, so a meter that kept running would never let it settle
+ 		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
+-		// Keep the full outdoor foliage. Once the frame budget has been
+-		// missed, spend fewer samples on lighting instead of its silhouettes.
+-		// A spinning outdoor caster can keep a full-size view running indefinitely.
+-		// Reduce only the light grid after sustained overruns, never the scene raster.
++		// Spinning casters keep outdoor and lit interior views running.
++		// On sustained overruns, adapt the lighting grid alone. Keep the
++		// raster, material detail and shadow maps at their original size.
+ 		const animatedLight = this.#animationLighting.update(
+ 			nativeAA && !moved && !flight && !options.depthOfField && options.animate &&
+ 				settings.shadows && renderer.meshes.animatedShadowLayers !== 0 &&
+-				visibility?.outdoor === true && scene?.stream.idle === true,
++				(visibility?.outdoor === true || settings.localLights) && scene?.stream.idle === true,
+ 			time,
+ 		);
+ 		settings.post.lightStep = nativeAA ? (flight && moved ? 2 : lightStep || animatedLight) : 0;

@@ -1,0 +1,42 @@
+/* Viewer defaults such as button:hover must not override the shared site controls. */
+@import url('@endfield/noclip-viewer/style.css') layer(viewer);
+
+.viewer-app.hosted-viewer:has(> .oem-minimap) {
+    --world-minimap-height: 220px;
+}
+
+.oem-minimap {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    height: var(--world-minimap-height, 220px);
+    aspect-ratio: 71 / 55;
+    pointer-events: none;
+}
+
+@media (pointer: coarse), (max-width: 520px), (max-height: 540px) {
+    .viewer-app.hosted-viewer:has(> .oem-minimap) {
+        --world-minimap-height: min(158px, 31vw, 29dvh);
+    }
+}
+
+.oem-status {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    translate: -50% 0;
+    max-width: 480px;
+}
+
+.oem-target {
+    position: absolute;
+    translate: -50% -50%;
+    color: var(--accent);
+    text-align: center;
+    text-shadow: 0 1px 3px #000;
+    pointer-events: none;
+    & span {
+        display: block;
+        font-size: 28px;
+    }
+}

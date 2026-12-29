@@ -1,0 +1,103 @@
+diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
+index b28d9f0f..5afe6550 100644
+--- a/apps/noclip/viewer/src/render/core/settings.test.ts
++++ b/apps/noclip/viewer/src/render/core/settings.test.ts
+@@ -72,3 +72,25 @@ test('Wuling keeps its finer first reduction until another slow window and reset
+ 	for (let t = 1300; t <= 1700; t += 25) lighting.update(true, t);
+ 	assert.ok(lighting.motionPixels(1700, grove)! > reduced);
+ });
++
++test('skip the intermediate Wuling allocation only on a sustained heavy takeoff', () => {
++	const city = { id: 'map02_lv002', instances: 144_000 };
++	const slow = new MotionLighting();
++	for (const t of [0, 43, 78, 122]) assert.equal(slow.update(true, t, true), 0);
++	assert.equal(slow.update(true, 160, true), 2);
++	assert.equal(slow.motionPixels(160, city), 2_120_000);
++	slow.update(false, 1000, true);
++	assert.equal(slow.motionPixels(1000, city), undefined);
++	const normal = new MotionLighting();
++	for (const t of [0, 16, 32, 151, 168]) assert.equal(normal.update(true, t, true), 0);
++	const strokes = new MotionLighting();
++	for (const t of [0, 110, 220, 330, 440]) {
++		assert.equal(strokes.update(true, t, true), 0);
++		strokes.update(false, t + 16, true);
++	}
++	const paired = new MotionLighting();
++	for (const t of [0, 11, 97, 106]) assert.equal(paired.update(true, t, true), 0);
++	assert.equal(paired.update(true, 185, true), 2);
++	const guarded = new MotionLighting();
++	for (const t of [0, 43, 78, 122, 160]) assert.equal(guarded.update(true, t, false), 0);
++});
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 90f537d8..7ff676ea 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -68,9 +68,10 @@ export class MotionLighting {
+ 	#pixels = Infinity;
+ 	#frames = 0;
+ 	#duration = 0;
++	#takeoff = 0;
+ 	#underPressure = false;
+ 
+-	/** A second slow window allows dense sectors to use a smaller motion raster. */
++	/** Two slow windows or a sustained severe overrun allow a smaller motion raster. */
+ 	get underPressure(): boolean {
+ 		return this.#underPressure;
+ 	}
+@@ -93,25 +94,35 @@ export class MotionLighting {
+ 		return this.#pixels;
+ 	}
+ 
+-	update(moving: boolean, nowMs: number): 0 | 1 | 2 {
++	update(moving: boolean, nowMs: number, denseTravel = false): 0 | 1 | 2 {
+ 		if (nowMs >= this.#holdUntil) {
+ 			this.#pixels = Infinity;
+ 			this.#underPressure = false;
+ 		}
++		if (!moving || !denseTravel) this.#takeoff = 0;
+ 		if (!moving) return 0;
+ 		const elapsed = nowMs - this.#last;
+ 		this.#last = nowMs;
+ 		if (elapsed > 300 || elapsed <= 0) {
+ 			this.#step = 0;
+-			this.#frames = this.#duration = 0;
++			this.#frames = this.#duration = this.#takeoff = 0;
+ 		} else if (this.#step < 2) {
+ 			this.#duration += Math.min(elapsed, 1000 / 30);
+-			if (++this.#frames === 8) {
++			this.#frames++;
++			// At roughly 30 FPS or below, allocating an intermediate raster
++			// only to rebuild every target again makes takeoff visibly hitch.
++			// GPU submission can present a long and a short frame in pairs.
++			// Let both count without giving a single hitch enough weight.
++			if (denseTravel) this.#takeoff += Math.min(elapsed, 60);
++			if (denseTravel && this.#step === 0 && this.#frames >= 4 && this.#takeoff >= this.#frames * 32) {
++				this.#step = 2;
++				this.#frames = this.#duration = this.#takeoff = 0;
++			} else if (this.#frames === 8) {
+ 				// Leave a little headroom above 45 frames per second.
+ 				if (this.#duration > 8 * (1000 / 48)) {
+ 					this.#step = this.#step === 0 ? 1 : 2;
+ 				}
+-				this.#frames = this.#duration = 0;
++				this.#frames = this.#duration = this.#takeoff = 0;
+ 			}
+ 		}
+ 		// A turn between two strokes can last longer than the light grid's reset window.
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index e1eb7363..e2510ae6 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1104,7 +1104,11 @@ export class Viewer {
+ 			!this.options.depthOfField && this.options.debugView === 'lit';
+ 		// Count the release hold while velocity eases out. The remaining motion
+ 		// still updates the camera, visibility and temporal history every frame.
+-		const lightStep = this.#motionLighting.update(moved && !this.controls.coasting && (nativeAA || adaptive), time);
++		const lightStep = this.#motionLighting.update(
++			moved && !this.controls.coasting && (nativeAA || adaptive),
++			time,
++			adaptive && !this.#gfx.guarded && visibility.wuling && visibility.outdoor && !visibility.pending,
++		);
+ 		const changedLevel = this.#followCameraLevel();
+ 		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
+ 		// still views automatically return to the chosen raster and detail distance.

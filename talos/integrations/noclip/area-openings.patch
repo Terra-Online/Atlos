@@ -1,0 +1,23 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 395359d9..ce864833 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -399,8 +399,8 @@ export class StreamManager {
+ 	 * @param ids ordered first-view members for this package generation
+ 	 * @param textures check hardware support before requesting any colour mips
+ 	 */
+-	startView(ids: readonly number[], textures: Pick<TextureStore, 'canPrime'>): void {
+-		if (this.#frame !== 0 || ids.length === 0 || !validFocus(ids, this.#package.blobs)) {
++	startView(ids: readonly number[], textures: Pick<TextureStore, 'canPrime'>, areaJump = false): void {
++		if ((!areaJump && this.#frame !== 0) || ids.length === 0 || !validFocus(ids, this.#package.blobs)) {
+ 			return;
+ 		}
+ 		const blobs = new Set<number>();
+@@ -412,6 +412,7 @@ export class StreamManager {
+ 			}
+ 			blobs.add(id);
+ 		}
++		if (areaJump) this.#finishingFocus = undefined;
+ 		this.#firstView = {
+ 			blobs,
+ 			nearby: new Map(),

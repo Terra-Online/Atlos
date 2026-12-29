@@ -1,0 +1,615 @@
+diff --git a/apps/noclip/docs/viewer/streaming.md b/apps/noclip/docs/viewer/streaming.md
+index a6c48a8f..1eb71458 100644
+--- a/apps/noclip/docs/viewer/streaming.md
++++ b/apps/noclip/docs/viewer/streaming.md
+@@ -239,18 +239,28 @@ failed shard reads retry twice from `idle` to tolerate transient empty dev-serve
+   one read across up to 15 alignment bytes. a core pinned by a catalog is keyed by URL, generation and
+   SHA-256 and checked on every read. a bad cached core falls back to the network. local files,
+   credential-bearing URLs and arbitrary cross-origin package links bypass persistent storage.
+-- **fetching.** up to 32 concurrent requests, with up to 32 ranges per multipart request
+-  ([sources](loading.md#sources)). a bounded window of outstanding bytes shrinks on startup
+-  and during rapid travel. a large range can exceed it. leave room for smaller foreground
+-  reads if the view changes while that range is in flight.
++- **fetching.** normally 32 concurrent logical requests with up to 32 ranges each
++  ([sources](loading.md#sources)). A named CDN source supplies separate opening, travel
++  and refinement budgets. It also limits HTTP bodies across shards and single-range fallbacks.
++  The first view prioritizes dependencies, then scales the byte window with measured network
++  throughput. A single indivisible range can exceed the window. Leave room for smaller reads
++  behind a large panorama. Guarded mode caps both logical requests and CDN bodies at eight.
++  In outdoor flight, when other reads are active, small projected meshes and fine textures
++  wait for up to 75 ms of continuous demand. Nearby meshes and coarse texture tails bypass this
++  wait. A cancelled read of at least 64 KiB halves the travel window for 750 ms without
++  changing the slot count. Close-up upgrades beyond 512 texels need sustained near demand.
++  Stopping restores the sampled texture levels. Interrupted tagged ranges can resume
++  while their strong ETag matches. During a fast outdoor turn the last usable depth
++  sample gives a new skydome up to 440 ms to confirm its disc. Already bound textures
++  remain available. Disabled depth feedback bypasses the wait.
+   core blobs skip request slots. queued blobs no longer wanted return to `idle`. allow ten
+   frames of missed feedback for in-flight texture requests and two frames for other content.
+-  new requests pause at 384 undecoded blobs.
++  new requests pause at 384–768 undecoded blobs depending on the request budget.
+ - **decoding.** fetched blobs queue in the stream manager; each freed worker slot (64/worker; see
+   [decode workers](loading.md#decode-workers-and-zstd)) pulls the highest-priority blob. blobs
+   unwanted for 30 frames are dropped. new decodes pause above 64 MiB of raw blobs decoding or
+   awaiting upload (at least 1 blob always proceeds).
+-- **uploading.** pinned first, then by priority, up to 24 MiB or 2 ms/frame for unpinned uploads (at
++- **uploading.** pinned first, then by priority, up to 12 MiB (4 MiB guarded) or 2 ms/frame for unpinned uploads (at
+   least 1/frame; game uses 1.5 ms, see
+   [streaming layers](../../../../docs/game-data/world.md#streaming-layers)). large uploads use a
+   [staging buffer](gpu-resources.md). decoded blobs unwanted for 30 frames are dropped. on a full
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index d283d062..8e505fc2 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -17,6 +17,17 @@ export interface PackageSource {
+ 	label: string;
+ 	/** Optional parallel range budget for a cold scene, supplied by the CDN host. */
+ 	openingRequests?: number;
++	/** Host budget for a named edition. Byte windows are independent of the response slot count. */
++	rangeWindow?: {
++		foreground: number;
++		detail: number;
++		burst: number;
++		batch: number;
++		focusMs: number;
++		foregroundMs: number;
++	};
++	/** Narrow the response body budget after the rendering adapter becomes known. */
++	limitRequests?(this: void, count: number): void;
+ 	/** Optional limit on speculative reads while the camera travels quickly. */
+ 	cruise?: { requests: number; bytes: number };
+ 	/** only set for a catalog which pins both the boot transport and the full core */
+@@ -352,6 +363,7 @@ export const preloadPackage = async (source: PackageSource, signal: AbortSignal)
+  * @param fetcher host transport for both whole files and byte ranges
+  * @param release identity from a trusted immutable catalog, allowing public CDN range reuse
+  * @param limit simultaneous response bodies allowed by the delivery host
++ * @param options allow interrupted CDN shard reads to resume when a strong ETag is available
+  * @returns a source issuing one HTTP range request per read, or per several where the server answers
+  *   multi-range requests
+  */
+@@ -359,7 +371,8 @@ export const httpSource = (
+ 	baseUrl: string,
+ 	fetcher: (url: URL, init: RequestInit, range?: Pick<ByteRange, 'content'>) => Promise<Response> = fetch,
+ 	release?: { generation: string; coreSha256?: string; bootSha256?: string },
+-	limit: 4 | 8 | 32 | 96 = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8,
++	limit: 4 | 8 | 32 | 48 | 96 = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8,
++	options: { resumeByETag?: boolean } = {},
+ ): PackageSource => {
+ 	const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+ 	const pinned = release && /^[a-f0-9]{32}$/.test(release.generation);
+@@ -402,9 +415,10 @@ export const httpSource = (
+ 	// A resume keeps its slot. A refused batch must release it before single reads.
+ 	const waiting: (() => void)[] = [];
+ 	let active = 0;
++	let capacity: number = limit;
+ 	const limited = async <T>(signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> => {
+ 		signal?.throwIfAborted();
+-		if (active < limit) {
++		if (active < capacity) {
+ 			active++;
+ 		} else {
+ 			await new Promise<void>((resolve, reject) => {
+@@ -425,7 +439,9 @@ export const httpSource = (
+ 			signal?.throwIfAborted();
+ 			return await read();
+ 		} finally {
+-			const next = waiting.shift();
++			// Reads admitted before a downgrade may finish, but do not transfer
++			// their slots until we are within the new budget.
++			const next = active > capacity ? undefined : waiting.shift();
+ 			if (next) next();
+ 			else active--;
+ 		}
+@@ -446,6 +462,9 @@ export const httpSource = (
+ 	const partial = partialReads();
+ 	const source: PackageSource = {
+ 		label: base,
++		limitRequests(count) {
++			if (Number.isSafeInteger(count) && count > 0) capacity = Math.min(capacity, count);
++		},
+ 		boot:
+ 			pinned && release.bootSha256 && release.coreSha256
+ 				? { generation: release.generation, coreSha256: release.coreSha256 }
+@@ -508,7 +527,7 @@ export const httpSource = (
+ 						values[index] = await source.readRange(path, ranges[index], signal);
+ 					}
+ 				};
+-				await Promise.all(Array.from({ length: Math.min(limit, ranges.length) }, work));
++				await Promise.all(Array.from({ length: Math.min(capacity, ranges.length) }, work));
+ 				return values;
+ 			};
+ 			signal?.throwIfAborted();
+@@ -590,9 +609,12 @@ export const httpSource = (
+ 		},
+ 		async readRange(path, range, signal) {
+ 			const { offset, length, fileSize } = range;
+-			const resumable = signal && pinned && release.coreSha256 && length >= RESUME_MIN && length <= RESUME_BYTES &&
+-				source.archiveCacheKey?.(path);
+-			const key = resumable ? `${path}:${fileSize}:${offset}:${length}` : null;
++			// Physical CDN shards have no content hash in their URL. Only keep a
++			// prefix in this source's bounded memory cache for a tagged representation.
++			const tagged = options.resumeByETag && capacity > 8 && length >= 128 * 1024;
++			const immutable = length >= RESUME_MIN && pinned && release.coreSha256 && source.archiveCacheKey?.(path);
++			const key = signal && length <= RESUME_BYTES && (immutable || tagged)
++				? `${path}:${fileSize}:${offset}:${length}` : null;
+ 			const prefix = key ? partial.take(key) : undefined;
+ 			const filled = prefix?.filled ?? 0;
+ 			let response: Response;
+@@ -633,7 +655,8 @@ export const httpSource = (
+ 					throw new Error(`${path}: unexpected Content-Range at ${offset}`);
+ 				}
+ 			}
+-			if (key && signal && reported && response.body && !response.headers.has('content-encoding')) {
++			const verified = immutable || (etag !== null && /^"[^"]+"$/.test(etag));
++			if (key && verified && signal && reported && response.body && !response.headers.has('content-encoding')) {
+ 				const part = prefix ?? { bytes: new Uint8Array(length), filled: 0, etag };
+ 				const reader = response.body.getReader();
+ 				try {
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index a56c320c..e7bba9aa 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -106,6 +106,118 @@ it('bounds touch refinement and restores the normal queue after fast travel', as
+ 	}
+ });
+ 
++// One pending read per archive makes admission observable without any GPU work.
++function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
++	const MiB = 2 ** 20;
++	const reads: string[] = [];
++	const limits: number[] = [];
++	const blobs = entries.map(([, kind, length], i) => ({
++		kind, codec: BlobCodec.None, archive: i + 1, offset: 0, length, rawLength: length,
++	}));
++	const source: Partial<ViewerPackage['source']> = {
++		openingRequests: 96,
++		cruise: { requests: 64, bytes: 4 * MiB },
++		rangeWindow: {
++			foreground: 6 * MiB, detail: 16 * MiB, burst: 36 * MiB,
++			batch: MiB / 2, focusMs: 100, foregroundMs: 1400,
++		},
++		limitRequests: count => { limits.push(count); },
++		readRanges: (path, _ranges, signal) => new Promise((_, reject) => {
++			reads.push(path);
++			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
++		}),
++	};
++	const pkg = {
++		manifest: { scene: { id: 'map02' }, archives: [{ name: 'core' }, ...entries.map(([name]) => ({ name }))] },
++		blobs, source,
++		blobRange(index: number) {
++			const { archive, length } = blobs[index];
++			return { archive, path: entries[index][0], start: 0, length, archiveSize: length };
++		},
++	} as ViewerPackage;
++	const stream = new StreamManager(pkg, new DecodePool(0), {} as ResidencyHandlers, {
++		budgetBytes: 64 * MiB, maxRequests: guarded ? 8 : 32, guarded, uploadBytesPerFrame: MiB,
++	});
++	let frame = 0;
++	const draw = (...priorities: number[]) => {
++		stream.beginFrame(++frame);
++		priorities.forEach((priority, i) => stream.want(i, priority));
++		stream.update({ coarseAnchor: () => null });
++	};
++	return { stream, reads, limits, draw };
++}
++
++it('overlaps large detail ranges after flight without overriding the guarded stream budget', () => {
++	for (const guarded of [false, true]) {
++		const { stream, reads, limits, draw } = queuedStream([
++			['water', BlobKind.Texture, 7 * 2 ** 20],
++			['sky', BlobKind.Texture, 6 * 2 ** 20],
++			['other', BlobKind.Texture, 4 * 2 ** 20],
++		], guarded);
++		try {
++			stream.visibility.cruising = true;
++			draw();
++			stream.visibility.cruising = false;
++			draw(10, 9, 8);
++			assert.deepEqual(reads, guarded ? ['water'] : ['water', 'sky']);
++			assert.deepEqual(limits, guarded ? [8] : []);
++		} finally {
++			stream.destroy();
++		}
++	}
++});
++
++it('confirms transient flyby requests without holding nearby meshes or texture tails', (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw } = queuedStream([
++		['rows', BlobKind.Instances, 64],
++		['mesh', BlobKind.Geometry, 64],
++		['tail', BlobKind.Texture, 64],
++		['fine', BlobKind.Texture, 128 * 1024],
++	]);
++	try {
++		stream.visibility.cruising = true;
++		draw(1);
++		now = 20;
++		draw(1, 100, 1, 1);
++		assert.deepEqual(reads, ['rows', 'tail']);
++		now = 40;
++		draw(1, 600, 1, 1);
++		assert.deepEqual(reads, ['rows', 'tail', 'mesh']);
++		now = 100;
++		draw(1, 600, 1, 1);
++		assert.deepEqual(reads, ['rows', 'tail', 'mesh', 'fine']);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('reopens the travel window after a turn cancels a large mesh', async (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw } = queuedStream([
++		['a', BlobKind.Geometry, 2 ** 20],
++		['b', BlobKind.Geometry, 2 ** 20],
++		['c', BlobKind.Geometry, 2 ** 20],
++	]);
++	try {
++		stream.visibility.cruising = true;
++		draw(900);
++		for (let i = 0; i < 4; i++) draw();
++		await setImmediate();
++		assert.equal(stream.stats.requestsInFlight, 0);
++		now = 100;
++		draw(900, 800, 700);
++		assert.deepEqual(reads, ['a', 'a', 'b']);
++		now = 900;
++		draw(900, 800, 700);
++		assert.deepEqual(reads, ['a', 'a', 'b', 'c']);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ function pendingRead(size: number, scene?: string) {
+ 	// Stop at the range boundary. An aborted read must never reach a worker or GPU handler.
+ 	const blobs: ViewerPackage['blobs'] = [
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index deb2a223..39666ae0 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -58,6 +58,8 @@ export interface ContentItem {
+ 	usedFrame: number;
+ 	/** failed reads so far; a read fails the blob only after {@link MAX_READ_FAILURES} */
+ 	readFailures: number;
++	/** Start of continuous demand for a missing shard during a flyby. */
++	queuedAt?: number;
+ 	/** Last visibility cancellation, independent of network failures. */
+ 	cancelledFrame?: number;
+ 	decoded: Decoded | null;
+@@ -124,6 +126,11 @@ const REQUEST_BYTES = 2 * 1024 * 1024;
+ // Keep the request queue responsive to a change of view. In particular, a
+ // full-resolution mip can exceed the whole working set of foreground meshes.
+ const FOREGROUND_READ_BYTES = 256 * 1024;
++/** Leave room for visible surfaces while a fast turn sweeps across transient detail. */
++const FLYBY_CONFIRM_MS = 75;
++/** Run with the smaller travel window for one turn after discarding a substantial read. */
++const TURN_RECOVERY_MS = 750;
++const CANCEL_BACKOFF_BYTES = 64 * 1024;
+ /** Above screen-space priorities, below the pinned core. */
+ const FOCUS_PRIORITY = 1e9;
+ const COVERAGE_PRIORITY = FOCUS_PRIORITY / 100;
+@@ -224,6 +231,7 @@ export class StreamManager {
+ 	#package: ViewerPackage;
+ 	/** A named CDN can overlap small reads until the first view settles or the camera leaves. */
+ 	#openingRequests: number;
++	readonly #rangeWindow: ViewerPackage['source']['rangeWindow'];
+ 	readonly #openedAt = performance.now();
+ 	#blobCache?: Promise<BlobCache | null>;
+ 	#archiveKeys: (string | null)[];
+@@ -249,8 +257,18 @@ export class StreamManager {
+ 		until: number;
+ 		remaining: number;
+ 	} | null = null;
+-	#isQueued = (blob: number): boolean =>
+-		this.#items[blob]?.state === 'queued' && (!this.#firstView || this.#firstView.blobs.has(blob));
++	#confirmedBefore = Infinity;
++	#recoveringUntil = 0;
++	#isQueued = (blob: number): boolean => {
++		const item = this.#items[blob];
++		if (item?.state !== 'queued') return false;
++		if (this.#firstView) return this.#firstView.blobs.has(blob);
++		if (item.pinned || item.queuedAt === undefined || item.queuedAt <= this.#confirmedBefore) return true;
++		// The same test applies to coalesced neighbours and to seeds. A
++		// projected size increase can promote a mesh immediately.
++		if (item.kind === BlobKind.Geometry) return item.priority >= 512;
++		return item.kind !== BlobKind.Texture || item.coarseTexture;
++	};
+ 	/** the ready, unpinned items: what eviction picks from */
+ 	#evictable = new Set<ContentItem>();
+ 	// Restrict opportunistic scans to large texture levels from a cacheable archive.
+@@ -299,8 +317,14 @@ export class StreamManager {
+ 	 */
+ 	constructor(pkg: ViewerPackage, pool: DecodePool, handlers: ResidencyHandlers, options: StreamOptions) {
+ 		this.#package = pkg;
++		// One logical read can fan out across shards or fall back to single ranges.
++		if (options.guarded) pkg.source.limitRequests?.(options.maxRequests);
+ 		this.#openingRequests = Math.min(pkg.source.openingRequests ?? 0, options.guarded ? options.maxRequests : Infinity);
+-		this.visibility = new StreamVisibility(pkg.manifest.scene?.id, this.#openingRequests ? 2000 : undefined);
++		this.#rangeWindow = options.guarded ? undefined : pkg.source.rangeWindow;
++		this.visibility = new StreamVisibility(
++			pkg.manifest.scene?.id,
++			this.#rangeWindow?.foregroundMs ?? (this.#openingRequests ? 2000 : undefined),
++		);
+ 		this.#pool = pool;
+ 		this.#handlers = handlers;
+ 		this.options = options;
+@@ -363,7 +387,7 @@ export class StreamManager {
+ 			nearby: new Map(),
+ 			// Give the baked point a head start without blocking the surrounding
+ 			// terrain for another round trip on a multiplexed connection.
+-			until: performance.now() + (this.#openingRequests ? 240 : 700),
++			until: performance.now() + (this.#rangeWindow?.focusMs ?? (this.#openingRequests ? 240 : 700)),
+ 			remaining: FOCUS_BYTES,
+ 		};
+ 	}
+@@ -656,6 +680,7 @@ export class StreamManager {
+ 		} else if (!this.stats.packageChanged) {
+ 			// once the shards changed, their blobs stay idle so the stream can settle
+ 			item.state = 'queued';
++			item.queuedAt = this.#rangeWindow && this.visibility.flyby ? performance.now() : undefined;
+ 			this.#queued.add(item);
+ 		}
+ 	}
+@@ -691,6 +716,9 @@ export class StreamManager {
+ 				for (const item of request.items) {
+ 					if (item.kind === BlobKind.Geometry) item.cancelledFrame = this.#frame;
+ 				}
++				if (this.visibility.flyby && request.bytes >= CANCEL_BACKOFF_BYTES) {
++					this.#recoveringUntil = performance.now() + TURN_RECOVERY_MS;
++				}
+ 				request.abort.abort();
+ 			}
+ 		}
+@@ -701,13 +729,15 @@ export class StreamManager {
+ 	 * roughly a second of observed network delivery, bounded to avoid queueing
+ 	 * large textures far ahead of the camera. Cache hits do not earn credit.
+ 	 */
+-	#openingWindow(): number {
+-		if (this.visibility.pending) return REQUEST_BYTES * 2;
++	#readWindow(): number {
++		const window = this.#rangeWindow;
++		if (this.visibility.pending) return window?.foreground ?? REQUEST_BYTES * (this.#openingRequests ? 2 : 1);
++		const minimum = window?.detail ?? REQUEST_BYTES * 3;
++		if (!this.#openingRequests) return minimum;
+ 		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
+ 		const target = 1.3 * this.stats.downloadedBytes / seconds;
+-		// Allow 384 KiB per opening slot (12 MiB on touch, 36 MiB on desktop).
+-		const ceiling = this.#openingRequests * 384 * 1024;
+-		return Math.max(6 * 2 ** 20, Math.min(ceiling, target));
++		const ceiling = window?.burst ?? this.#openingRequests * 384 * 1024;
++		return Math.max(minimum, Math.min(ceiling, target));
+ 	}
+ 
+ 	#dispatch(): void {
+@@ -765,8 +795,8 @@ export class StreamManager {
+ 		this.#queuedCore.clear();
+ 		const cruise = !this.options.guarded && this.visibility.cruising ? this.#package.source.cruise : undefined;
+ 		const maxRequests = this.#openingRequests || (cruise?.requests ?? this.options.maxRequests);
+-		// Only the extra desktop slots need a larger undecoded queue.
+-		const backlog = maxRequests > this.options.maxRequests ? 512 : MAX_UNDECODED;
++		// Decode and GPU upload budgets remain independent of network response slots.
++		const backlog = Math.min(768, Math.max(MAX_UNDECODED, 8 * this.#openingRequests));
+ 		if (
+ 			this.#queued.size === 0 ||
+ 			this.#inFlight.size >= maxRequests ||
+@@ -775,11 +805,11 @@ export class StreamManager {
+ 			return;
+ 		}
+ 
+-		const interactive = this.visibility.pending || this.visibility.cruising;
+-		const requestLimit = interactive ? FOREGROUND_READ_BYTES : REQUEST_BYTES;
+-		const windowBytes = this.#openingRequests
+-			? this.#openingWindow()
+-			: cruise?.bytes ?? (interactive ? REQUEST_BYTES : REQUEST_BYTES * 3);
++		const requestLimit = this.visibility.cruising ? FOREGROUND_READ_BYTES :
++			this.visibility.pending ? this.#rangeWindow?.batch ?? FOREGROUND_READ_BYTES : REQUEST_BYTES;
++		const travelBytes = cruise && this.#rangeWindow && performance.now() < this.#recoveringUntil
++			? cruise.bytes / 2 : cruise?.bytes ?? REQUEST_BYTES;
++		const windowBytes = this.visibility.cruising ? travelBytes : this.#readWindow();
+ 		// Leave room for small reads behind a large panorama. Avoid rebuilding
+ 		// the priority heap and resolving ranges while the window is full.
+ 		let reading = 0;
+@@ -795,8 +825,10 @@ export class StreamManager {
+ 		const blobs = this.#queuedBlobs;
+ 		const priorities = this.#queuedPriorities;
+ 		blobs.length = 0;
++		this.#confirmedBefore = this.visibility.flyby && this.#inFlight.size > 0
++			? performance.now() - FLYBY_CONFIRM_MS : Infinity;
+ 		for (const item of this.#queued) {
+-			if (this.#firstView && !this.#firstView.blobs.has(item.blob)) {
++			if (!this.#isQueued(item.blob)) {
+ 				continue;
+ 			}
+ 			priorities[blobs.length] = this.#openingRequests ? openingPriority(item) : item.priority;
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 022c61f5..3ed1a723 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -288,6 +288,36 @@ it('lets the foreground settle before sky fetches and falls back when feedback i
+ 	assert.equal(visibility.pending, false);
+ });
+ 
++it('waits out a brief depth gap before fetching a skydome during a pan', () => {
++	for (const scene of ['map01', 'map02']) {
++		const camera = new Camera();
++		const view = new StreamVisibility(scene);
++		view.update(camera, null, false, 0, undefined, 1);
++		const wall = sample(camera, 500);
++		view.update(camera, wall, false, 510, undefined, 1);
++		camera.yaw += 0.6;
++		view.update(camera, wall, false, 710, undefined, 1);
++		assert.equal(view.skyVisible, true);
++		assert.equal(view.skyDiscPending, true);
++		const sky = sample(camera, 730);
++		sky.depth.fill(0);
++		view.update(camera, sky, false, 740, undefined, 1);
++		assert.equal(view.skyDiscPending, false);
++		assert.equal(view.skyDisc(camera.forward(), 0.1), true);
++		camera.yaw += 0.6;
++		view.update(camera, null, false, 940, undefined, 1);
++		assert.equal(view.skyDiscPending, true);
++		camera.yaw += 0.6;
++		view.update(camera, null, false, 1240, undefined, 1);
++		assert.equal(view.flyby, true);
++		assert.equal(view.skyDiscPending, false);
++		view.update(camera, sample(camera, 1250), false, 1260, undefined, 1);
++		camera.yaw += 0.6;
++		view.update(camera, undefined, false, 1280, undefined, 1);
++		assert.equal(view.skyDiscPending, false);
++	}
++});
++
+ it('delays flyby refinement on outdoor Wuling pans while keeping indoor reads responsive', () => {
+ 	for (const scene of ['map02', 'indie_dg007']) {
+ 		const camera = new Camera();
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 2609e4ae..acedf865 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -40,6 +40,8 @@ export class StreamVisibility {
+ 	cruising = false;
+ 	/** A single uncovered pixel during a camera cut should not start every full-size skydome. */
+ 	skyVisible = true;
++	/** A turn invalidated the last test of the skydome against uncovered pixels. */
++	skyDiscPending = false;
+ 	#firstSky = -1;
+ 	#lastSky = -Infinity;
+ 	#sample: DepthSample | null = null;
+@@ -187,6 +189,11 @@ export class StreamVisibility {
+ 		if (this.#start < 0) {
+ 			this.#start = now;
+ 		}
++		// A fast pan can invalidate several readbacks in a row. Give a new
++		// planet a chance to pass the disc test before starting its whole 4K
++		// texture. A missing or disabled depth source must still make progress.
++		this.skyDiscPending = this.flyby && depth !== undefined &&
++			now - this.#lastValid < MAX_AGE_MS + SKY_CONFIRM_MS;
+ 		const age = now - this.#start;
+ 		const waiting = !this.#settled && (age < FIRST_SAMPLE_MS || (busy && age < FOREGROUND_MS));
+ 		if (!depth || depth.time < this.#depthAfter || now - depth.time > MAX_AGE_MS) {
+@@ -220,6 +227,7 @@ export class StreamVisibility {
+ 			}
+ 			return;
+ 		}
++		this.skyDiscPending = false;
+ 		this.#lastValid = now;
+ 		this.#motion = motion;
+ 		this.#padding = 2 + depth.sourceHeight * Math.sqrt(Math.max(0, 2 - 2 * facing));
+diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
+index 5b919a9e..c8f9c6cb 100644
+--- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
++++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
+@@ -176,6 +176,21 @@ it('resolves sustained Valley detail in flight and resets demand after losing si
+ 	assert.equal(request(13, false, 10), 0);
+ });
+ 
++it('keeps near detail responsive without downloading a 2K mip for one passing sample', () => {
++	const { made, finest } = requests({ blends: true });
++	const ask = (frame: number, now: number, priority: number) => {
++		made.beginFrame(frame);
++		made.forPixels(0, 2048, 1, priority);
++		made.flush({ cruiseTime: now, flyby: true });
++		return finest();
++	};
++	assert.equal(ask(1, 0, 500), 3);
++	assert.equal(ask(2, 2500, 2500), 2);
++	assert.equal(ask(3, 2700, 500), 2);
++	assert.equal(ask(4, 2800, 2500), 2);
++	assert.equal(ask(5, 3200, 2500), 0);
++});
++
+ it('does not carry fine mip demand through a fast pan onto a different view', () => {
+ 	const { made, finest } = requests({ blends: true });
+ 	const ask = (frame: number, now: number, lastPan?: number) => {
+diff --git a/apps/noclip/viewer/src/streaming/texture-requests.ts b/apps/noclip/viewer/src/streaming/texture-requests.ts
+index ee798740..8de91cdd 100644
+--- a/apps/noclip/viewer/src/streaming/texture-requests.ts
++++ b/apps/noclip/viewer/src/streaming/texture-requests.ts
+@@ -105,6 +105,9 @@ const PROMOTE_MS = 900;
+ // Start a separate clock for each large level. A 512 px material can stay in
+ // view for minutes while asking for 2K for just one feedback window.
+ const PASSING_MS = 2100;
++// A distant texture passing the close-up threshold for one readback must
++// not inherit several seconds of near demand. Its 512 level stays immediate.
++const CLOSE_UP_MS = 320;
+ const FINE_MS = [
+ 	{ near: 1400, far: 3800 }, // 1K
+ 	{ near: 2400, far: 5500 }, // 2K
+@@ -126,6 +129,7 @@ export class TextureRequests {
+ 	#reqLevel = new Uint8Array(0);
+ 	#reqPriority = new Float32Array(0);
+ 	#fineSince = new Float64Array(0);
++	#nearSince = new Float64Array(0);
+ 	#higherSince = new Float64Array(0);
+ 	#pending: number[] = [];
+ 
+@@ -204,13 +208,15 @@ export class TextureRequests {
+ 	/** Largest requested side (log2) with continuous evidence at that level. */
+ 	#sustainedLimit(id: number, excess: number, now: number, since: number, near: boolean): number {
+ 		let limit = near || now - since >= PASSING_MS ? CRUISE_LOG2 : UNSEEN_LOG2;
++		this.#nearSince[id] = near ? Math.max(since, Math.min(now, this.#nearSince[id])) : Infinity;
++		const sustained = now - this.#nearSince[id] >= CLOSE_UP_MS;
+ 		for (let i = 0; i < FINE_MS.length; i++) {
+ 			const slot = id * FINE_MS.length + i;
+ 			// `since` restarts after a stop or a missed traversal. A coarser
+ 			// sample clears only the timers above its own resolution.
+ 			const start = i < excess ? Math.max(since, Math.min(now, this.#higherSince[slot])) : Infinity;
+ 			this.#higherSince[slot] = start;
+-			if (now - start >= (near ? FINE_MS[i].near : FINE_MS[i].far)) {
++			if (now - start >= (sustained ? FINE_MS[i].near : FINE_MS[i].far)) {
+ 				limit = CRUISE_LOG2 + (i === FINE_MS.length - 1 ? excess : i + 1);
+ 			}
+ 		}
+@@ -232,6 +238,9 @@ export class TextureRequests {
+ 		const fineSince = new Float64Array(next).fill(Infinity);
+ 		fineSince.set(this.#fineSince);
+ 		this.#fineSince = fineSince;
++		const nearSince = new Float64Array(next).fill(Infinity);
++		nearSince.set(this.#nearSince);
++		this.#nearSince = nearSince;
+ 		const higherSince = new Float64Array(next * FINE_MS.length).fill(Infinity);
+ 		higherSince.set(this.#higherSince);
+ 		this.#higherSince = higherSince;
+diff --git a/apps/noclip/viewer/src/viewer/sky-textures.ts b/apps/noclip/viewer/src/viewer/sky-textures.ts
+index f263c3df..73de63ab 100644
+--- a/apps/noclip/viewer/src/viewer/sky-textures.ts
++++ b/apps/noclip/viewer/src/viewer/sky-textures.ts
+@@ -127,7 +127,12 @@ export const updateSkyTextures = (
+ 		cloud,
+ 		flowNoise: flowNoise?.binding ?? null,
+ 		celestial: (slot) =>
+-			sky(celestialIds[slot], radius(slot), look.skyVisible && (admitRay || !slot.startsWith('ray'))),
++			sky(
++				celestialIds[slot],
++				radius(slot),
++				look.skyVisible && (admitRay || !slot.startsWith('ray')) &&
++					(!stream.visibility.skyDiscPending || !slot.startsWith('sky')),
++			),
+ 	});
+ 	targets.post.setLensFlareTextures((id) => whole(id, '2d'));
+ 
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 610bcd70..0e1bd77b 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -111,10 +111,11 @@ export class Traversal {
+ 		const mips = options.mipFeedback && targets.scene.mipFeedback !== null && !meshes.mipFeedbackStalled
+ 			? meshes.mips
+ 			: null;
+-		const depth =
+-			options.occlusionCulling && options.gpuCulling && meshes.gpuCulling && !options.wireframe
+-				? meshes.occlusion
+-				: undefined;
++		// While culling compiles the first depth sample is pending, not disabled.
++		// Treating it as disabled can start a 4 MiB sky read inside a closed cabin.
++		const depth = options.occlusionCulling && options.gpuCulling && !options.wireframe
++			? (meshes.gpuCulling ? meshes.occlusion : null)
++			: undefined;
+ 		stream.visibility.update(
+ 			camera,
+ 			depth,

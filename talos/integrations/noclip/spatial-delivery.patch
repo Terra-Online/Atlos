@@ -1,0 +1,618 @@
+diff --git a/apps/noclip/packer/src/commands/oem-web.ts b/apps/noclip/packer/src/commands/oem-web.ts
+index 3a1e420a..3393a501 100644
+--- a/apps/noclip/packer/src/commands/oem-web.ts
++++ b/apps/noclip/packer/src/commands/oem-web.ts
+@@ -6,9 +6,13 @@ import { parseArgs } from 'node:util';
+ import { brotliCompressSync, constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+ 
+ import { decodeBlobTable, encodeBlobTable } from '@endfield/noclip-format/blob-table';
++import { BlobCodec } from '@endfield/noclip-format/blobs';
+ import { applyColourLayer, layerKinds } from '@endfield/noclip-format/colour-layer';
+ import {
+ 	AUTHORED_AVIF,
++	BC7_PLANES,
++	PROBE_PLANES,
++	WEB_FEATURES,
+ 	CORE_ARCHIVE,
+ 	CORE_BROTLI,
+ 	CORE_PATHS,
+@@ -16,7 +20,7 @@ import {
+ 	validateManifest,
+ } from '@endfield/noclip-format/manifest';
+ import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
+-import { companionStates, isCatalog, isCompanion, validFocus, type Catalog } from '@endfield/noclip-format/oem';
++import { companionStates, isCatalog, isCompanion, validFocus, type Catalog, type Companion } from '@endfield/noclip-format/oem';
+ import type { StatesInfo } from '@endfield/noclip-format/states';
+ import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
+ 
+@@ -26,6 +30,7 @@ import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
+ import { externalTextures } from '../external-textures.ts';
+ import { checkBoot, writeBoot } from './oem-boot.ts';
+ import { viewState, writeJson } from './oem-release.ts';
++import { webLayout } from './web-layout.ts';
+ import { writeSharedAssets } from './shared-assets.ts';
+ import { limitMaterialMips, opaqueMaps, trimUnusedMaps } from './valley-materials.ts';
+ 
+@@ -35,7 +40,7 @@ export const summary = 'pool matching scene assets and flatten optional texture
+ /** command usage, available without opening the install */
+ export const usage = 'usage: oem-web <preview-release> -o <releases>';
+ 
+-const loadScene = async (root: string, catalog: Catalog, scene: string, compactMaterials: boolean, recompress: boolean) => {
++const loadScene = async (root: string, catalog: Catalog, scene: string, compactMaterials: boolean, recompress: boolean, web?: Companion[]) => {
+ 	const entry = catalog.packages[scene];
+ 	if (!entry.coreSha256 || !entry.bootSha256 || entry.path !== 'packages/' + scene + '/' ||
+ 		!/^\w+$/.test(scene) || scene === 'shared') {
+@@ -51,17 +56,24 @@ const loadScene = async (root: string, catalog: Catalog, scene: string, compactM
+ 	for (const file of archive.files) {
+ 		members.set(file.path, await file.bytes());
+ 	}
+-	const manifest = validateManifest(JSON.parse(zstdDecompressSync(members.get(CORE_PATHS.manifest)!).toString()));
++	const manifest = validateManifest(JSON.parse(zstdDecompressSync(members.get(CORE_PATHS.manifest)!).toString()), web ? WEB_FEATURES : undefined);
+ 	if (manifest.scene.id !== scene || manifest.generation !== entry.generation || entry.version !== manifest.version ||
+ 		manifest.source.buildGuid !== catalog.source.buildGuid || manifest.source.contentHash !== catalog.source.contentHash) {
+ 		throw new Error('package binding mismatch: ' + scene);
+ 	}
+ 	const { info } = await checkBoot(directory, entry.coreSha256, entry.bootSha256);
+ 	const blobs = decodeBlobTable(members.get(CORE_PATHS.blobs)!);
+-	manifest.requiredFeatures = [SHARED_ASSETS];
++	if (web) {
++		if (!manifest.requiredFeatures?.includes(SHARED_ASSETS) || layerKinds.some((kind) => info[kind])) {
++			throw new Error('repacking requires a flattened web edition');
++		}
++	} else {
++		manifest.requiredFeatures = [SHARED_ASSETS];
++	}
+ 	const hasLayers = layerKinds.some(kind => info[kind]);
+ 	const wuling = recompress && ['map02', 'indie_dg005', 'indie_dg007', 'indie_dg016'].includes(scene);
+-	if (hasLayers || compactMaterials || wuling) {
++	const trimLegacy = web && (scene === 'map01' || scene === 'base01_lv001');
++	if (hasLayers || compactMaterials || wuling || trimLegacy) {
+ 		const table = decodeTextureTable(zstdDecompressSync(members.get(CORE_PATHS.textures)!));
+ 		for (const kind of layerKinds) {
+ 			const layer = info[kind];
+@@ -73,7 +85,7 @@ const loadScene = async (root: string, catalog: Catalog, scene: string, compactM
+ 			manifest.archives.push({ role: 'assets', tile: null, name, dataOffset, size });
+ 		}
+ 		if (hasLayers) manifest.requiredFeatures.push(AUTHORED_AVIF);
+-		if (compactMaterials || wuling) {
++		if (compactMaterials || wuling || trimLegacy) {
+ 			if (compactMaterials && scene !== 'map01') throw new Error('Compact material edition requires map01');
+ 			const unpack = (key: string) => zstdDecompressSync(members.get(key)!);
+ 			const protectedIds = externalTextures(
+@@ -82,12 +94,30 @@ const loadScene = async (root: string, catalog: Catalog, scene: string, compactM
+ 				members.has(CORE_PATHS.cloth) ? unpack(CORE_PATHS.cloth) : undefined,
+ 			);
+ 			const materials = JSON.parse(unpack(CORE_PATHS.materials).toString());
+-			if (wuling) trimUnusedMaps(table, blobs, protectedIds, materials);
++			if (trimLegacy && web) {
++				// The earlier releases predate orphan removal. Keep any texture
++				// named explicitly in a baked view, even outside the look tables.
++				const focus = new Set<number>();
++				for (const part of web) for (const point of part.points) {
++					if (point.scene === scene) for (const id of point.view?.focus ?? []) focus.add(id);
++				}
++				for (let id = 0; id < table.count; id++) {
++					const entry = table.entry(id);
++					if (entry?.status === 'ready' && entry.pieces.some((p) => focus.has(p.blob))) protectedIds.add(id);
++				}
++				trimUnusedMaps(table, blobs, protectedIds, materials, 128);
++			} else if (wuling) trimUnusedMaps(table, blobs, protectedIds, materials);
+ 			else limitMaterialMips(table, blobs, opaqueMaps(materials, protectedIds));
+ 		}
+ 		const entries = Array.from({ length: table.count }, (_, id) => table.entry(id)!);
+ 		members.set(CORE_PATHS.textures, zstdCompressSync(encodeTextureTable(table.samplers, entries)));
+ 	}
++	if (web) {
++		const first = archive.files[0].position;
++		const core = new Map(archive.files.map((file) => [file.position - first, members.get(file.path)!]));
++		const layout = await webLayout({ directory, manifest, members, blobs, core }, web);
++		return { directory, members, manifest, blobs, cloth: info.clothPages, layout };
++	}
+ 	return { directory, members, manifest, blobs, cloth: info.clothPages };
+ };
+ 
+@@ -97,7 +127,8 @@ const writeScene = async (dir: string, source: Scene) => {
+ 	const { directory, manifest, members, blobs, cloth } = source;
+ 	await mkdir(dir, { recursive: true });
+ 	for (const archive of manifest.archives) {
+-		if (archive.role === 'core' || archive.role === 'assets') {
++		if (archive.role === 'core' || archive.role === 'assets' ||
++			(archive.role === 'irradiance' && source.layout && blobs.some((b) => manifest.archives[b.archive] === archive))) {
+ 			continue;
+ 		}
+ 		if (!/^(shards|irradiance)\/[\w.-]+\.czar$/.test(archive.name)) {
+@@ -205,21 +236,36 @@ export const packWeb = async (
+ 	read: (path: string) => Promise<unknown>,
+ 	recompress = false,
+ 	compactMaterials = false,
++	repack?: { cache?: string },
+ ) => {
+ 	if (!isCatalog(catalog) || catalog.framing?.version !== 7 || !Object.keys(catalog.packages).length) {
+ 		throw new Error('expected a complete v7 preview');
+ 	}
++	const partitions: Companion[] = [];
++	if (repack) {
++		for (const path of Object.values(catalog.files)) {
++			const part = await read(path);
++			if (!isCompanion(part) || part.release !== catalog.release) throw new Error('invalid partition ' + path);
++			partitions.push(part);
++		}
++	}
+ 	const scenes = new Map<string, Scene>();
+ 	for (const name of Object.keys(catalog.packages)) {
+-		scenes.set(name, await loadScene(root, catalog, name, compactMaterials, recompress));
++		scenes.set(name, await loadScene(root, catalog, name, compactMaterials, recompress, repack ? partitions : undefined));
+ 	}
+ 	await mkdir(output, { recursive: true });
+ 	const stage = await mkdtemp(join(output, '.web-'));
+ 	try {
+-		await writeSharedAssets(join(stage, 'packages'), [...scenes.values()], recompress);
++		await writeSharedAssets(join(stage, 'packages'), [...scenes.values()], recompress, repack);
+ 		const packages = structuredClone(catalog.packages);
+ 		for (const [name, scene] of scenes) {
+ 			const entry = packages[name];
++			if (repack) {
++				const features = scene.manifest.requiredFeatures ??= [];
++				const codecs = new Set(scene.blobs.map((blob) => blob.codec));
++				if (codecs.has(BlobCodec.Bc7Planes) && !features.includes(BC7_PLANES)) features.push(BC7_PLANES);
++				if (codecs.has(BlobCodec.ProbePlanes) && !features.includes(PROBE_PLANES)) features.push(PROBE_PLANES);
++			}
+ 			Object.assign(entry, await writeScene(join(stage, entry.path), scene));
+ 		}
+ 		const release = hash('sha256', JSON.stringify({ preview: catalog.release, packages })).slice(0, 16);
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+index 1a0c673f..c0d46f4d 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -1,7 +1,7 @@
+ import { hash } from 'node:crypto';
+ import { createWriteStream } from 'node:fs';
+ import { type FileHandle, mkdir, mkdtempDisposable, open, realpath } from 'node:fs/promises';
+-import { join, sep } from 'node:path';
++import { dirname, join, sep } from 'node:path';
+ import { pipeline } from 'node:stream/promises';
+ import { constants, crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+ 
+@@ -14,6 +14,8 @@ import {
+ 	archiveName,
+ 	CORE_ARCHIVE_INDEX,
+ 	CORE_PATHS,
++	SHARED_ARCHIVE,
++	webArchivePath,
+ 	type PackageManifest,
+ } from '@endfield/noclip-format/manifest';
+ import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
+@@ -22,6 +24,7 @@ import type { WaterTable } from '@endfield/noclip-format/water';
+ 
+ import { encodeArchiveStream, openArchive, planArchive } from '@mary-ext/czar';
+ import { fromFileHandle } from '@mary-ext/czar/node';
++import { packBlocks, packProbes } from './web-layout.ts';
+ 
+ /* oxlint-disable no-await-in-loop -- scan and write in physical order with one open source at a time */
+ 
+@@ -34,11 +37,14 @@ interface Scene {
+ 	manifest: Pick<PackageManifest, 'archives' | 'scene'>;
+ 	blobs: BlobRecord[];
+ 	members?: Map<string, Uint8Array>;
++	layout?: { bc: Set<number>; ranks: number[] };
+ }
+ 
+ interface SourceBlob extends BlobRecord {
+ 	/** Original two-layer lengths, one per mip in this wave texture piece. */
+ 	waveLevels?: number[];
++	bc?: boolean;
++	rank?: number;
+ }
+ 
+ // The extractor already limits new water arrays to their referenced layers.
+@@ -98,6 +104,7 @@ interface Member {
+ 	digest: string;
+ 	kind: BlobRecord['kind'];
+ 	users: Map<number, BlobRecord[]>;
++	rank: number;
+ }
+ 
+ const read = async (handle: FileHandle, position: number, size: number) => {
+@@ -147,15 +154,19 @@ const scan = async (
+ 	members: Map<string, Member>,
+ 	scene: number,
+ 	directory: string,
+-	info: Extract<ArchiveInfo, { role: 'assets' }>,
++	info: Extract<ArchiveInfo, { role: 'assets' | 'irradiance' }>,
+ 	records: SourceBlob[],
+ 	scratch: Scratch | null,
++	repack?: { cache?: string },
+ ) => {
+-	if (!/^assets\/[\w.-]+\.czar$/.test(info.name)) {
++	const shared = repack && SHARED_ARCHIVE.test(info.name);
++	const light = repack && info.role === 'irradiance' && /^irradiance\/[-\w]+\.czar$/.test(info.name);
++	if (!light && !shared && !/^assets\/[\w.-]+\.czar$/.test(info.name)) {
+ 		throw new Error('invalid source asset path: ' + info.name);
+ 	}
+-	const file = await realpath(join(directory, info.name));
+-	if (!file.startsWith(directory + sep)) {
++	const file = await realpath(join(directory, webArchivePath(info.name)));
++	const parent = shared ? join(dirname(directory), 'shared') : directory;
++	if (!file.startsWith(parent + sep)) {
+ 		throw new Error('asset outside scene directory: ' + file);
+ 	}
+ 	await using handle = await open(file, 'r');
+@@ -178,7 +189,20 @@ const scan = async (
+ 		if (crc32(data) !== checksum) {
+ 			throw new Error('asset checksum mismatch: ' + file);
+ 		}
+-		const packed = scratch && smallerTexture(data, refs);
++		let packed: Buffer | null = null;
++		if (light) {
++			if (!refs.every((ref) => ref.kind === BlobKind.Irradiance && ref.codec === refs[0].codec &&
++				ref.rawLength === refs[0].rawLength)) throw new Error('inconsistent cell references');
++			packed = packProbes(data, refs[0]);
++		} else if (repack) {
++			if (refs.every((ref) => ref.bc && ref.kind === BlobKind.Texture && ref.codec === refs[0].codec &&
++				ref.rawLength === refs[0].rawLength)) packed = await packBlocks(data, refs[0], repack.cache);
++		} else if (scratch) {
++			packed = smallerTexture(data, refs);
++		}
++		if (repack && packed) {
++			for (const ref of refs) ref.codec = light ? BlobCodec.ProbePlanes : BlobCodec.Bc7Planes;
++		}
+ 		const stored = { file, position, size, crc32: checksum };
+ 		if (scratch && packed) {
+ 			stored.file = scratch.file;
+@@ -193,6 +217,7 @@ const scan = async (
+ 			...stored,
+ 			digest,
+ 			kind: refs[0].kind,
++			rank: refs[0].rank ?? 0,
+ 			users: new Map<number, BlobRecord[]>(),
+ 		}));
+ 		const uses = member.users.getOrInsertComputed(scene, () => []);
+@@ -208,7 +233,7 @@ const scan = async (
+ 
+ // Keep the original ordering of adjacent mip levels. Include the full stored-byte hash
+ // in the head so even members with equal lengths and CRCs get distinct archive names.
+-const writePart = async (root: string, members: Member[], archives: ArchiveInfo[][]) => {
++const writePart = async (root: string, members: Member[], archives: ArchiveInfo[][], light?: string) => {
+ 	const plan = planArchive(
+ 		members.map((member, index) => ({
+ 			...member,
+@@ -218,7 +243,7 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+ 	if (plan.size > MAX_BYTES) {
+ 		throw new Error('oversized shared archive');
+ 	}
+-	const name = archiveName('shared/assets', null, hash('sha256', plan.head).slice(0, ARCHIVE_ID_LENGTH));
++	const name = archiveName(light ?? 'shared/assets', null, hash('sha256', plan.head).slice(0, ARCHIVE_ID_LENGTH));
+ 	let current: { file: string; handle: FileHandle } | undefined;
+ 	const stream = encodeArchiveStream(plan, async function* ({ file, position, size, digest }) {
+ 		if (current?.file !== file) {
+@@ -240,7 +265,9 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+ 	const dataOffset = plan.head.length;
+ 	for (const scene of members[0].users.keys()) {
+ 		const archive = archives[scene].length;
+-		archives[scene].push({ role: 'assets', name, size: plan.size, tile: null, dataOffset });
++		archives[scene].push(light
++			? { role: 'irradiance', name, size: plan.size, dataOffset }
++			: { role: 'assets', name, size: plan.size, tile: null, dataOffset });
+ 		for (const { source, position } of plan.segments) {
+ 			for (const ref of source.users.get(scene)!) {
+ 				ref.archive = archive;
+@@ -259,15 +286,17 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+  * @param recompress try denser Zstd texture frames and trim provably unused wave layers
+  * @throws {Error} on missing or inconsistent input, a changed member or an output collision
+  */
+-export const writeSharedAssets = async (root: string, scenes: Scene[], recompress = false): Promise<void> => {
++export const writeSharedAssets = async (root: string, scenes: Scene[], recompress = false, repack?: { cache?: string }): Promise<void> => {
+ 	await mkdir(root, { recursive: true });
+-	await using temp = recompress ? await mkdtempDisposable(join(root, '.zstd-')) : null;
++	await using temp = recompress || repack ? await mkdtempDisposable(join(root, '.zstd-')) : null;
+ 	const file = temp && join(temp.path, 'members');
+ 	await using handle = file ? await open(file, 'wx') : null;
+ 	const scratch = handle && file ? { file, handle, position: 0 } : null;
+ 	const ordered = scenes.toSorted((a, b) => compareStrings(a.manifest.scene.id, b.manifest.scene.id));
+ 	const members = new Map<string, Member>();
+-	const tables: SourceBlob[][] = ordered.map(({ blobs }) => blobs.map((record) => ({ ...record })));
++	const tables: SourceBlob[][] = ordered.map(({ blobs, layout }) => blobs.map((record, id) => ({
++		...record, bc: layout?.bc.has(id), rank: layout?.ranks[id],
++	})));
+ 	const textureTables = recompress ? ordered.map((scene, i) => trimWaveArray(scene, tables[i])) : [];
+ 	const archives: ArchiveInfo[][] = [];
+ 	for (const [index, { directory, manifest }] of ordered.entries()) {
+@@ -276,13 +305,25 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 		}
+ 		const base = await realpath(directory);
+ 		const retained: ArchiveInfo[] = [];
++		archives.push(retained);
+ 		const groups = Map.groupBy(tables[index], (record) => record.archive);
+ 		for (const [old, info] of manifest.archives.entries()) {
+ 			const refs = groups.get(old);
+ 			groups.delete(old);
++			if (repack && info.role === 'irradiance' && refs) {
++				// Preserve each lighting cell's original 512 m tile and archive role.
++				const stem = /^(irradiance\/-?\d+_-?\d+)-[a-f0-9]+\.czar$/.exec(info.name)?.[1];
++				if (!stem || !/^\w+$/.test(manifest.scene.id)) throw new Error('invalid irradiance stem');
++				const cells = new Map<string, Member>();
++				await scan(cells, index, base, info, refs, scratch, repack);
++				const sceneRoot = join(root, manifest.scene.id);
++				await mkdir(join(sceneRoot, 'irradiance'), { recursive: true });
++				await writePart(sceneRoot, [...cells.values()], archives, stem);
++				continue;
++			}
+ 			if (info.role === 'assets') {
+ 				if (refs) {
+-					await scan(members, index, base, info, refs, scratch);
++					await scan(members, index, base, info, refs, scratch, repack);
+ 				}
+ 				continue;
+ 			}
+@@ -294,19 +335,20 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 		if (groups.size) {
+ 			throw new Error('blob references missing archive');
+ 		}
+-		archives.push(retained);
+ 	}
+ 
+ 	// Boot ranks reconstruct offsets by summing member lengths. Every scene using an
+ 	// archive must therefore reference all its members, with no holes or unrelated data.
+ 	await mkdir(join(root, 'shared'));
+ 	const groups = Map.groupBy(members.values(), (member) => [...member.users.keys()].join(','));
++	const limit = repack ? 192 * 2 ** 20 : MAX_BYTES;
+ 	for (const group of groups.values()) {
++		if (repack) group.sort((a, b) => a.rank - b.rank);
+ 		let first = 0;
+ 		let bytes = 0;
+ 		for (const [i, member] of group.entries()) {
+ 			const budget = member.size + ENTRY_BYTES;
+-			if (bytes + budget > MAX_BYTES) {
++			if (bytes + budget > limit) {
+ 				await writePart(root, group.slice(first, i), archives);
+ 				first = i;
+ 				bytes = 0;
+@@ -324,6 +366,7 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 			blobs[id].archive = ref.archive;
+ 			blobs[id].offset = ref.offset;
+ 			blobs[id].length = ref.length;
++			blobs[id].codec = ref.codec;
+ 			blobs[id].rawLength = ref.rawLength;
+ 		}
+ 	}
+diff --git a/apps/noclip/packer/src/commands/valley-materials.ts b/apps/noclip/packer/src/commands/valley-materials.ts
+index ba8fa309..a9866e64 100644
+--- a/apps/noclip/packer/src/commands/valley-materials.ts
++++ b/apps/noclip/packer/src/commands/valley-materials.ts
+@@ -33,7 +33,7 @@ export function opaqueMaps(materials: MaterialTable, excluded: Set<number>): Set
+  * in binary animation blobs, so skip packages that carry animations.
+  */
+ export function trimUnusedMaps(
+-	table: TextureTable, blobs: BlobRecord[], protectedIds: Set<number>, materials: MaterialTable,
++	table: TextureTable, blobs: BlobRecord[], protectedIds: Set<number>, materials: MaterialTable, maxSide = 256,
+ ): void {
+ 	if (blobs.some((row) => row.kind === BlobKind.Animation)) return;
+ 	const used = new Set(protectedIds);
+@@ -48,7 +48,7 @@ export function trimUnusedMaps(
+ 	for (let id = 0; id < table.count; id++) {
+ 		if (!used.has(id)) unused.add(id);
+ 	}
+-	limitMaterialMips(table, blobs, unused, 256);
++	limitMaterialMips(table, blobs, unused, maxSide);
+ }
+ 
+ /**
+diff --git a/apps/noclip/packer/src/commands/web-layout.ts b/apps/noclip/packer/src/commands/web-layout.ts
+new file mode 100644
+index 00000000..33e9aefc
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/web-layout.ts
+@@ -0,0 +1,213 @@
++import { hash } from 'node:crypto';
++import { readFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
++
++import { decodeBc7, splitBc7 } from '@endfield/noclip-format/bc7-planes';
++import type { BlobRecord } from '@endfield/noclip-format/blob-table';
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { decodeGeometryTable } from '@endfield/noclip-format/geometry-table';
++import { chainHashMap, decodeChains, decodeInstanceBlock, type InstanceBlock } from '@endfield/noclip-format/instances';
++import { CORE_PATHS, type PackageManifest } from '@endfield/noclip-format/manifest';
++import { companionStates, type Companion } from '@endfield/noclip-format/oem';
++import { probePlanes } from '@endfield/noclip-format/probe-planes';
++import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
++import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
++import { decodeTree } from '@endfield/noclip-format/tree';
++
++import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
++import { Camera } from '../../../viewer/src/scene/camera.ts';
++import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
++import { Selector } from '../../../viewer/src/streaming/selection.ts';
++import type { ContentItem } from '../../../viewer/src/streaming/stream-manager.ts';
++import { viewState } from './oem-release.ts';
++
++/** A cached trial is usable only after complete reconstruction against the source member. */
++export const packBlocks = async (src: Buffer, ref: BlobRecord, cache?: string) => {
++	if (src.length < 8192 || ref.rawLength < 16384 || ref.rawLength > 4 * 2 ** 20 ||
++		(ref.codec !== BlobCodec.Zstd && ref.codec !== BlobCodec.None)) return null;
++	const unpack = (input: Uint8Array, size: number) => zstdDecompressSync(input, { maxOutputLength: size });
++	const raw = ref.codec === BlobCodec.Zstd ? unpack(src, ref.rawLength) : src;
++	if (raw.length !== ref.rawLength) throw new Error('incorrect BC7 source size');
++	const file = cache && join(cache, hash('sha256', src));
++	let trial = file ? await readFile(file).catch((err: NodeJS.ErrnoException) => {
++		if (err.code !== 'ENOENT') throw err;
++		return null;
++	}) : null;
++	if (!trial) {
++		const planes = splitBc7(raw);
++		if (!planes) return null;
++		const frame = zstdCompressSync(planes, { params: { [constants.ZSTD_c_compressionLevel]: 19 } });
++		trial = Buffer.concat([Buffer.alloc(4), frame]);
++		trial.writeUInt32LE(planes.length);
++	}
++	if (trial.length + Math.max(512, src.length * 0.015) >= src.length) return null;
++	if (!raw.equals(decodeBc7(trial, ref.rawLength, unpack))) throw new Error('BC7 reconstruction mismatch');
++	return trial;
++};
++
++/** Compare with the unmodified compressed member, including the tag in the cost. */
++export const packProbes = (src: Buffer, ref: BlobRecord) => {
++	if (ref.codec !== BlobCodec.Zstd || src.length < 512 || ref.rawLength > 4 * 2 ** 20) return null;
++	const options = { maxOutputLength: ref.rawLength };
++	const raw = zstdDecompressSync(src, options);
++	if (raw.length !== ref.rawLength) throw new Error('invalid cell size');
++	let best: Buffer | null = null;
++	for (const stride of [16, 4]) {
++		const planes = probePlanes(raw, stride, false);
++		const frame = zstdCompressSync(planes, { params: { [constants.ZSTD_c_compressionLevel]: 15 } });
++		if (frame.length + 1 < (best ?? src).length) best = Buffer.concat([Buffer.of(stride), frame]);
++	}
++	if (best && !raw.equals(probePlanes(zstdDecompressSync(best.subarray(1), options), best[0], true))) {
++		throw new Error('probe reconstruction mismatch');
++	}
++	return best;
++};
++
++// Interleave the grid coordinates so cells on either side of a row boundary remain close.
++const spread = (v: number) => {
++	let x = (Math.floor(v / 32) + 0x8000) & 0xffff;
++	x = (x | (x << 8)) & 0x00ff00ff;
++	x = (x | (x << 4)) & 0x0f0f0f0f;
++	x = (x | (x << 2)) & 0x33333333;
++	return (x | (x << 1)) & 0x55555555;
++};
++
++interface Input {
++	directory: string;
++	blobs: BlobRecord[];
++	manifest: PackageManifest;
++	members: Map<string, Uint8Array>;
++	core: Map<number, Uint8Array>;
++}
++
++/**
++ * Vote for assets together using the same quadtree, point states and camera poses as the viewer.
++ * Geometry and low mips must share few archives even where each material owns megabytes of detail.
++ * These ranks only change addresses. An unvisited cave, other state or free-flight view still loads.
++ */
++export const webLayout = async ({ directory, blobs, members, manifest, core }: Input, partitions: Companion[]) => {
++	const get = (key: string) => {
++		const data = members.get(key);
++		if (!data) throw new Error('missing web table: ' + key);
++		return key.endsWith('.zst') ? zstdDecompressSync(data) : data;
++	};
++	const chains = decodeChains(get(CORE_PATHS.chains));
++	const index = chainHashMap(chains);
++	const geometries = decodeGeometryTable(get(CORE_PATHS.geometries));
++	const textures = decodeTextureTable(get(CORE_PATHS.textures));
++	const looks = materialLooks(JSON.parse(new TextDecoder().decode(get(CORE_PATHS.materials))));
++	const tree = decodeTree(get(CORE_PATHS.tree));
++	const blocks = new Map<number, InstanceBlock>();
++	const items = blobs.map(({ kind, archive }, blob): ContentItem => ({
++		blob, kind, archive, coarseTexture: false, state: 'ready', pinned: false,
++		priority: 0, wantedFrame: 0, usedFrame: 0, readFailures: 0, decoded: null, resident: null,
++	}));
++	// Only instance records are needed. Decode one shard at a time and never materialize the textures.
++	const instances = items.filter((item) => item.kind === BlobKind.Instances);
++	for (const [id, rows] of Map.groupBy(instances, (item) => item.archive)) {
++		const archive = manifest.archives[id];
++		if (archive.role !== 'core' && (archive.role !== 'shards' || !/^shards\/[\w.-]+\.czar$/.test(archive.name))) {
++			throw new Error('invalid instance archive');
++		}
++		// oxlint-disable-next-line no-await-in-loop -- keep only one source shard in memory
++		const file = archive.role === 'core' ? null : await readFile(join(directory, archive.name));
++		for (const { blob } of rows) {
++			const ref = blobs[blob];
++			const pos = archive.role === 'core' ? ref.offset : archive.dataOffset + ref.offset;
++			const data = file ? file.subarray(pos, pos + ref.length) : core.get(ref.offset);
++			if (!data || data.length !== ref.length) throw new Error('missing instance member');
++			const raw = ref.codec === BlobCodec.Zstd ? zstdDecompressSync(data, { maxOutputLength: ref.rawLength }) : data;
++			blocks.set(blob, decodeInstanceBlock(raw, index));
++		}
++	}
++	const selector = new Selector(buildTileTree(manifest, tree), {
++		want: (id) => items[id], get: (id) => items[id], isReady: () => true, markUsed: () => true,
++	}, tree.global, manifest.tree.rootSize);
++	const camera = new Camera();
++	const options = {
++		terrain: false, terrainSurface: false, terrainSplat: false, instances: true, global: true,
++		hlodTiers: [true, true, true], detailDistance: 160, detail: true, terrainPixels: 3,
++	} as const;
++	const bands = new Uint8Array(blobs.length);
++	const bc = new Set<number>();
++	const byTexture: number[][] = [];
++	for (let id = 0; id < textures.count; id++) {
++		const entry = textures.entry(id);
++		if (entry?.status !== 'ready') continue;
++		const parts = byTexture[id] = new Array<number>();
++		for (const { blob, firstLevel } of entry.pieces) {
++			if (entry.format.startsWith('bc7-')) bc.add(blob);
++			const size = Math.max(entry.width, entry.height) >> firstLevel;
++			bands[blob] = size <= 128 ? 1 : size <= 256 ? 2 : size <= 512 ? 3 : 4;
++			parts.push(blob);
++		}
++	}
++	const draws = chains.map((chain) => chain.draws.map((draw) => ({
++		geo: geometries.blob(draw.geometry), min: draw.minSquared, max: draw.maxSquared,
++		textures: draw.material === null ? [] : looks[draw.material].textures.filter((t) => t !== null),
++	})));
++	const seen = new Set<number>();
++	const surfaces = new Set<number>();
++	const count = new Uint32Array(blobs.length);
++	const x = new Float64Array(blobs.length);
++	const z = new Float64Array(blobs.length);
++	const coverage = new Set<string>();
++	for (const part of partitions) {
++		const states = companionStates(manifest.states, part);
++		const picks = openTraversalPicksByIndex(states.controls);
++		for (const point of part.points) {
++			const view = point.view;
++			if (!view || point.scene !== manifest.scene.id) continue;
++			const eye = view.position;
++			// Similar points within one cell should not outweigh the rest of the level.
++			const sector = [point.level, Math.floor(eye[0] / 32), Math.floor(eye[1] / 24),
++				Math.floor(eye[2] / 32), Math.floor(view.yaw * 2 / Math.PI)].join('/');
++			if (coverage.has(sector)) continue;
++			coverage.add(sector);
++			camera.position = eye;
++			camera.yaw = view.yaw;
++			camera.pitch = view.pitch;
++			const planes = camera.frustumPlanes(16 / 9, []);
++			const pixelFactor = camera.pixelFactor(1080);
++			selector.setGroupsShown(viewState(states, point, picks).shown);
++			const selected = selector.run({ camera, planes, pixelFactor, casters: null, dt: 0 }, options, null);
++			seen.clear();
++			surfaces.clear();
++			for (const id of view.focus ?? []) seen.add(id);
++			for (const range of selected.instances) {
++				const block = blocks.get(range.item.blob);
++				if (!block) continue;
++				const { origin, bounds } = block;
++				for (let r = range.first; r < range.first + range.count; r++) {
++					const i = 6 * r;
++					const dx = origin[0] + bounds[i] - eye[0];
++					const dy = origin[1] + bounds[i + 1] - eye[1];
++					const dz = origin[2] + bounds[i + 2] - eye[2];
++					const radius = Math.hypot(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
++					const size = radius * radius * 3 / Math.max(0.01, dx * dx + dy * dy + dz * dz);
++					if (size < 1e-6 || planes.some(([a, b, c, d]) => dx * a + dy * b + dz * c + d < -radius)) continue;
++					for (const draw of draws[block.chains[r]]) {
++						if (size * 2 < draw.min || size * 0.5 > draw.max) continue;
++						if (draw.geo !== null) seen.add(draw.geo);
++						for (const id of draw.textures) surfaces.add(id);
++					}
++				}
++			}
++			for (const id of surfaces) for (const blob of byTexture[id] ?? []) seen.add(blob);
++			for (const id of seen) {
++				count[id]++;
++				x[id] += eye[0];
++				z[id] += eye[2];
++			}
++		}
++	}
++	const ranks = blobs.map((_, id) => {
++		const n = count[id];
++		const cell = n ? (spread(x[id] / n) | (spread(z[id] / n) << 1)) >>> 0 : 0;
++		// Separate widely reused pieces, followed by local and unsampled assets.
++		const priority = n === 0 ? 2 : n * 12 >= coverage.size ? 0 : 1;
++		return (bands[id] * 3 + priority) * 2 ** 32 + cell;
++	});
++	return { bc, ranks };
++};

@@ -1,0 +1,385 @@
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve, dirname } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+
+import type { Route, Wall } from '@opendfieldmap/ganglia';
+import {
+  type SceneResources,
+  type RouteResult,
+  type WindowRequest,
+} from '@opendfieldmap/ganglia/solver';
+import { createPhysicalPreparation, type PhysicalWork } from '@opendfieldmap/ganglia/solver/host';
+
+import { sourceSupportWorld, type SourceSnapshot } from '#@/bench/mechanisms/query.ts';
+import {
+  loadSceneData,
+  type SceneData,
+  type PhysicalRegion,
+  type Source,
+  type PhysicalFiles,
+  type RegionBuild,
+} from '#@/bench/scene-data.ts';
+import { createTimings, observePhysicalReport } from '#@/bench/timings.ts';
+import type { Vec3 } from '#@/src/geometry.ts';
+import { physicalTileSpan } from '#@/src/model/coverage.ts';
+import type { InteractionGoal } from '#@/src/movement.ts';
+import type { GroundArrival } from '#@/src/route.ts';
+import type { RouteQuery } from '#@/src/solver/contract.ts';
+import type { PhysicalInput } from '#@/src/solver/physical.ts';
+
+type Report = {
+  status?: 'candidate' | 'unavailable';
+  optimizing?: boolean;
+  route?: Route;
+  reason?: string;
+  supportBoxes?: RouteResult['supportBoxes'];
+  diagnostics?: unknown;
+};
+type Job = { status: 'ready'; region: PhysicalRegion; result?: Report };
+// The game adapter owns exporter validation and normalization; no frontend modules are loaded.
+export type GameAdapter = {
+  preparePhysicalRoute(
+    resources: PhysicalFiles,
+    request: WindowRequest,
+    context: { cache: unknown },
+  ): Promise<{
+    input?: PhysicalInput;
+    solve(options: {
+      work: PhysicalWork;
+      signal?: AbortSignal;
+      onProgress?: (progress: { phase: string; completed?: number; total?: number }) => void;
+    }): Promise<Report>;
+  }>;
+};
+
+export interface SceneHooks {
+  kernelRoot?: string;
+  requiredPhysicalBounds?: PhysicalRegion['ground']['build']['bounds'];
+  transformInput?: (input: PhysicalInput) => PhysicalInput;
+  createPreparation?: typeof createPhysicalPreparation;
+  onResult?: (report: Report) => void;
+  onProgress?: (progress: { phase: string; completed?: number; total?: number }) => void;
+}
+
+export async function openGameAdapter(extractor: string, kernelRootOverride?: string) {
+  const entry = resolve(extractor, 'packages/extractor/src/game/physical-input.ts');
+  const resolvedKernel = createRequire(entry).resolve('@opendfieldmap/ganglia/solver');
+  const kernelRoot = resolve(dirname(resolvedKernel), '../..');
+  const sourceRoot = kernelRootOverride ?? fileURLToPath(new URL('../../../', import.meta.url));
+  const kernelDigest = async (base: string) => {
+    const hash = createHash('sha256');
+    for (const name of (await readdir(resolve(base, 'src'), { recursive: true })).sort()) {
+      if (name.endsWith('.ts'))
+        hash.update(name + '\0').update(await readFile(resolve(base, 'src', name)));
+    }
+    return hash.digest('hex');
+  };
+  const kernelSha256 = await kernelDigest(kernelRoot);
+  if (kernelSha256 !== (await kernelDigest(sourceRoot)))
+    throw new Error(
+      'Game adapter resolves a different Ganglia source; check its workspace dependency before benchmarking',
+    );
+  const { preparePhysicalRoute } = (await import(
+    pathToFileURL(resolve(extractor, 'packages/extractor/src/game/physical-input.ts')).href
+  )) as GameAdapter;
+  const adapterHash = createHash('sha256');
+  for (const directory of ['packages/extractor/src', 'packages/formats/src']) {
+    for (const name of (await readdir(resolve(extractor, directory), { recursive: true })).sort()) {
+      if (name.endsWith('.ts'))
+        adapterHash
+          .update(`${directory}/${name}\0`)
+          .update(await readFile(resolve(extractor, directory, name)));
+    }
+  }
+  const gameAdapterSha256 = adapterHash.digest('hex');
+  return { preparePhysicalRoute, gameAdapterSha256, kernelSha256, resolvedKernel };
+}
+
+export async function loadScene(
+  dataRoot: string,
+  extractor: string,
+  concurrency: number,
+  scene = 'map02',
+  build?: RegionBuild,
+  hooks: SceneHooks = {},
+) {
+  const loadingStarted = performance.now();
+  const dataset = await loadSceneData(dataRoot, scene, build);
+  if (
+    hooks.requiredPhysicalBounds &&
+    !dataset.regions.some((region) =>
+      isDeepStrictEqual(region.ground.build.bounds, hooks.requiredPhysicalBounds),
+    )
+  )
+    throw new Error(`Missing fixed physical snapshot for ${scene} in ${dataRoot}`);
+  const { preparePhysicalRoute, gameAdapterSha256, kernelSha256, resolvedKernel } =
+    await openGameAdapter(extractor, hooks.kernelRoot);
+  const inputLoadMs = dataset.inputLoadMs;
+  const prepared = prepareSceneResources(
+    dataset,
+    preparePhysicalRoute,
+    concurrency,
+    gameAdapterSha256,
+    hooks,
+  );
+  prepared.timings.preparationMs = performance.now() - loadingStarted - inputLoadMs;
+  return {
+    input: {
+      kind: 'scene' as const,
+      scene: {
+        scene: dataset.navigation.scene,
+        source: dataset.navigation.source,
+        walls: [] as Wall[],
+        navigation: dataset.navigation,
+      },
+      resources: prepared.resources,
+      locomotion: dataset.locomotion,
+    },
+    inputLoadMs,
+    timings: prepared.timings,
+    verifyInputs: prepared.verifyInputs,
+    prepareSourceSnapshot: prepared.prepareSourceSnapshot,
+    metadata: {
+      scene: dataset.navigation.scene,
+      source: dataset.navigation.source,
+      hashes: dataset.hashes,
+      gameAdapterSha256,
+      kernelSha256,
+      resolvedKernel,
+      rules: {
+        maxVertical: dataset.navigation.options.maxVertical,
+      },
+      get inputBytes() {
+        return dataset.inputBytes;
+      },
+      execution: {
+        mode: 'inline',
+        workers: 0,
+        lanes: concurrency,
+        get memory() {
+          return prepared.memory();
+        },
+      },
+    },
+  };
+}
+
+export function prepareSceneResources(
+  dataset: SceneData,
+  preparePhysicalRoute: GameAdapter['preparePhysicalRoute'],
+  concurrency: number,
+  gameAdapterSha256: string,
+  hooks: SceneHooks = {},
+) {
+  const transform = hooks.transformInput ?? ((input: PhysicalInput) => input);
+  let inputFailure: { error: unknown } | undefined;
+  const failInput = (error: unknown): never => {
+    inputFailure ??= { error };
+    throw error;
+  };
+  let processRssSampledPeakBytes = process.memoryUsage().rss;
+  let mainHeapUsedSampledPeakBytes = process.memoryUsage().heapUsed;
+  const sampleMemory = () => {
+    const memory = process.memoryUsage();
+    processRssSampledPeakBytes = Math.max(processRssSampledPeakBytes, memory.rss);
+    mainHeapUsedSampledPeakBytes = Math.max(mainHeapUsedSampledPeakBytes, memory.heapUsed);
+  };
+  const preparationStarted = performance.now();
+  // Lane-local caches keep mutable preparation isolated across concurrent solves.
+  // Timed input reads are served from the preloaded snapshot.
+  const caches = Array.from({ length: concurrency }, () => {
+    const preparation = (hooks.createPreparation ?? createPhysicalPreparation)();
+    const cache = {
+      region: undefined as PhysicalRegion | undefined,
+      async begin(files: PhysicalFiles) {
+        if (
+          !this.region ||
+          files.ground !== this.region.files.ground ||
+          files.collision !== this.region.files.collision ||
+          files.movement !== this.region.files.movement
+        )
+          throw new Error('Physical preparation region mismatch');
+        return this.region.binding;
+      },
+      read: async (_slot: string, path: string) => dataset.readInput(path),
+      preparation: {
+        ...preparation,
+        solve: (...[input, ...args]: Parameters<typeof preparation.solve>) => {
+          return preparation.solve(transform(input), ...args);
+        },
+      },
+      clear: preparation.clear,
+    };
+    return cache;
+  });
+  const idle = [...caches];
+  const waiting: ((cache: (typeof caches)[number]) => void)[] = [];
+  const acquire = () => {
+    const cache = idle.pop();
+    return cache
+      ? Promise.resolve(cache)
+      : new Promise<(typeof caches)[number]>((resolve) => waiting.push(resolve));
+  };
+  const timings = createTimings(performance.now() - preparationStarted);
+  const resources: SceneResources<Source, Job> = {
+    physical: async (job, request) => {
+      try {
+        const started = performance.now();
+        const normalized = await preparePhysicalRoute(job.region.files, request, {
+          cache: {
+            begin: async () => job.region.binding,
+            read: async (_slot: string, path: string) => dataset.readInput(path),
+          },
+        });
+        if (!normalized.input)
+          throw new Error('Game adapter does not expose normalized physical facts');
+        const input = transform(normalized.input);
+        timings.normalizationMs += performance.now() - started;
+        return {
+          input,
+          revision: JSON.stringify([job.region.binding, gameAdapterSha256, request.walls]),
+          coverage: {
+            bounds: job.region.ground.build.bounds,
+            tiles: job.region.ground.tiles,
+            tileSpan: physicalTileSpan,
+          },
+        };
+      } catch (error) {
+        return failInput(error);
+      }
+    },
+    query: async (scene, source, start, target, options) => {
+      try {
+        if (
+          scene !== dataset.navigation.scene ||
+          !isDeepStrictEqual(source, dataset.navigation.source)
+        )
+          throw new Error('Physical query snapshot mismatch');
+        const region = await dataset.query(start, target, options);
+        return region ? { status: 'ready', region } : null;
+      } catch (error) {
+        return failInput(error);
+      }
+    },
+    solve: async (job, request, _start, work, options) => {
+      const cache = await acquire();
+      cache.region = job.region;
+      try {
+        let started = performance.now();
+        const prepared = await preparePhysicalRoute(job.region.files, request, { cache });
+        timings.normalizationMs += performance.now() - started;
+        started = performance.now();
+        const result = await prepared.solve({
+          work,
+          signal: options?.signal,
+          onProgress: hooks.onProgress,
+        });
+        timings.localSolveMs += performance.now() - started;
+        hooks.onResult?.(result);
+        observePhysicalReport(timings, result.diagnostics);
+        return { status: 'ready', region: job.region, result };
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        return failInput(error);
+      } finally {
+        sampleMemory();
+        const next = waiting.shift();
+        if (next) next(cache);
+        else idle.push(cache);
+      }
+    },
+    key: (job) => `${job.region.files.ground}:${dataset.hashes[job.region.files.ground]}`,
+    physicalRevision: (job) =>
+      concurrency === 1 ? JSON.stringify([job.region.binding, gameAdapterSha256]) : undefined,
+    ground: async (job) => job.region.ground,
+    route: (job) => {
+      const result = job.result ?? {};
+      // The adapter's final unavailable report omits its failed Route. Preserve
+      // that explicit outcome without treating empty/provisional jobs as failures.
+      return !result.route &&
+        result.status === 'unavailable' &&
+        result.optimizing === false &&
+        result.reason === 'no-verified-route'
+        ? { ...result, route: { status: 'no-verified-route' } }
+        : result;
+    },
+    wait: async () => {},
+    close: async () => {
+      for (const cache of caches) cache.clear();
+    },
+  };
+  return {
+    resources,
+    async prepareSourceSnapshot(
+      query: RouteQuery,
+      start: GroundArrival,
+      volume: { position: Vec3; interaction: InteractionGoal },
+    ): Promise<SourceSnapshot | null> {
+      const region = dataset.regions.find((candidate) => {
+        const radius = volume.interaction.radius + candidate.ground.options.profile.radius;
+        const low = [volume.position[0] - radius, volume.position[2] - radius];
+        const high = [volume.position[0] + radius, volume.position[2] + radius];
+        const bounds = candidate.ground.build.bounds;
+        if (low.some((v, i) => v < bounds.min[i]) || high.some((v, i) => v > bounds.max[i]))
+          return false;
+        for (
+          let x = Math.floor(low[0] / physicalTileSpan);
+          x <= Math.floor(high[0] / physicalTileSpan);
+          x++
+        )
+          for (
+            let z = Math.floor(low[1] / physicalTileSpan);
+            z <= Math.floor(high[1] / physicalTileSpan);
+            z++
+          )
+            if (!candidate.tiles.has(`${x},${z}`)) return false;
+        return true;
+      });
+      if (!region) return null;
+      const normalize = resources.physical;
+      if (!normalize) throw new Error('Source physical normalization is unavailable');
+      const snapshot = await normalize(
+        { status: 'ready', region },
+        {
+          scene: dataset.navigation.scene,
+          source: dataset.navigation.source,
+          arrival: start,
+          target: query.goal,
+          interaction: query.interaction,
+          walls: [],
+          waypoints: query.waypoints,
+        },
+      );
+      const world = sourceSupportWorld(
+        snapshot.input,
+        {
+          bounds: region.ground.build.bounds,
+          tiles: region.ground.tiles,
+          tileSpan: physicalTileSpan,
+        },
+        volume,
+      );
+      return {
+        input: snapshot.input,
+        world,
+        revision: snapshot.revision,
+        source: dataset.navigation.source,
+        files: region.files,
+        reuse: 'source-only bounded collision index',
+      };
+    },
+    timings,
+    verifyInputs() {
+      // A scene solver may preserve a validated tail after a provider error.
+      // Incomplete input coverage must invalidate a benchmark even with that tail.
+      if (inputFailure) throw inputFailure.error;
+    },
+    memory() {
+      sampleMemory();
+      return { processRssSampledPeakBytes, mainHeapUsedSampledPeakBytes };
+    },
+  };
+}

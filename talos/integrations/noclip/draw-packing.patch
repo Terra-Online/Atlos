@@ -1,0 +1,87 @@
+diff --git a/apps/noclip/viewer/src/render/core/resident.ts b/apps/noclip/viewer/src/render/core/resident.ts
+index d9117333..c3ec2857 100644
+--- a/apps/noclip/viewer/src/render/core/resident.ts
++++ b/apps/noclip/viewer/src/render/core/resident.ts
+@@ -5,7 +5,6 @@ import type { TgpuBindGroup } from 'typegpu';
+ import type { RowFloaters, RowMotions, RowRides, RowSpins } from '../../content/instance-rows.ts';
+ import type { RowBounds } from '../../content/row-groups.ts';
+ import type { RangeAllocation } from '../../gfx/range-allocator.ts';
+-import type { UvTransform } from '../../package/decode-protocol.ts';
+ 
+ /** where one of a geometry's vertex streams is bound from */
+ export interface StreamBinding {
+@@ -155,8 +154,8 @@ export interface ResidentGeometry {
+ 	uvFormat: 'unorm16x2' | 'float32x2';
+ 	/** precomputed `positionFormatIndex * 2 + uvFormatIndex` (0..3) for pipeline variant lookup */
+ 	formatVariant: number;
+-	/** each UV set's dequantization */
+-	uvTransforms: [uv0: UvTransform, uv1: UvTransform];
++	/** Fixed position and UV fields in the draw uniform layout. */
++	drawParams: Float32Array;
+ 	positionOffset: [x: number, y: number, z: number];
+ 	positionScale: [x: number, y: number, z: number];
+ 	/** index and vertex ranges in {@link indices} and {@link vertices}, a pooled geometry's offset to its own */
+diff --git a/apps/noclip/viewer/src/render/meshes/geometry-residency.ts b/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
+index 0e0a2e8b..a19329a8 100644
+--- a/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
++++ b/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
+@@ -36,6 +36,13 @@ export const uploadGeometry = (
+ 		tangent: decoded.tangents,
+ 		color: decoded.colors,
+ 	};
++	// Every submesh uses the same four vectors, including across LOD
++	// changes. Leave words 3 and 7 for the draw's material and flags.
++	const drawParams = new Float32Array(16);
++	drawParams.set(decoded.positionOffset);
++	drawParams.set(decoded.positionScale, 4);
++	drawParams.set(decoded.uvTransforms[0], 8);
++	drawParams.set(decoded.uvTransforms[1], 12);
+ 	const common = {
+ 		kind: 'geometry' as const,
+ 		streamFlags:
+@@ -46,7 +53,7 @@ export const uploadGeometry = (
+ 		uvFormat: decoded.uvFormat,
+ 		formatVariant:
+ 			(decoded.positionFormat === 'unorm16x4' ? 0 : 2) + (decoded.uvFormat === 'unorm16x2' ? 0 : 1),
+-		uvTransforms: decoded.uvTransforms,
++		drawParams,
+ 		positionOffset: decoded.positionOffset,
+ 		positionScale: decoded.positionScale,
+ 	};
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index 61dba518..467501ce 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -770,28 +770,13 @@ export class MeshRenderer {
+ 		const params = this.#paramData;
+ 		const words = this.#paramWords;
+ 		const at = d * DRAW_FLOATS;
+-		const po = resident.positionOffset;
+-		const ps = resident.positionScale;
+-		params[at] = po[0];
+-		params[at + 1] = po[1];
+-		params[at + 2] = po[2];
++		// Stationary draw positions keep the template already written there.
++		// Streaming can change either material word without replacing the mesh.
++		let draw = this.#draws[d];
++		if (draw?.geometry !== resident) params.set(resident.drawParams, at);
+ 		words[at + 3] = state.flags | resident.streamFlags;
+-		params[at + 4] = ps[0];
+-		params[at + 5] = ps[1];
+-		params[at + 6] = ps[2];
+ 		words[at + 7] = lookSlot | (state.extraFlags << 16);
+-		const uv0 = resident.uvTransforms[0];
+-		params[at + 8] = uv0[0];
+-		params[at + 9] = uv0[1];
+-		params[at + 10] = uv0[2];
+-		params[at + 11] = uv0[3];
+-		const uv1 = resident.uvTransforms[1];
+-		params[at + 12] = uv1[0];
+-		params[at + 13] = uv1[1];
+-		params[at + 14] = uv1[2];
+-		params[at + 15] = uv1[3];
+ 		const gpu = bucket.gpu;
+-		let draw = this.#draws[d];
+ 		const layerRooms = draw === undefined ? Array.from({ length: SHADOW_LAYERS }, () => 0) : draw.layerRooms;
+ 		let count: number;
+ 		let indirect: number;

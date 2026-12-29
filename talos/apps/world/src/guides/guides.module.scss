@@ -1,0 +1,32 @@
+@use 'sass:color';
+@use 'sass:math';
+@use '@/styles/palette' as palette;
+
+@function channels($value) {
+    @return math.div(color.channel($value, 'red'), 255)
+        math.div(color.channel($value, 'green'), 255)
+        math.div(color.channel($value, 'blue'), 255);
+}
+
+// The overlay runs after tone mapping, so it uses the same display colours as Layers.
+:export {
+    aurylene: channels(palette.$primary-accent-3);
+    highlight: channels(palette.$primary-accent-7);
+    butterfly: channels(palette.$primary-accent-4);
+    relation: channels(palette.$primary-accent-2);
+    unlock: channels(palette.$primary-accent-1);
+}
+
+.keys {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+
+    img {
+        position: absolute;
+        width: 48px;
+        height: 48px;
+        translate: -50% -50%;
+    }
+}

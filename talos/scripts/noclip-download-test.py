@@ -36,6 +36,26 @@ class Downloads(unittest.TestCase):
     def ranges(self, url, start, length):
         return self.parts[int(url.rsplit('/', 1)[1])][start:start + length]
 
+    def test_split_zip64_locator_uses_the_full_archive_offset(self):
+        data = io.BytesIO()
+        # Force a ZIP64 central directory with ordinary local entries.
+        with patch.object(zipfile, 'ZIP_FILECOUNT_LIMIT', 1):
+            with zipfile.ZipFile(data, 'w') as archive:
+                archive.writestr('test.chk', self.payload)
+                archive.writestr('another.chk', b'ok')
+        raw = data.getvalue()
+        self.parts = [raw[:40], raw[40:100], raw[100:]]
+        manifest = json.loads(self.links.read_text())
+        manifest['proxy_rsps'][0]['get_latest_game_rsp']['pkg']['packs'][-1]['package_size'] = len(self.parts[-1])
+        self.links.write_text(json.dumps(manifest))
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            reader = downloader.SplitZip(self.links, self.root / 'cache', 1024)
+            self.addCleanup(reader.close)
+            entry = reader.select('test.chk')
+            self.assertEqual(entry.header_offset, 0)
+            reader.extract(entry, self.root / 'install')
+            self.assertEqual((self.root / 'install' / 'test.chk').read_bytes(), self.payload)
+
     def test_split_extract_resume_and_refuse_overwrite(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)

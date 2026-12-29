@@ -1,6 +1,7 @@
 // Global type declarations
 declare global {
     const __ASSETS_HOST: string;
+    const __APP_VERSION__: string;
     const __LAYER_INDEX__: Record<string, string> | null;
     const __LAYER_GEOMETRY__: Record<string, [terrain: string, landmark?: string]> | null;
     const __TILE_VERSIONS__: Readonly<Partial<Record<'clips' | 'satellite', Readonly<Record<string, string>>>>>;

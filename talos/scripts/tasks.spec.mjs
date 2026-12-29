@@ -1080,7 +1080,16 @@ test('CI check builds all targets after preparing types only once and covers sta
     assert.deepEqual(f.calls.filter(({ args }) => args.includes('./scripts/build-markers.mjs'))
         .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
-    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 7);
+    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 10);
+    assert.ok(f.calls.some(({ args }) =>
+        args.includes('@opendfieldmap/ganglia') && args.includes('tsc'),
+    ));
+    assert.ok(f.calls.some(({ args }) =>
+        args.includes('@opendfieldmap/ganglia') && args.includes('test'),
+    ));
+    assert.ok(f.calls.some(({ args }) =>
+        args.includes('@atlos/world') && args.includes('tsconfig.worker.json'),
+    ));
     assert.ok(f.calls.some(({ args }) => args.includes('@atlos/layers') && args.includes('test')));
     assert.equal(
         f.calls.filter(({ args }) => args.includes('vitest')).length,
@@ -1106,7 +1115,9 @@ test('ci-build prepares map data once and stops before building when type checki
         .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
-    assert.equal(typeChecks.length, 7);
+    assert.equal(typeChecks.length, 10);
+    for (const required of ['@endfield/noclip-packer', '@opendfieldmap/ganglia', 'tsconfig.worker.json'])
+        assert.ok(typeChecks.some(({ args }) => args.includes(required)));
     assert.ok(typeChecks.some(({ args }) => args.includes('apps/layers')));
     assert.equal(f.calls.some(({ args }) => args.includes('vite')), false);
 });

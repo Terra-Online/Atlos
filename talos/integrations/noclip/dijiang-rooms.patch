@@ -1,0 +1,228 @@
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 7d47509a..a2bc066e 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -1668,5 +1668,5 @@ export class MeshSelector {
+ 		const visibility = this.#stream.visibility;
+ 		const distanceSquared = x * x + y * y + z * z;
+-		if (distanceSquared <= (radius + 16) ** 2) {
++		if (distanceSquared <= (radius + visibility.nearPrefetch) ** 2) {
+ 			return false;
+ 		}
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 65fdba38..9ad3c5d6 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -189,5 +189,5 @@ interface ShardRange {
+ export class StreamManager {
+ 	/** Last visible-depth feedback for scheduling scene data. */
+-	readonly visibility = new StreamVisibility();
++	readonly visibility: StreamVisibility;
+ 	readonly options: StreamOptions;
+ 	readonly stats: StreamStats = {
+@@ -282,4 +282,5 @@ export class StreamManager {
+ 	constructor(pkg: ViewerPackage, pool: DecodePool, handlers: ResidencyHandlers, options: StreamOptions) {
+ 		this.#package = pkg;
++		this.visibility = new StreamVisibility(pkg.manifest.scene?.id);
+ 		this.#pool = pool;
+ 		this.#handlers = handlers;
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 96b418a8..dec812a3 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -216,4 +216,52 @@ it('does not stretch brief gaps across repeated traversals of the same depth sam
+ });
+ 
++it('limits near prefetch in a settled Dijiang room and restores it on motion or a gap', () => {
++	const camera = new Camera();
++	const ship = new StreamVisibility('base01_lv001');
++	const field = new StreamVisibility('map02_lv002');
++	const wall = sample(camera, 500);
++	wall.depth.fill(camera.near / 4);
++	for (const vis of [ship, field]) {
++		vis.update(camera, null, true, 0, undefined, 1);
++		vis.update(camera, wall, false, 510, undefined, 1);
++	}
++	assert.equal(ship.nearPrefetch, ship.horizon);
++	assert.ok(ship.nearPrefetch < 16);
++	assert.equal(field.nearPrefetch, 16);
++	camera.position[0] += 1;
++	ship.update(camera, wall, false, 525, undefined, 1);
++	assert.equal(ship.nearPrefetch, 16);
++	const window = sample(camera, 840);
++	window.depth.fill(camera.near / 4);
++	window.depth[0] = 0;
++	ship.update(camera, window, false, 850, undefined, 1);
++	assert.equal(ship.nearPrefetch, 16);
++});
++
++it('checks a ship window against the planet shell only while the depth result is trustworthy', () => {
++	const camera = new Camera();
++	const ship = new StreamVisibility('base01_lv001');
++	const field = new StreamVisibility();
++	const window = sample(camera, 500);
++	window.depth[0] = 0;
++	const planet: [number, number, number] = [0, 0, 10000];
++	ship.update(camera, window, false, 520);
++	field.update(camera, window, false, 520);
++	assert.equal(ship.skySphere(planet, 500), false);
++	assert.equal(field.skySphere(planet, 500), true);
++	// Same snapshot, wider atmosphere, or an eye inside the shell.
++	assert.equal(ship.skySphere(planet, 8000), true);
++	assert.equal(ship.skySphere([0, 0, 10], 500), true);
++	const centre = sample(camera, 580);
++	centre.depth[8 * 16 + 8] = 0;
++	ship.update(camera, centre, false, 590);
++	assert.equal(ship.skySphere(planet, 500), true);
++	ship.update(camera, window, false, 620);
++	assert.equal(ship.skySphere(planet, 500), false);
++	camera.yaw += 1;
++	ship.update(camera, window, false, 630);
++	assert.equal(ship.skySphere(planet, 500), true);
++});
++
+ it('lets the foreground settle before sky fetches and falls back when feedback is unavailable', () => {
+ 	const camera = new Camera();
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 9d11afa5..82f28c18 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -18,4 +18,5 @@ const MIP_REVIEW_MS = 1000;
+ const RECEIVER_COLS = 6;
+ const RECEIVER_ROWS = 4;
++const MAX_FEEDBACK_MOTION = 6;
+ 
+ /**
+@@ -24,4 +25,6 @@ const RECEIVER_ROWS = 4;
+  */
+ export class StreamVisibility {
++	readonly #ship: boolean;
++	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
+ 	/** Longest possible visible distance from the current eye, in metres. */
+ 	horizon = Infinity;
+@@ -40,4 +43,5 @@ export class StreamVisibility {
+ 	#settled = false;
+ 	#farthest = Infinity;
++	#firstOpening = 0;
+ 	#motion = 0;
+ 	#padding = 0;
+@@ -57,4 +61,17 @@ export class StreamVisibility {
+ 	#sampling = false;
+ 
++	constructor(scene?: string) {
++		this.#ship = scene === 'base01_lv001';
++	}
++
++	/**
++	 * Dijiang's adjacent cabins can be within the ordinary prefetch radius.
++	 * Only shorten it when every screen cell ends closer than that radius.
++	 * The selector still retains potential casters and every resident draw.
++	 */
++	get nearPrefetch(): number {
++		return this.#ship && !this.pending && !this.cruising && !this.#reviewing ? Math.min(16, this.horizon) : 16;
++	}
++
+ 	/** A stationary camera also needs a traversal when a deferred choice matures. */
+ 	get awaitingFeedback(): boolean {
+@@ -174,5 +191,5 @@ export class StreamVisibility {
+ 		// a zoom can reveal objects outside the old depth footprint without
+ 		// changing either the eye or the forward vector.
+-		if (motion > 6 || facing < 0.9998 || Math.abs(scaleY * tangent - 1) > 0.001) {
++		if (motion > MAX_FEEDBACK_MOTION || facing < 0.9998 || Math.abs(scaleY * tangent - 1) > 0.001) {
+ 			this.#sample = null;
+ 			this.pending = false;
+@@ -190,4 +207,5 @@ export class StreamVisibility {
+ 		if (this.#sample !== depth) {
+ 			this.#sample = depth;
++			this.#rayWindow = null;
+ 			this.#receivedAt = now;
+ 			this.#scaleX = Math.hypot(matrix[0], matrix[4], matrix[8]);
+@@ -195,8 +213,11 @@ export class StreamVisibility {
+ 			this.#hasReceivers = false;
+ 			let farthest = 1;
+-			for (const z of depth.depth) {
++			const cells = depth.depth;
++			for (let i = 0; i < cells.length; i++) {
++				const z = cells[i];
+ 				if (z < farthest) {
+ 					farthest = z;
+ 					if (z <= 0) {
++						this.#firstOpening = i;
+ 						break;
+ 					}
+@@ -346,4 +367,31 @@ export class StreamVisibility {
+ 	}
+ 
++	/**
++	 * Whether a ship window could show the ray planet's outermost shell.
++	 * Reuse the existing depth feedback until the shell or camera cone changes.
++	 * Never use this result to hide an integrated texture.
++	 */
++	skySphere(centre: Vec3, radius: number): boolean {
++		const sample = this.#sample;
++		if (!this.#ship || !sample) return true;
++		if (Number.isFinite(this.#farthest)) return false;
++		const cached = this.#rayWindow;
++		if (
++			cached && cached.centre === centre && cached.radius === radius &&
++			(cached.open || cached.padding >= this.#padding)
++		) {
++			return cached.open;
++		}
++		const x = centre[0] - sample.eye[0];
++		const y = centre[1] - sample.eye[1];
++		const z = centre[2] - sample.eye[2];
++		const distance = Math.hypot(x, y, z);
++		// Match rayInView's angular margin and cover any valid readback displacement.
++		const extent = (radius + MAX_FEEDBACK_MOTION) / distance + 0.005;
++		const open = extent >= 1 || this.skyDisc([x / distance, y / distance, z / distance], extent);
++		this.#rayWindow = { centre, radius, padding: this.#padding, open };
++		return open;
++	}
++
+ 	/**
+ 	 * a patch of sky through a window need not include an entire planet.
+@@ -371,5 +419,6 @@ export class StreamVisibility {
+ 		const dx = (2 * blockSize) / (sourceWidth * this.#scaleX);
+ 		const dy = (2 * blockSize) / (sourceHeight * this.#scaleY);
+-		for (let i = 0; i < depth.length; i++) {
++		// The horizon reduction already proved the prefix fully covered.
++		for (let i = this.#firstOpening; i < depth.length; i++) {
+ 			if (depth[i] > 0) {
+ 				continue;
+diff --git a/apps/noclip/viewer/src/viewer/sky-textures.ts b/apps/noclip/viewer/src/viewer/sky-textures.ts
+index 5f59c754..f263c3df 100644
+--- a/apps/noclip/viewer/src/viewer/sky-textures.ts
++++ b/apps/noclip/viewer/src/viewer/sky-textures.ts
+@@ -75,11 +75,11 @@ export const updateSkyTextures = (
+ 
+ 	// Depth feedback can lag a turn. Keep already integrated textures bound;
+-	// only suppress speculative downloads when every pixel has a nearer surface.
+-	const sky = (id: number | null, radius?: number) => {
++	// only suppress speculative downloads while the opening misses the body.
++	const sky = (id: number | null, radius?: number, visible = look.skyVisible) => {
+ 		if (id === null) {
+ 			return null;
+ 		}
+ 		const priority = 80;
+-		if (!look.skyVisible && textures.integrated(id) === 0) {
++		if (!visible && textures.integrated(id) === 0) {
+ 			// A window frame can hide the sky mid-transfer. Finish only the
+ 			// tail already in flight while the view still selects this body.
+@@ -108,4 +108,8 @@ export const updateSkyTextures = (
+ 		skyDisc: (direction, radius) => stream.visibility.skyDisc(direction, radius),
+ 	});
++	const ray = look.celestial.ray;
++	const admitRay = !look.skyVisible || !ray || celestialIds.rayClouds === null ||
++		textures.integrated(celestialIds.rayClouds) > 0 ||
++		stream.visibility.skySphere(ray.center, Math.max(ray.radius, ray.topRadius, ray.cloudRadius));
+ 	const radius = (slot: CelestialTextureSlot) => {
+ 		if (slot === 'nebula') {
+@@ -123,5 +127,6 @@ export const updateSkyTextures = (
+ 		cloud,
+ 		flowNoise: flowNoise?.binding ?? null,
+-		celestial: (slot) => sky(celestialIds[slot], radius(slot)),
++		celestial: (slot) =>
++			sky(celestialIds[slot], radius(slot), look.skyVisible && (admitRay || !slot.startsWith('ray'))),
+ 	});
+ 	targets.post.setLensFlareTextures((id) => whole(id, '2d'));

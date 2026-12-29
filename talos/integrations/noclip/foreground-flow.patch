@@ -1,0 +1,165 @@
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 57d0165f..87900eda 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -94,6 +94,13 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 	selector.run({ ...view, terrainFeedback: { terrainVisible: () => true } }, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3, 4]);
+ 	requests.length = 0;
++	const opening = { ...view, foregroundPending: true };
++	selector.run(opening, options, null);
++	assert.deepEqual(requests, [0, 3]);
++	requests.length = 0;
++	selector.run({ ...opening, terrainFeedback: { terrainVisible: (id) => id === 0 } }, options, null);
++	assert.deepEqual(requests, [0, 1, 2, 3]);
++	requests.length = 0;
+ 	selector.run(view, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3, 4]);
+ });
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 29298174..9a6385b1 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -85,7 +85,7 @@ export interface SelectionView {
+ 	planes: Plane[];
+ 	/** Main-pass terrain coverage. Absent in CPU-only selection. */
+ 	terrainFeedback?: Pick<MipSteps, 'terrainVisible'> | null;
+-	/** Wait for nearby occluders before a splat page pins its layer textures. */
++	/** While foreground meshes load, require positive terrain coverage before pinning layer textures. */
+ 	foregroundPending?: boolean;
+ 	/** viewport pixel factor, see {@link Camera.pixelFactor} */
+ 	pixelFactor: number;
+@@ -895,7 +895,10 @@ export class Selector {
+ 		let detail: ContentItem | null = null;
+ 		if (inView && options.terrainSplat && node.terrainSplat !== null && distance < DETAIL_DISTANCE) {
+ 			const blob = node.terrainSplat.blob;
+-			if ((!view.foregroundPending && visible !== false) || this.#stream.isReady(blob)) {
++			// A sampled tile can start the second round trip for its layer
++			// textures while nearby meshes load. Without valid coverage,
++			// preserve the ordinary wait for foreground occluders.
++			if (visible === true || (!view.foregroundPending && visible !== false) || this.#stream.isReady(blob)) {
+ 				detail = this.#stream.want(blob, priority);
+ 			}
+ 		}
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 95c69c50..9ac10f55 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -113,6 +113,7 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 	const reads: string[] = [];
+ 	const limits: number[] = [];
+ 	const transfers = new Map<string, ByteRange['progress']>();
++	const finish = new Map<string, () => void>();
+ 	const blobs = entries.map(([, kind, length], i) => ({
+ 		kind, codec: BlobCodec.None, archive: i + 1, offset: 0, length, rawLength: length,
+ 	}));
+@@ -124,8 +125,9 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 			batch: MiB / 2, focusMs: 100, foregroundMs: 1400,
+ 		},
+ 		limitRequests: count => { limits.push(count); },
+-		readRanges: (path, ranges, signal) => new Promise((_, reject) => {
++		readRanges: (path, ranges, signal) => new Promise((resolve, reject) => {
+ 			reads.push(path);
++			finish.set(path, () => resolve(ranges.map((range) => new Uint8Array(range.length))));
+ 			transfers.set(path, ranges[0].progress);
+ 			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+ 		}),
+@@ -147,9 +149,50 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 		priorities.forEach((priority, i) => stream.want(i, priority));
+ 		stream.update({ coarseAnchor: () => null });
+ 	};
+-	return { stream, reads, limits, draw, transfers };
++	return { stream, reads, limits, draw, transfers, finish };
+ }
+ 
++it('starts at full capacity and adjusts outstanding bytes only after a network sample', async (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw, finish } = queuedStream(
++		Array.from({ length: 16 }, (_, i) => [String(i), BlobKind.Geometry, 2 ** 20]),
++	);
++	const tick = () => draw(...Array.from({ length: 16 }, (_, i) => 20 - i));
++	try {
++		stream.visibility.pending = true;
++		tick();
++		assert.equal(reads.length, 6);
++		// Even a late first response should refill the whole window.
++		now = 500;
++		finish.get(reads[0])!();
++		await setImmediate();
++		tick();
++		assert.equal(stream.stats.requestsInFlight, 6);
++		// On a slow link let current reads finish before admitting more.
++		now = 900;
++		finish.get(reads[1])!();
++		await setImmediate();
++		tick();
++		assert.equal(stream.stats.requestsInFlight, 5);
++		assert.equal(reads.length, 7);
++		stream.visibility.pending = false;
++		tick();
++		assert.equal(stream.stats.requestsInFlight, 8);
++		// A burst restores overlap while still opening.
++		now = 980;
++		for (const key of reads.slice(2, 5)) finish.get(key)!();
++		await setImmediate();
++		now = 1050;
++		finish.get(reads[5])!();
++		await setImmediate();
++		tick();
++		assert.equal(reads.length, 16);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('overlaps large detail ranges after flight without overriding the guarded stream budget', () => {
+ 	for (const guarded of [false, true]) {
+ 		const { stream, reads, limits, draw } = queuedStream([
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 55385372..647fb0f9 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -783,13 +783,24 @@ export class StreamManager {
+ 	 */
+ 	#readWindow(): number {
+ 		const window = this.#rangeWindow;
+-		if (this.visibility.pending) return window?.foreground ?? REQUEST_BYTES * (this.#openingRequests ? 2 : 1);
++		if (this.visibility.pending) {
++			if (!window) return REQUEST_BYTES * (this.#openingRequests ? 2 : 1);
++			// Fill the first wave immediately. After a delivery sample, avoid
++			// queueing a full window of meshes ahead of late visible surfaces
++			// when that window would take seconds to drain.
++			if (!this.#openingRequests || !this.#deliveryRate) return window.foreground;
++			return Math.min(window.foreground, Math.max(window.foreground / 2, this.#deliveryRate * 0.65));
++		}
+ 		const minimum = window?.detail ?? REQUEST_BYTES * 3;
+ 		if (!this.#openingRequests) return minimum;
+ 		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
+ 		const target = Math.max(1.3 * this.stats.downloadedBytes / seconds, this.#deliveryRate * 0.9);
+ 		const ceiling = window?.burst ?? this.#openingRequests * 384 * 1024;
+-		return Math.max(minimum, Math.min(ceiling, target));
++		// A slow opening still needs room for one large texture and its
++		// neighbours. After first idle, return to the ordinary detail budget.
++		const floor = window && this.#deliveryRate > 0 && this.#deliveryRate < 18 * 2 ** 20
++			? Math.min(minimum, 8 * 2 ** 20) : minimum;
++		return Math.max(floor, Math.min(ceiling, target));
+ 	}
+ 
+ 	/**
+@@ -997,11 +1008,14 @@ export class StreamManager {
+ 			signal.throwIfAborted();
+ 			this.stats.requests++;
+ 			const parts = await this.#package.source.readRanges(shard.path, missing, signal);
++			// Initial setup and the first round trip say little about the
++			// available throughput. Start the sample at the first response.
++			const now = performance.now();
++			if (this.#rangeWindow && !this.stats.downloadedBytes) this.#recentAt = now;
+ 			for (const bytes of parts) {
+ 				this.stats.downloadedBytes += bytes.byteLength;
+ 				this.#recentBytes += bytes.byteLength;
+ 			}
+-			const now = performance.now();
+ 			const elapsed = now - this.#recentAt;
+ 			if (elapsed >= 125) {
+ 				const rate = this.#recentBytes * 1000 / elapsed;

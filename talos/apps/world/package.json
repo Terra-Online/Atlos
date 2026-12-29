@@ -6,12 +6,17 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5176",
     "build": "node ../../scripts/world.mjs build",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
-    "@endfield-noclip/package-format": "workspace:*",
-    "@endfield-noclip/viewer": "workspace:*",
-    "@opendfieldmap/ganglia": "file:../../vendor/ganglia/opendfieldmap-ganglia-0.1.0-alpha.77.tgz"
+    "@endfield/noclip-format": "workspace:*",
+    "@endfield/noclip-viewer": "workspace:*",
+    "@fontsource-variable/noto-sans-arabic": "5.3.1",
+    "@fontsource-variable/noto-sans-devanagari": "5.3.2",
+    "@fontsource-variable/noto-sans-kr": "5.3.2",
+    "@fontsource-variable/noto-sans-thai": "5.3.1",
+    "@opendfieldmap/ganglia": "workspace:*",
+    "core-js": "3.52.0"
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.74",

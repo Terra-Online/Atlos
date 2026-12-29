@@ -24,7 +24,7 @@ import { noScenes, type Scene } from '@/services/heatmap/scenes';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
 import { useHasPendingWelcomeGuide } from '@/store/userGuide';
 import { useLocatorStore } from '@/store/locator';
-import { useUIVisibility } from '@/pages/uiOverlay/useUIVisibility';
+import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
 import { observeProgressStorage } from '@/store/userRecord';
 import { useHistoryStore } from '@/store/history';
 import useRegion from '@/store/region';

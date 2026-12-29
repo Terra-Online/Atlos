@@ -1,0 +1,115 @@
+@use '@/styles/palette.scss' as *;
+@use '@/styles/curves.scss' as *;
+@use '@/styles/size.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --settings-section-text: #{$grey-1};
+    --settings-trigger-border: #{rgba($grey-1, 0.75)};
+}
+:root[data-theme='dark'] {
+    --settings-section-text: #{$white-1};
+    --settings-trigger-border: #{rgba($white-1, 0.75)};
+}
+
+.settingsList {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+.settingsSection {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.sectionHeader {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+.sectionTitle {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    font-family: 'Novecento DemiBold', 'Novecento Cyrillic DemiBold', 'Novecento Vietnamese DemiBold', 'HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    letter-spacing: -.3px;
+    color: var(--settings-section-text);
+    unicode-bidi: plaintext;
+    transition: color .35s $adagio-curve;
+}
+.sectionHint {
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.25;
+    font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    letter-spacing: -.2px;
+    color: var(--settings-section-text);
+    overflow-wrap: break-word;
+    hyphens: auto;
+    unicode-bidi: plaintext;
+    transition: color .35s $adagio-curve;
+}
+
+.triggerGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 0.5rem;
+    position: relative;
+    &::before, &::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        width: 3px;
+        border-radius: 1px;
+        height: 99%;
+        background-color: var(--settings-trigger-border);
+        transition: background-color .35s $adagio-curve;
+    }
+    &::after {
+        left: calc(50% + 4px);
+    }
+    .triggerRow {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 0.2rem 0;
+        padding-left: 0.5rem;
+    }
+    .settingsTrigger {
+        gap: 0.4rem;
+
+        // Target the internal label of the Trigger component
+        // This relies on the internal structure of Trigger (label is the last div)
+        > div:last-child {
+            flex: 1 1 auto;
+            min-width: 0;
+            user-select: none;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--settings-section-text);
+            line-height: 1.2;
+            overflow-wrap: anywhere;
+        }
+    }
+}
+
+.shortcutLabel {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--settings-section-text);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    user-select: none;
+    transition: color .35s $adagio-curve;
+}
+
+@media (max-width: $smallmobile-bp) {
+    .triggerGrid {
+        grid-template-columns: 1fr;
+        &::after {
+            display: none;
+        }
+    }
+}

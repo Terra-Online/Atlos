@@ -17,6 +17,8 @@ export default [
       '**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**',
       '.pages-dist/**', '.cache/**', '.vite/**', '**/.wrangler/**',
       'performance/**', 'public/**', 'originData/**',
+      // Ganglia owns its stricter native TypeScript lint configuration.
+      'packages/ganglia/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
       'apps/layers/.dial-runtime/**', '.local/**',
     ],
@@ -105,14 +107,13 @@ export default [
   { files: ['apps/layers/scripts/{extract,region}/*.mjs'], languageOptions: { parser: tseslint.parser } },
   ...['intel', 'user-hub', 'world'].map((app) => ({
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
-    languageOptions: { parserOptions: { project: [`./apps/${app}/${app === 'world' ? 'tsconfig.eslint' : 'tsconfig'}.json`] } },
+    languageOptions: { parserOptions: { project: [`./apps/${app}/tsconfig.json`, ...(app === 'world' ? ['./apps/world/tsconfig.worker.json'] : [])] } },
   })),
   { files: ['apps/layers/src/**/*.{ts,tsx}', 'apps/layers/vite.config.ts'], languageOptions: { parserOptions: { project: ['./apps/layers/tsconfig.json'] } } },
   // The Node harness loads browser modules through runtime stubs outside the app's TS project.
   { ...tseslint.configs.disableTypeChecked, files: ['apps/layers/test/**/*.ts'], languageOptions: {
     ...tseslint.configs.disableTypeChecked.languageOptions, globals: globals.node,
   } },
-  { files: ['apps/world/server/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
   { ...tseslint.configs.disableTypeChecked, files: ['functions/**/*.ts'] },
   { files: ['functions/**/*.ts'], languageOptions: { globals: { ...globals.worker, HTMLRewriter: 'readonly' } } },
   ...['oem-relink', 'oem-search'].map((worker) => ({

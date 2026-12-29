@@ -162,3 +162,10 @@ It records first-frame catalog and native font upgrade timings at 10 Mbps and
 70 ms latency with delayed HK/JP font responses. It checks superseded requests,
 page reloads, and frames containing pending font aliases. Both harnesses isolate their Vite
 dependency caches from the development server; outputs remain under `.cache`.
+
+World serves content-hashed fonts from its own origin. With the originals
+present, its build uses a separate `.cache/world-fonts/v1/` index and a single
+base shard per face. It includes the viewer controls, language picker, shared
+UI and the localized region names and abbreviations. Without originals, a
+verified shared cache can supply the broader UI and label shards. The same
+locking, invalidation and file verification apply to both caches.

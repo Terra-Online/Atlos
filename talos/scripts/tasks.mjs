@@ -50,8 +50,8 @@ const help = `Usage: pnpm <command> [options]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
   node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
-  type-check [--app main|intel|user-hub|layers|world|relink|search]
-  run test    [--app main|intel|user-hub|layers|world|relink|scripts]
+  type-check [--app main|intel|user-hub|layers|world|extractor|ganglia|relink|search]
+  run test    [--app main|intel|user-hub|layers|world|ganglia|relink|scripts]
   data        prepare|check|overrides|intel|locale|tile-coverage|markers|marker-diff|search-index|relink-preview|seo
   data fonts  (generate shared immutable shards for all apps)
 Common: --channel prod|beta, --dry-run, --help
@@ -172,9 +172,9 @@ export const parseTask = (argv, env = process.env) => {
         throw new Error('--dist-dir requires a single target.');
     const allowedApps =
         command === 'type-check'
-            ? ['all', ...Object.keys(apps), 'world', 'search', 'relink']
+            ? ['all', ...Object.keys(apps), 'world', 'extractor', 'ganglia', 'search', 'relink']
             : command === 'test'
-              ? ['all', ...Object.keys(apps), 'world', 'relink', 'scripts']
+              ? ['all', ...Object.keys(apps), 'world', 'ganglia', 'relink', 'scripts']
               : ['all', ...Object.keys(apps), 'world'];
     if (values.app && !allowedApps.includes(values.app)) {
         throw new Error(`Unknown app: ${values.app}`);

@@ -27,6 +27,10 @@ pnpm dev:user-hub
 
 The main dev server proxies the selected app at `/intel/` or `/me/`.
 
+For World setup, routing, renderer integration and deployment, start at
+[the World guide](docs/world.md). For standalone solver development, see
+[Ganglia](packages/ganglia/README.md).
+
 ## Build and check
 
 ```sh
@@ -127,6 +131,9 @@ pnpm worker search deploy
 
 `pnpm data --help` lists individual tasks. Unknown CLI values are rejected;
 `--` separators are accepted.
+
+For private map, font and icon prerequisites, follow
+[local asset setup](docs/local-assets.md).
 
 Development and builds check existing coverage snapshots. If they differ,
 sync the matching Atlos-assets revision before regenerating any map data.

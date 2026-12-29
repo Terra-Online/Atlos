@@ -1,0 +1,245 @@
+diff --git a/apps/noclip/viewer/src/render/core/frame-core.ts b/apps/noclip/viewer/src/render/core/frame-core.ts
+index 61dcd1fa..39e50105 100644
+--- a/apps/noclip/viewer/src/render/core/frame-core.ts
++++ b/apps/noclip/viewer/src/render/core/frame-core.ts
+@@ -10,7 +10,7 @@ import tgpu, { d, std } from 'typegpu';
+ 
+ import { BLOCK_SLOT_BITS } from '../../content/instance-rows.ts';
+ 
+-import { FrameSchema } from './frame-schema.ts';
++import { FrameSchema, SHADOW_PATTERN_SIZE } from './frame-schema.ts';
+ import {
+ 	GBUFFER_NO_LIT_DECALS,
+ 	GBUFFER_VALID,
+@@ -496,6 +496,21 @@ export const fadeOpacity = tgpu.fn(
+ 	return d.f32(std.select(code, code - d.u32(128), code >= d.u32(128))) / 128;
+ });
+ 
++/** Screen-space coverage follows TAA. Shadow texels must follow their world-space grid even during flight. */
++export const coverageNoise = tgpu.fn(
++	[d.vec2f, d.f32],
++	d.f32,
++)((px, scale) => {
++	'use gpu';
++	const frame = frameLayout.$.frame;
++	if (frame.params.w < 0) {
++		const world = std.add(px, d.vec2f(frame.viewRight.w, frame.viewUp.w));
++		const cell = std.fract(std.mul(world, 1 / SHADOW_PATTERN_SIZE));
++		return gradientNoise(std.mul(cell, SHADOW_PATTERN_SIZE * scale));
++	}
++	return gradientNoise(std.add(std.mul(px, scale), d.vec2f(frame.params.w)));
++});
++
+ /**
+  * dithered cross-fade discard test for HLOD/detail transitions.
+  *
+@@ -511,7 +526,7 @@ export const fadeDiscard = tgpu.fn(
+ 	if (code === 0) {
+ 		return false;
+ 	}
+-	const n = gradientNoise(std.add(px, d.vec2f(frameLayout.$.frame.params.w)));
++	const n = coverageNoise(px, 1);
+ 	if (code < d.u32(128)) {
+ 		return n >= d.f32(code) / 128;
+ 	}
+diff --git a/apps/noclip/viewer/src/render/core/frame-schema.ts b/apps/noclip/viewer/src/render/core/frame-schema.ts
+index fb72e890..297f2d89 100644
+--- a/apps/noclip/viewer/src/render/core/frame-schema.ts
++++ b/apps/noclip/viewer/src/render/core/frame-schema.ts
+@@ -7,6 +7,9 @@
+ 
+ import { d } from 'typegpu';
+ 
++/** Keep gradient-noise coordinates small even in distant world cells. */
++export const SHADOW_PATTERN_SIZE = 512;
++
+ /** GPU schema of the per-pass `Frame` uniform block */
+ export const FrameSchema = d.struct({
+ 	// #region camera
+@@ -14,7 +17,7 @@ export const FrameSchema = d.struct({
+ 	viewProj: d.mat4x4f,
+ 	/** camera world position (f32, for world-space lookups only), w = time (s) */
+ 	eye: d.vec4f,
+-	/** the camera's unit forward, right and up vectors, w unused */
++	/** the camera's unit forward, right and up vectors. Sun passes store the shadow texel origin in right.w and up.w */
+ 	viewForward: d.vec4f,
+ 	viewRight: d.vec4f,
+ 	viewUp: d.vec4f,
+@@ -45,7 +48,7 @@ export const FrameSchema = d.struct({
+ 	terrain: d.vec4f,
+ 	/** x = wireframe, y = debug view, z, w reserved */
+ 	flags: d.vec4u,
+-	/** x = outline threshold (m), y = material mip bias, z = indirectDiffuseFactor, w = TAA jitter phase */
++	/** x = outline threshold (m), y = material mip bias, z = indirectDiffuseFactor, w = TAA jitter phase (-1 for sunlight) */
+ 	params: d.vec4f,
+ 	// #endregion
+ 	// #region shadows
+diff --git a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
+index 12cfe3bf..c37fa39c 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
+@@ -6,9 +6,9 @@ import { TERRAIN_HOLE_BIT } from '@endfield/noclip-format/terrain';
+ import { deriveEnvironment } from '../../environment/derive.ts';
+ import { wetnessParams } from '../../environment/wetness.ts';
+ import { Camera } from '../../scene/camera.ts';
+-import { FRAME_UNIFORM_BYTES, FrameOffsets } from '../core/frame-schema.ts';
++import { FRAME_UNIFORM_BYTES, FrameOffsets, SHADOW_PATTERN_SIZE } from '../core/frame-schema.ts';
+ 
+-import { type FrameUniformInputs, writeFrameUniforms } from './frame-uniform-writer.ts';
++import { type FrameUniformInputs, writeFrameUniforms, writeShadowFrame } from './frame-uniform-writer.ts';
+ 
+ const inputs = (patch: Partial<FrameUniformInputs> = {}): FrameUniformInputs => {
+ 	const camera = new Camera();
+@@ -121,3 +121,27 @@ describe('writeFrameUniforms', () => {
+ 		);
+ 	});
+ });
++
++it('keeps the sun cutout pattern fixed across camera jitter and snapped light movement', () => {
++	const sun = new Float32Array(FRAME_UNIFORM_BYTES / 4);
++	const matrix = new Float32Array(16);
++	const phase = (x: number, y: number, jitterPhase: number) => {
++		const main = write({ jitterPhase }).f32;
++		// At 128 texels per metre, this fixed receiver projects oppositely
++		// to the moving light origin. Cross the pattern seam on both axes.
++		writeShadowFrame(sun, main, matrix, new Float64Array([x / 128, y / 128, 0, 8]), 2048);
++		assert.equal(main[FrameOffsets.params + 1], -1);
++		assert.equal(main[FrameOffsets.params + 3], jitterPhase);
++		assert.equal(sun[FrameOffsets.params + 1], 0);
++		assert.equal(sun[FrameOffsets.params + 3], -1);
++		return [
++			(1024 - x + sun[FrameOffsets.viewRight + 3]) % SHADOW_PATTERN_SIZE,
++			(1024 + y + sun[FrameOffsets.viewUp + 3]) % SHADOW_PATTERN_SIZE,
++		];
++	};
++	assert.deepEqual(phase(511, -511, 1), phase(512, -513, 7));
++
++	writeShadowFrame(sun, write({ jitterPhase: 3 }).f32, matrix);
++	assert.equal(sun[FrameOffsets.params + 3], 0);
++	assert.equal(sun[FrameOffsets.params + 1], 0);
++});
+diff --git a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
+index 57ce4e12..e3a5a464 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
+@@ -9,7 +9,7 @@ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+ import type { Environment } from '../../environment/environment.ts';
+ import type { Camera } from '../../scene/camera.ts';
+-import { FrameOffsets } from '../core/frame-schema.ts';
++import { FrameOffsets, SHADOW_PATTERN_SIZE } from '../core/frame-schema.ts';
+ import { DEBUG_VIEWS, type DebugView } from '../core/settings.ts';
+ import type { LocalLightFrame } from '../lighting/local-lights.ts';
+ import type { ReflectionProbeFrame } from '../lighting/reflection-probes.ts';
+@@ -221,3 +221,25 @@ export const writeFrameUniforms = (f32: Float32Array, u32: Uint32Array, inputs:
+ 		f32.set(inputs.revealRadii, FrameOffsets.renderSize + 2);
+ 	}
+ };
++
++/** The shadow target has its own resolution. Never inherit the camera's TAA phase or mip bias. */
++export function writeShadowFrame(
++	out: Float32Array,
++	main: Float32Array,
++	matrix: Float32Array,
++	fit?: Float64Array,
++	width?: number,
++): void {
++	out.set(main);
++	out.set(matrix, FrameOffsets.viewProj);
++	out[FrameOffsets.params + 1] = 0;
++	out[FrameOffsets.params + 3] = 0;
++	if (!fit || !width) return;
++
++	// Shadow maps use +x across the light and -y down the screen. The fit
++	// is already snapped, so subtracting the eye must not shift the pattern.
++	const texels = width / (2 * fit[3]);
++	out[FrameOffsets.viewRight + 3] = (Math.round(fit[0] * texels) - width / 2) % SHADOW_PATTERN_SIZE;
++	out[FrameOffsets.viewUp + 3] = (Math.round(-fit[1] * texels) - width / 2) % SHADOW_PATTERN_SIZE;
++	out[FrameOffsets.params + 3] = -1;
++}
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+index 58f7b04c..6b62b722 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+@@ -14,9 +14,10 @@ import {
+ 	listRow,
+ 	listFade,
+ 	fadeDiscard,
++	coverageNoise,
+ 	rowBasis,
+ } from '../../core/frame-core.ts';
+-import { gradientNoise, octDecode } from '../../core/shader-math.ts';
++import { octDecode } from '../../core/shader-math.ts';
+ 
+ import {
+ 	meshInstancesLayout,
+@@ -368,10 +369,7 @@ export const fsCutoutDepth = tgpu.fragmentFn({
+ 			scaled *= std.select(masking.w, masking.x, (bits & d.u32(DITHER_MASK_RED)) !== d.u32(0));
+ 		}
+ 		const alpha = std.pow(std.saturate(scaled), dither.y);
+-		if (
+-			alpha - gradientNoise(std.add(std.mul(input.position.xy, dither.z), d.vec2f(frame.params.w))) <
+-			1e-5
+-		) {
++		if (alpha - coverageNoise(input.position.xy, dither.z) < 1e-5) {
+ 			std.discard();
+ 		}
+ 	} else if (texel.w < look.tint.w) {
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index ba0e906e..964e3afe 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -11,7 +11,7 @@ import { destroyPlaceholders } from '../gfx/placeholders.ts';
+ import { UniformRing } from '../gfx/uniform-ring.ts';
+ import { type BindLayouts, createBindLayouts } from '../render/core/bind-layouts.ts';
+ import { CAMERA_HISTORY_FLOATS, CameraHistory } from '../render/core/camera-history.ts';
+-import { FRAME_UNIFORM_BYTES, FrameOffsets } from '../render/core/frame-schema.ts';
++import { FRAME_UNIFORM_BYTES } from '../render/core/frame-schema.ts';
+ import { RenderTargets } from '../render/core/render-targets.ts';
+ import { FrameBindings } from '../render/frame/frame-bindings.ts';
+ import {
+@@ -20,7 +20,7 @@ import {
+ 	ShadowLayerCache,
+ 	encodeFrame,
+ } from '../render/frame/frame-graph.ts';
+-import { type FrameUniformInputs, writeFrameUniforms } from '../render/frame/frame-uniform-writer.ts';
++import { type FrameUniformInputs, writeFrameUniforms, writeShadowFrame } from '../render/frame/frame-uniform-writer.ts';
+ import { SceneComposer } from '../render/frame/scene-composer.ts';
+ import { InstanceRenderer } from '../render/instances/instance-renderer.ts';
+ import { IrradianceVolume } from '../render/lighting/irradiance-volume.ts';
+@@ -379,22 +379,20 @@ export class Renderer {
+ 		this.#frameHistory.advance();
+ 		this.#prevTime = input.time;
+ 		this.#prevWindClock = input.windClock;
+-		// each cascade's frame: the main one with the cascade's view-projection
++		// Each cascade gets its own view-projection and stable coverage grid.
+ 		const cascadeOffsets = this.#cascadeOffsets;
+ 		cascadeOffsets.length = 0;
+ 		if (settings.shadows) {
+ 			for (const layer of this.shadows.layers) {
+ 				const block = ring.allocate(FRAME_UNIFORM_BYTES);
+-				block.f32.set(uniforms.f32);
+-				block.f32.set(layer.render, FrameOffsets.viewProj);
++				writeShadowFrame(block.f32, uniforms.f32, layer.render, layer.fit, this.shadows.texture.width);
+ 				cascadeOffsets.push(block.offset);
+ 			}
+ 		}
+ 		let lightShadowOffset: number | null = null;
+ 		if (lightShadows.request !== null) {
+ 			const block = ring.allocate(FRAME_UNIFORM_BYTES);
+-			block.f32.set(uniforms.f32);
+-			block.f32.set(lightShadows.request.render, FrameOffsets.viewProj);
++			writeShadowFrame(block.f32, uniforms.f32, lightShadows.request.render);
+ 			lightShadowOffset = block.offset;
+ 		}
+ 		const weatherNeedsOcclusion =
+@@ -413,8 +411,7 @@ export class Renderer {
+ 			})
+ 		) {
+ 			const block = ring.allocate(FRAME_UNIFORM_BYTES);
+-			block.f32.set(uniforms.f32);
+-			block.f32.set(this.verticalOcclusion.render, FrameOffsets.viewProj);
++			writeShadowFrame(block.f32, uniforms.f32, this.verticalOcclusion.render);
+ 			verticalOcclusionOffset = block.offset;
+ 		}
+ 		this.composer.updateWetness(look.rain, input.weather?.rain ?? null, this.verticalOcclusion, input.time);

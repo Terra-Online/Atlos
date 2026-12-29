@@ -1,0 +1,50 @@
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index f0b7b1fe..3590fde2 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -1154,7 +1154,7 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 			if (gpuRuns[run] === 0) {
+-				this.#selectRows(instances, first, end, groupInside, block);
++				this.#selectRows(instances, first, end, groupInside, block, run * 3);
+ 				continue;
+ 			}
+ 			// the metric's widest range over the segment's rows: the largest nearest, the smallest farthest
+@@ -1235,7 +1235,7 @@ export class MeshSelector {
+ 				}
+ 				if (!isReady) {
+ 					if (blockBoxes[run] === 1 && !castOnly) {
+-						this.#selectRows(instances, first, end, groupInside, block);
++						this.#selectRows(instances, first, end, groupInside, block, run * 3);
+ 					}
+ 					continue;
+ 				}
+@@ -1299,7 +1299,7 @@ export class MeshSelector {
+ 			// rows with no LOD resident draw their box, which only listed rows can
+ 			const chain = instances.runs[run * 3];
+ 			if (!ready && blockBoxes[run] === 1 && !castOnly && this.#needsBox(chain, slots, count)) {
+-				this.#selectRows(instances, first, end, groupInside, block);
++				this.#selectRows(instances, first, end, groupInside, block, run * 3);
+ 				continue;
+ 			}
+ 			const rows = end - first;
+@@ -1492,6 +1492,9 @@ export class MeshSelector {
+ 		end: number,
+ 		inside: boolean,
+ 		block: SelectedBlock,
++		// Segment fallbacks already have the chain run. Only whole
++		// groups without GPU culling need a binary search.
++		runOffset = firstRunAt(instances.runs, first),
+ 	): void {
+ 		const view = this.#view;
+ 		if (view === null) {
+@@ -1513,7 +1516,7 @@ export class MeshSelector {
+ 		const cull = instances.cull;
+ 		const runs = instances.runs;
+ 		const mirroredRow = block.mirrored;
+-		for (let r = firstRunAt(runs, first); r < runs.length; r += 3) {
++		for (let r = runOffset; r < runs.length; r += 3) {
+ 			const runFirst = runs[r + 1];
+ 			const runEnd = runFirst + runs[r + 2];
+ 			if (runFirst >= end) {

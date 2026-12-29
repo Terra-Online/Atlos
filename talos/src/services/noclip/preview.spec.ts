@@ -1,9 +1,18 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type Mock,
+} from 'vitest';
 
 vi.mock('@/locale', () => ({ getCurrentLocale: () => 'en-US' }));
 
-describe('preview window lifecycle', () => {
-    const origin = 'https://world.opendfieldmap.org';
+const mounts = ['https://world.oem.re/', '/world/'];
+describe.each(mounts)('preview window at %s', (base) => {
+    const { origin, pathname } = new URL(base, location.href);
     let popup: Window;
     type Post = (
         message: { type: string; point: string },
@@ -11,7 +20,11 @@ describe('preview window lifecycle', () => {
     ) => void;
     let postMessage: Mock<Post>;
     let open: Mock<Window['open']>;
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
     beforeEach(() => {
+        vi.stubEnv('VITE_WORLD_URL', base);
         vi.resetModules();
         postMessage = vi.fn<Post>();
         popup = {
@@ -36,7 +49,9 @@ describe('preview window lifecycle', () => {
         openPreview('1');
         const url = new URL(String(open.mock.calls[0][0]));
         expect(url.search).toBe('');
-        expect(url.pathname).toMatch(/^\/[A-Za-z0-9]{7}$/);
+        expect(url.origin).toBe(origin);
+        expect(url.pathname.startsWith(pathname)).toBe(true);
+        expect(url.pathname.slice(pathname.length)).toMatch(/^[A-Za-z0-9]{7}$/);
         const nonce = 'fresh-challenge';
         openPreview('2');
         expect(open).toHaveBeenCalledTimes(1);
@@ -102,5 +117,52 @@ describe('preview window lifecycle', () => {
         open.mockReturnValue(null);
         const { openPreview } = await import('./preview');
         expect(openPreview('3')).toBe(false);
+    });
+
+    it('opens and reuses independent windows for position and route navigation', async () => {
+        const postRoute = vi.fn<Post>();
+        const routePopup = {
+            closed: false,
+            postMessage: postRoute,
+            focus: vi.fn(),
+        } as unknown as Window;
+        open.mockReturnValueOnce(popup).mockReturnValueOnce(routePopup);
+        const { openPreview } = await import('./preview');
+        openPreview('1');
+        openPreview('2', 'route');
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(open.mock.calls[0][1]).not.toBe(open.mock.calls[1][1]);
+        expect(new URL(String(open.mock.calls[0][0])).search).toBe('');
+        expect(new URL(String(open.mock.calls[1][0])).search).toBe(
+            '?planRoute=nearest',
+        );
+        ready('position-challenge', popup);
+        ready('route-challenge', routePopup);
+        const session = (
+            postMessage.mock.lastCall?.[0] as unknown as { session: string }
+        ).session;
+        const connected = (source: Window, nonce: string) =>
+            window.dispatchEvent(
+                new MessageEvent('message', {
+                    origin,
+                    source,
+                    data: { version: 1, type: 'connected', session, nonce },
+                }),
+            );
+        connected(routePopup, 'position-challenge');
+        expect(postRoute).toHaveBeenCalledTimes(1);
+        connected(popup, 'position-challenge');
+        connected(routePopup, 'route-challenge');
+        openPreview('3', 'route');
+        openPreview('4');
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(postRoute.mock.calls.map(([message]) => message.point)).toEqual([
+            undefined,
+            '2',
+            '3',
+        ]);
+        expect(
+            postMessage.mock.calls.map(([message]) => message.point),
+        ).toEqual([undefined, '1', '4']);
     });
 });

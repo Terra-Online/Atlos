@@ -1,0 +1,217 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
+index d7d8a25d..ee775000 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
+@@ -6,6 +6,7 @@ import {
+ 	EXTRA_UV1_SHIFT,
+ 	ExtraLookFlags,
+ 	LookFlags,
++	LookRow,
+ 	type MaterialLook,
+ } from '../../looks/look.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+@@ -49,6 +50,12 @@ test('masked and layered opaque looks keep depth, shadow and colour passes', ()
+ 	});
+ 	const layers = LookFlags.ParallaxMap | LookFlags.ParallaxNoiseMap;
+ 	assert.equal(drawRangeOf(mask, context), 'opaqueLit');
++	// The specialized vertex stage must match the full depth pass.
++	for (const at of [LookRow.sway, LookRow.meta + 1]) {
++		const animated = look({});
++		animated.params[at] = 1;
++		assert.notEqual(drawRangeOf(animated, context), 'opaqueLit');
++	}
+ 	assert.equal(drawRangeOf(look({ flags: layers }), context), 'opaque');
+ 	assert.equal(drawRangeOf(look({ flags: layers | LookFlags.LayerBlend }), context), 'opaquePbr');
+ 	assert.equal(drawRangeOf(look({ flags: LookFlags.Trunk | LookFlags.MaskMap }), context), 'opaque');
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.ts b/apps/noclip/viewer/src/render/meshes/draw-order.ts
+index ae68332d..70eda773 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.ts
+@@ -45,6 +45,8 @@ export const isSimpleOpaqueLit = (look: MaterialLook): boolean =>
+ 	(look.flags & COMPLEX_OPAQUE_FLAGS) === 0 &&
+ 	(look.extraFlags & ~(ExtraLookFlags.TriMaskMap | (1 << EXTRA_UV1_SHIFT))) === 0 &&
+ 	look.stencil === null &&
++	look.params[LookRow.sway] === 0 &&
++	look.params[LookRow.meta + 1] === 0 &&
+ 	look.params[LookRow.emissivePulse + 2] === 0 &&
+ 	look.params[LookRow.foliage + 3] === 0 &&
+ 	look.params[LookRow.canopy + 3] === 0 &&
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index c2831c68..fef8bdba 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -46,6 +46,7 @@ import {
+ 	vsDepth,
+ 	vsDepthFade,
+ 	vsMain,
++	vsLit,
+ } from './surfaces/vertex.ts';
+ import { NORMAL_STREAM, positionStream } from './vertex-bindings.ts';
+ 
+@@ -154,6 +155,7 @@ const meshVertex = (
+ 	positionFormat: PositionFormat,
+ 	uvFormat: UvFormat,
+ 	streams: VertexStreams,
++	main = 'vsMain',
+ ): GPUVertexState => {
+ 	const uvStride = uvFormat === 'unorm16x2' ? 4 : 8;
+ 	const position = positionStream(positionFormat);
+@@ -175,7 +177,7 @@ const meshVertex = (
+ 		case 'all': {
+ 			return {
+ 				module,
+-				entryPoint: 'vsMain',
++				entryPoint: main,
+ 				buffers: [
+ 					position,
+ 					NORMAL_STREAM,
+@@ -221,7 +223,7 @@ export const prepareMeshPipelines = (
+ 	const litModule = pipelines.module(
+ 		'mesh-lit',
+ 		tgpu.resolve([
+-			vsMain,
++			vsLit,
+ 			vsDepth,
+ 			vsDepthFade,
+ 			vsCutoutDepth,
+@@ -256,7 +258,7 @@ export const prepareMeshPipelines = (
+ 	): void => {
+ 		describe(phase, (cullMode, positionFormat, uvFormat) => ({
+ 			layout,
+-			vertex: meshVertex(module, positionFormat, uvFormat, phase.streams),
++			vertex: meshVertex(module, positionFormat, uvFormat, phase.streams, phase === PHASES.opaqueLit ? 'vsLit' : 'vsMain'),
+ 			primitive: { topology: 'triangle-list', frontFace: FRONT_FACE, cullMode, unclippedDepth },
+ 			...stages,
+ 		}));
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/common.ts b/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
+index 4a82cb30..981d0846 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
+@@ -188,6 +188,18 @@ export const MeshVertexOut = {
+ 	prevRel: d.location(11, d.vec3f),
+ };
+ 
++/** Plain Lit consumes no object coordinates, origin, colour or fade after the depth pass. */
++export const LitVaryings = {
++	position: MeshVertexOut.position,
++	rel: MeshVertexOut.rel,
++	normal: MeshVertexOut.normal,
++	tangent: MeshVertexOut.tangent,
++	uv: MeshVertexOut.uv,
++	draw: MeshVertexOut.draw,
++	mirrored: MeshVertexOut.mirrored,
++	prevRel: MeshVertexOut.prevRel,
++};
++
+ /** fragment input matching {@link MeshVertexOut} (without `@invariant`, which is vertex-output only) */
+ export const MeshFragmentIn = {
+ 	position: d.builtin.position,
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts b/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts
+index 89fd5c30..7d8eb2d9 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts
+@@ -21,7 +21,7 @@ import {
+ 	BASE_MAP,
+ 	BASE_SLOT,
+ 	METALLIC_BASE_ALPHA,
+-	MeshFragmentIn,
++	LitVaryings,
+ 	NORMAL_MAP,
+ 	NORMAL_OCCLUSION,
+ 	NORMAL_RAG,
+@@ -44,7 +44,7 @@ import { blendTriMask } from './layer-parallax.ts';
+ /** fragment entrypoint for plain opaque Lit meshes writing directly to the G-buffer */
+ export const fsOpaqueLit = tgpu.fragmentFn({
+ 	in: {
+-		...MeshFragmentIn,
++		...LitVaryings,
+ 		frontFacing: d.builtin.frontFacing,
+ 	},
+ 	out: GBufferOut.propTypes,
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/vertex-motion.ts b/apps/noclip/viewer/src/render/meshes/surfaces/vertex-motion.ts
+index f3499ead..2e1798df 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/vertex-motion.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/vertex-motion.ts
+@@ -44,7 +44,7 @@ const clothBonePos = tgpu.fn(
+ 	);
+ });
+ 
+-const clothSkin = tgpu.fn(
++export const clothSkin = tgpu.fn(
+ 	[d.vec3f, d.vec4f, InstanceRow],
+ 	d.vec3f,
+ )((p, color, row) => {
+@@ -77,7 +77,7 @@ const prevClothBonePos = tgpu.fn(
+ 	);
+ });
+ 
+-const clothSkinPrev = tgpu.fn(
++export const clothSkinPrev = tgpu.fn(
+ 	[d.vec3f, d.vec4f, InstanceRow],
+ 	d.vec3f,
+ )((p, color, row) => {
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+index 9b9a7162..7cf8ab4f 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+@@ -36,6 +36,7 @@ import {
+ 	NOISE_SLOT,
+ 	MeshVertexIn,
+ 	MeshVertexOut,
++	LitVaryings,
+ 	DepthIn,
+ 	CutoutDepthIn,
+ 	FadeDepthOut,
+@@ -46,7 +47,51 @@ import {
+ 	sampleSlot,
+ 	ditherAlpha,
+ } from './common.ts';
+-import { instanceRel, instancePrevRel, vertexOffsetAt, sludgeVertex } from './vertex-motion.ts';
++import { clothSkin, clothSkinPrev, instanceRel, instancePrevRel, vertexOffsetAt, sludgeVertex } from './vertex-motion.ts';
++
++/**
++ * Match vsDepth for plain opaque draws without fetching the large material
++ * record per vertex. Cloth is per instance, even on a static material.
++ */
++export const vsLit = tgpu.vertexFn({
++	in: { ...MeshVertexIn, ii: d.builtin.instanceIndex },
++	out: LitVaryings,
++})((input) => {
++	'use gpu';
++	const entry = meshInstancesLayout.$.list[input.ii];
++	const row = meshInstancesLayout.$.rows[listRow(entry)];
++	const drawId = meshDrawLayout.$.drawIds[input.ii];
++	const draw = meshDrawLayout.$.draws[drawId];
++	const p = std.add(draw.offset.xyz, std.mul(input.position.xyz, draw.scale.xyz));
++	const origin = std.add(
++		d.vec3f(row.t0.w, row.t1.w, row.t2.w),
++		meshInstancesLayout.$.blocks[rowBlock(row.block)].xyz,
++	);
++	const m = rowBasis(row.t0, row.t1, row.t2, row.info);
++	const rel = std.add(std.mul(m, clothSkin(p, input.color, row)), origin);
++	let prevRel = d.vec3f(rel);
++	if ((row.info & d.u32(ROW_CLOTH)) !== 0) {
++		prevRel = std.add(std.mul(m, clothSkinPrev(p, input.color, row)), origin);
++	}
++	const mirrored = std.determinant(m) < 0;
++	const flags = std.bitcast(d.f32, d.u32)(draw.offset.w);
++	const uv = d.vec4f(
++		std.add(std.mul(input.uv0, draw.uv0.xy), draw.uv0.zw),
++		std.add(std.mul(input.uv1, draw.uv1.xy), draw.uv1.zw),
++	);
++	let n = d.vec3f(0);
++	if ((flags & d.u32(HAS_NORMALS)) !== 0) n = std.mul(m, octDecode(input.normal));
++	let t = d.vec4f(0);
++	if ((flags & d.u32(HAS_TANGENTS)) !== 0) {
++		const sign = std.select(d.f32(-1), d.f32(1), input.tangent.z >= 0) * std.select(d.f32(1), d.f32(-1), mirrored);
++		t = d.vec4f(std.mul(m, octDecode(input.tangent.xy)), sign);
++	}
++	return {
++		position: std.mul(frameLayout.$.frame.viewProj, d.vec4f(rel, 1)),
++		rel, normal: n, tangent: t, uv: sheetUv(row.sheet, uv), draw: drawId,
++		mirrored: std.select(d.u32(0), d.u32(1), mirrored), prevRel,
++	};
++});
+ 
+ /** main vertex entrypoint for opaque, cutout, and transparent surface meshes */
+ export const vsMain = tgpu.vertexFn({

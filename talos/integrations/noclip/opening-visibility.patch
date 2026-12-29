@@ -1,0 +1,277 @@
+diff --git a/apps/noclip/packer/src/commands/oem-release.ts b/apps/noclip/packer/src/commands/oem-release.ts
+index 7aafc778..c746b38c 100644
+--- a/apps/noclip/packer/src/commands/oem-release.ts
++++ b/apps/noclip/packer/src/commands/oem-release.ts
+@@ -30,5 +30,5 @@ export const writeJson = async (path: string, value: unknown) => {
+  * @param point camera target
+  * @param completed precomputed picks for all points in a partition
+- * @returns control selections and shown groups used for the camera key
++ * @returns the camera picks, visible groups and condition results that also gate light volumes
+  */
+ export const viewState = (states: StatesInfo, point: Point, completed = openTraversalPicksByIndex(states.controls)) => {
+@@ -46,5 +46,5 @@ export const viewState = (states: StatesInfo, point: Point, completed = openTrav
+ 		...completed,
+ 	]);
+-	const shown = groupsShown(states, conditionResults(states, resolveSceneValues(states, picks)));
+-	return { picks, shown };
++	const loaded = conditionResults(states, resolveSceneValues(states, picks));
++	return { picks, shown: groupsShown(states, loaded), loaded };
+ };
+diff --git a/apps/noclip/packer/src/commands/opening-visibility.test.ts b/apps/noclip/packer/src/commands/opening-visibility.test.ts
+new file mode 100644
+index 00000000..71e592aa
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/opening-visibility.test.ts
+@@ -0,0 +1,29 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++
++import { Camera } from '../../../viewer/src/scene/camera.ts';
++
++import { OPENING_ASPECT, OpeningVisibility } from './opening-visibility.ts';
++
++const camera = new Camera();
++const planes = camera.frustumPlanes(OPENING_ASPECT, []);
++
++it('ranks the front surface once without deleting hidden or untested reads', () => {
++	const view = new OpeningVisibility(camera, planes, [0, 0, 3], null);
++	view.cover(1, 0, 0, 12, 1, 1, 1);
++	view.cover(2, 0, 0, 4, 3, 3, 1);
++	view.cover(3, 0, 0, 0, 10, 10, 10);
++	const scores = new Map([[1, 3], [2, 2], [3, 1], [4, 0.5]]);
++	view.promote(scores);
++	assert.deepEqual([...scores], [[1, 3], [2, 4], [3, 1], [4, 0.5]]);
++	assert.equal(view.casts(4, 0, 3, 1, 1, 1), false);
++});
++
++it('recognises casters between the target and sun across the edge of the image', () => {
++	const view = new OpeningVisibility(camera, planes, [0, 0, 3], [1, 0, 0]);
++	assert.equal(view.casts(10, 0, 3, 1, 1, 1), true);
++	assert.equal(view.intersectsShadow(10, 0, 3, 1, 1, 1), true);
++	assert.equal(view.casts(-10, 0, 3, 1, 1, 1), false);
++	assert.equal(view.casts(10, 5, 3, 1, 1, 1), false);
++	assert.equal(view.intersectsShadow(-10, 0, 3, 1, 1, 1), false);
++});
+diff --git a/apps/noclip/packer/src/commands/opening-visibility.ts b/apps/noclip/packer/src/commands/opening-visibility.ts
+new file mode 100644
+index 00000000..a66ac402
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/opening-visibility.ts
+@@ -0,0 +1,86 @@
++import type { Vec3 } from '@endfield/noclip-format/values';
++
++import { sweepPlanes, type Camera, type Plane } from '../../../viewer/src/scene/camera.ts';
++
++// A small set of view rays ranks the optional reads left after the triangle-
++// tested focus list. A hollow building can cover a ray with its bounds alone,
++// so none of these estimates may be used to reject a live draw.
++const WIDTH = 15;
++const HEIGHT = 9;
++const RAYS = WIDTH * HEIGHT;
++export const OPENING_ASPECT = 1.45;
++export const OPENING_REACH = 32;
++
++const reciprocal = (n: number): number => n === 0 ? 1e12 : 1 / n;
++
++export class OpeningVisibility {
++	readonly #rays = new Float64Array(RAYS * 3);
++	readonly #depth = new Float64Array(RAYS).fill(Infinity);
++	readonly #owner = new Int32Array(RAYS).fill(-1);
++	readonly #sun: number[] | null;
++	readonly #target: Vec3;
++	readonly #shadow: Plane[];
++
++	constructor(camera: Camera, planes: Plane[], target: Vec3, sun: Vec3 | null) {
++		this.#shadow = sun ? sweepPlanes(planes, [-sun[0], -sun[1], -sun[2]], OPENING_REACH) : [];
++		this.#sun = sun?.map(reciprocal) ?? null;
++		this.#target = [target[0] - camera.position[0], target[1] - camera.position[1], target[2] - camera.position[2]];
++		const { forward, up, right } = camera.viewBasis(OPENING_ASPECT);
++		for (let i = 0; i < RAYS; i++) {
++			const u = (2 * (i % WIDTH) + 1) / WIDTH - 1;
++			const v = (2 * Math.floor(i / WIDTH) + 1) / HEIGHT - 1;
++			for (let j = 0; j < 3; j++) {
++				this.#rays[3 * i + j] = reciprocal(forward[j] + u * right[j] + v * up[j]);
++			}
++		}
++	}
++
++	/** Prefer the first opaque bounds seen along each direction. Ignore hulls containing the eye. */
++	cover(id: number, x: number, y: number, z: number, a: number, b: number, c: number): void {
++		const rays = this.#rays;
++		for (let i = 0; i < RAYS; i++) {
++			const u = rays[3 * i];
++			const v = rays[3 * i + 1];
++			const w = rays[3 * i + 2];
++			const dx = a * Math.abs(u);
++			const dy = b * Math.abs(v);
++			const dz = c * Math.abs(w);
++			const entry = Math.max(x * u - dx, y * v - dy, z * w - dz);
++			if (entry < 0.01 || entry >= this.#depth[i] || entry > Math.min(x * u + dx, y * v + dy, z * w + dz)) {
++				continue;
++			}
++			this.#depth[i] = entry;
++			this.#owner[i] = id;
++		}
++	}
++
++	promote(scores: Map<number, number>): void {
++		// A single vote per geometry, even for a wall spanning most of the screen.
++		for (const id of new Set(this.#owner)) {
++			const score = scores.get(id);
++			if (score !== undefined) {
++				scores.set(id, score * 2);
++			}
++		}
++	}
++
++	intersectsShadow(x: number, y: number, z: number, ex: number, ey: number, ez: number): boolean {
++		return this.#shadow.every(([a, b, c, d]) =>
++			a * x + b * y + c * z + d >= -(Math.abs(a) * ex + Math.abs(b) * ey + Math.abs(c) * ez));
++	}
++
++	/** A caster outside the image can still shade the marker. */
++	casts(x: number, y: number, z: number, a: number, b: number, c: number): boolean {
++		if (!this.#sun) {
++			return false;
++		}
++		const [u, v, w] = this.#sun;
++		const tx = (x - this.#target[0]) * u;
++		const ty = (y - this.#target[1]) * v;
++		const tz = (z - this.#target[2]) * w;
++		const dx = (a + 1) * Math.abs(u);
++		const dy = (b + 1) * Math.abs(v);
++		const dz = (c + 1) * Math.abs(w);
++		return Math.max(0, tx - dx, ty - dy, tz - dz) <= Math.min(tx + dx, ty + dy, tz + dz);
++	}
++}
+diff --git a/apps/noclip/packer/src/commands/web-layout.ts b/apps/noclip/packer/src/commands/web-layout.ts
+index 9e2a1be5..62344635 100644
+--- a/apps/noclip/packer/src/commands/web-layout.ts
++++ b/apps/noclip/packer/src/commands/web-layout.ts
+@@ -7,6 +7,7 @@ import { decodeBc7, splitBc7 } from '@endfield/noclip-format/bc7-planes';
+ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { resolveEnvironment } from '@endfield/noclip-format/environment';
+ import { decodeGeometryTable } from '@endfield/noclip-format/geometry-table';
+-import { chainHashMap, decodeChains, decodeInstanceBlock, LOD_GROUP_FLOATS, type InstanceBlock } from '@endfield/noclip-format/instances';
++import { ChainDrawFlags, DrawRole, chainHashMap, decodeChains, decodeInstanceBlock, LOD_GROUP_FLOATS, type InstanceBlock } from '@endfield/noclip-format/instances';
+ import { CORE_PATHS, type PackageManifest } from '@endfield/noclip-format/manifest';
+ import { companionStates, type Companion } from '@endfield/noclip-format/oem';
+@@ -16,4 +17,6 @@ import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
+ import { decodeTree } from '@endfield/noclip-format/tree';
+ 
++import { applyBlend, EnvironmentFades, planBlend } from '../../../viewer/src/environment/blend.ts';
++import { towardsLight } from '../../../viewer/src/environment/sun.ts';
+ import { alphaTextureOf, Slot } from '../../../viewer/src/looks/look.ts';
+ import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
+@@ -22,4 +25,5 @@ import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
+ import { Selector } from '../../../viewer/src/streaming/selection.ts';
+ import type { ContentItem } from '../../../viewer/src/streaming/stream-manager.ts';
++import { OPENING_ASPECT, OPENING_REACH, OpeningVisibility } from './opening-visibility.ts';
+ import { viewState } from './oem-release.ts';
+ 
+@@ -97,6 +101,6 @@ const prepareLayout = async ({ blobs, members, manifest, core }: LayoutInput, re
+ 	const tree = decodeTree(get(CORE_PATHS.tree));
+ 	const blocks = new Map<number, InstanceBlock>();
+-	const items = blobs.map(({ kind, archive }, blob): ContentItem => ({
+-		blob, kind, archive, coarseTexture: false, state: 'ready', pinned: false,
++	const items = blobs.map(({ kind, archive, rawLength }, blob): ContentItem => ({
++		blob, kind, archive, uploadBytes: rawLength, coarseTexture: false, state: 'ready', pinned: false,
+ 		priority: 0, wantedFrame: 0, usedFrame: 0, readFailures: 0, decoded: null, resident: null,
+ 	}));
+@@ -131,8 +135,7 @@ const prepareLayout = async ({ blobs, members, manifest, core }: LayoutInput, re
+ 
+ /**
+- * Simulate a narrow desktop opening. Only predict nearby meshes that have a
+- * unique default screen-size LOD and the instance lists that refer to them.
+- * For a large screen footprint also pair the mesh with its first usable colour
+- * or cutout mip. The real traversal decides what to decode, draw and retain.
++ * Rank optional neighbours after the mandatory focal assets. Simulate the
++ * opening pose, scene state, visible surfaces and marker shadows without
++ * opening texture or mesh archives. The real traversal remains authoritative.
+  */
+ export async function openingGeometry(
+@@ -146,4 +149,8 @@ export async function openingGeometry(
+ 		return id === null ? undefined : tails.get(id);
+ 	});
++	const scene = {
++		manifest,
++		environment: resolveEnvironment(JSON.parse(new TextDecoder().decode(get(CORE_PATHS.environment)))),
++	};
+ 	const levels = new Map<number, Map<number, number>>();
+ 	for (const [id, block] of blocks) {
+@@ -157,4 +164,8 @@ export async function openingGeometry(
+ 		blob: geometries.blob(draw.geometry), min: draw.minSquared, max: draw.maxSquared,
+ 		tail: draw.material === null ? undefined : surface[draw.material],
++		caster: draw.material !== null && materials[draw.material]?.castsShadows &&
++			!!(draw.flags & (ChainDrawFlags.CastsCascades | ChainDrawFlags.CastsStatic)),
++		visible: draw.role === DrawRole.Lit && draw.material !== null && materials[draw.material]?.drawn,
++		solid: draw.material !== null && materials[draw.material]?.queue === 'opaque',
+ 	})));
+ 	const plans = new Map<string, number[]>();
+@@ -170,6 +181,13 @@ export async function openingGeometry(
+ 			camera.yaw = view.yaw;
+ 			camera.pitch = view.pitch;
+-			const planes = camera.frustumPlanes(1.45, []);
+-			selector.setGroupsShown(viewState(states, point, picks).shown);
++			const planes = camera.frustumPlanes(OPENING_ASPECT, []);
++			const { shown, loaded } = viewState(states, point, picks);
++			selector.setGroupsShown(shown);
++			const level = manifest.levels.find((l) => l.id === point.level)?.environment;
++			const plan = level && planBlend(
++				scene, level, eye, { volumes: true, pinnedPhase: null, loaded }, { fades: new EnvironmentFades(), dt: 0 },
++			);
++			const sun = plan && towardsLight(applyBlend(plan).light.directPitchYaw);
++			const coverage = new OpeningVisibility(camera, planes, point.position, sun ?? null);
+ 			const selected = selector.run({
+ 				camera, planes, pixelFactor: factor, casters: null, dt: 0, foregroundPending: true,
+@@ -188,17 +206,43 @@ export async function openingGeometry(
+ 					const radius = Math.hypot(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
+ 					const distance = Math.hypot(x, y, z);
+-					if (distance - radius > 32 || planes.some(([a, b, c, d]) => x * a + y * b + z * c + d < -radius)) continue;
++					if (distance - radius > OPENING_REACH) {
++						continue;
++					}
++					const ex = bounds[i + 3];
++					const ey = bounds[i + 4];
++					const ez = bounds[i + 5];
++					const facing = planes.every(([a, b, c, d]) =>
++						x * a + y * b + z * c + d >= -Math.min(radius, Math.abs(a) * ex + Math.abs(b) * ey + Math.abs(c) * ez + 0.25));
++					// Keep shadow-only geometry at image edges. Outside the old sphere
++					// envelope admit only a caster directly between the marker and sun.
++					const crossed = facing || planes.every(([a, b, c, d]) => a * x + b * y + c * z + d >= -radius);
++					const casts = coverage.casts(x, y, z, ex, ey, ez) ||
++						(crossed && coverage.intersectsShadow(x, y, z, ex, ey, ez));
++					if (!facing && !casts) {
++						continue;
++					}
+ 					const size = group?.get(row) ?? Math.max(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
+ 					const screen = (2 * size * factor / (Math.max(0.001, distance) * 900)) ** 2;
+-					for (const { blob, min, max, tail } of draws[block.chains[row]]) {
++					for (const { blob, min, max, tail, visible, caster, solid } of draws[block.chains[row]]) {
+ 						if (blob === null || screen <= min || screen > max) continue;
+-						if (screen > (wanted.get(blob) ?? 0)) wanted.set(blob, screen);
+-						if (screen > (wanted.get(item.blob) ?? 0)) wanted.set(item.blob, screen);
+-						if (tail !== undefined && screen >= 0.1 ** 2 && screen > (wanted.get(tail) ?? 0)) {
+-							wanted.set(tail, screen);
++						const direct = facing && visible;
++						if (!direct && !(caster && casts)) {
++							continue;
++						}
++						if (direct && solid) {
++							coverage.cover(blob, x, y, z, ex, ey, ez);
++						}
++						// Keep nearby shadows ahead of distant props. A caster outside
++						// the old footprint is a speculative read, so use the viewer's discount.
++						const score = screen * (direct ? 1 : crossed ? 0.75 : 0.1);
++						if (score > (wanted.get(blob) ?? 0)) wanted.set(blob, score);
++						if (score > (wanted.get(item.blob) ?? 0)) wanted.set(item.blob, score);
++						if (tail !== undefined && direct && screen >= 0.1 ** 2 && score > (wanted.get(tail) ?? 0)) {
++							wanted.set(tail, score);
+ 						}
+ 					}
+ 				}
+ 			}
++			coverage.promote(wanted);
+ 			for (const id of view.focus) wanted.delete(id);
+ 			const ids = [...wanted.keys()].filter((id) => manifest.archives[blobs[id].archive].role !== 'core');

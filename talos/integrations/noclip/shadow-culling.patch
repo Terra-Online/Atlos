@@ -1,0 +1,405 @@
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 0a480127..5015698b 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -380,9 +380,9 @@ export const encodeFrame = (
+ 			encoder,
+ 			(pass) => pass.setBindGroup(0, context.frameCore.group, [lightShadowOffset]),
+ 			(pass) =>
+ 				(settings.terrain ? systems.terrain.encodeLightShadow(pass, far) : 0) +
+-				meshes.encodeLightShadow(pass, far),
++				meshes.encodeLightShadow(pass, far, systems.lightShadows.request?.reach),
+ 		);
+ 	}
+ 
+ 	// top-down vertical occlusion depth map for rain wetness, falling rain, splashes, and snow
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-tiles.ts b/apps/noclip/viewer/src/render/lighting/shadow-tiles.ts
+index 7f9e25fd..f5341b37 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-tiles.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-tiles.ts
+@@ -110,8 +110,10 @@ interface Tile {
+ }
+ 
+ /** the tile to draw this frame */
+ export interface TileRequest {
++	/** Upper bound on the camera distance of casters reaching this face. */
++	reach: number;
+ 	/** camera-relative position → clip space of the tile's pass */
+ 	render: Float32Array;
+ 	/** the tile's viewport in the atlas, texels */
+ 	x: number;
+@@ -148,9 +150,9 @@ export class ShadowTiles {
+ 	#covered = new Set<LightEntry>();
+ 	/** the lights to ask the next selection for, as world-space spheres (x, y, z, radius) */
+ 	#casters = new Float64Array(0);
+ 	#casterLights: LightEntry[] = [];
+-	readonly #request: TileRequest = { render: new Float32Array(16), x: 0, y: 0, size: 0 };
++	readonly #request: TileRequest = { reach: Infinity, render: new Float32Array(16), x: 0, y: 0, size: 0 };
+ 	readonly #matrix = new Float64Array(16);
+ 
+ 	/** @returns whether a tile still waits to be drawn, so frames should keep rendering */
+ 	get pending(): boolean {
+@@ -297,8 +299,13 @@ export class ShadowTiles {
+ 		request.x = rect.x;
+ 		request.y = rect.y;
+ 		request.size = rect.size;
+ 		request.render.set(tileMatrix(this.#matrix, best.entry, best.face, candidate.rel));
++		// Include the far corners of the square, not just the light's axial range.
++		const far = Math.max(best.entry.shadow?.farPlane ?? best.entry.range,
++			Math.max(best.entry.shadow?.nearPlane ?? 0.1, 1e-4) * 1.001);
++		const slope = tanHalfFov(best.entry);
++		request.reach = Math.hypot(...candidate.rel) + far * Math.sqrt(1 + 2 * slope * slope) + 2;
+ 		this.request = request;
+ 	}
+ 
+ 	/**
+diff --git a/apps/noclip/viewer/src/render/meshes/gpu-cull-work.ts b/apps/noclip/viewer/src/render/meshes/gpu-cull-work.ts
+index 37497d92..e81fb2f3 100644
+--- a/apps/noclip/viewer/src/render/meshes/gpu-cull-work.ts
++++ b/apps/noclip/viewer/src/render/meshes/gpu-cull-work.ts
+@@ -100,8 +100,10 @@ export interface GpuRows {
+ 	/** room for its rows in view: every row of every item that may draw into it */
+ 	rows: number;
+ 	/** per shadow layer, room for its casters */
+ 	layerRows: number[];
++	/** Distance to the closest point of any segment in the static caster list. */
++	casterNear: number;
+ 	/** Recent GPU culling counts for texture priority. These include candidates beyond the list's capacity. */
+ 	feedback: { time: number; rows: number; casters: number } | null;
+ }
+ 
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+index 7cdb914c..e5b25b34 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+@@ -430,8 +430,9 @@ export class MeshBuckets {
+ 						? {
+ 								index: -1,
+ 								rows: 0,
+ 								layerRows: Array.from({ length: SHADOW_LAYERS }, () => 0),
++								casterNear: Infinity,
+ 								feedback: null,
+ 							}
+ 						: null,
+ 			};
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index c97d7cce..d3981fb8 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -93,8 +93,9 @@ interface PreparedDraw {
+ 	/** for a GPU-culled bucket, the byte offset of its indirect arguments; -1 for one of listed rows */
+ 	indirect: number;
+ 	/** for a GPU-culled bucket, per shadow layer, the room it has for casters (owned by the draw) */
+ 	layerRooms: number[];
++	casterNear: number;
+ 	/** the material group; `null` for an effect until its pass builds it */
+ 	material: GPUBindGroup | null;
+ 	/** the pipeline variant for its face culling and its geometry's UV format ({@link variantOf}) */
+ 	variant: number;
+@@ -826,8 +827,9 @@ export class MeshRenderer {
+ 				count,
+ 				layerCounts: span.layerCounts,
+ 				indirect,
+ 				layerRooms,
++				casterNear: gpu?.casterNear ?? 0,
+ 				material,
+ 				variant,
+ 				effect,
+ 				stencil: look.stencil,
+@@ -847,8 +849,9 @@ export class MeshRenderer {
+ 			draw.first = span.first;
+ 			draw.count = count;
+ 			draw.layerCounts = span.layerCounts;
+ 			draw.indirect = indirect;
++			draw.casterNear = gpu?.casterNear ?? 0;
+ 			draw.material = material;
+ 			draw.variant = variant;
+ 			draw.effect = effect;
+ 			draw.stencil = look.stencil;
+@@ -996,10 +999,10 @@ export class MeshRenderer {
+ 	 * @param pass a local-light shadow pass, with group 0 bound
+ 	 * @param layer the shadow layer whose casters are drawn (the far static layer)
+ 	 * @returns draw calls issued
+ 	 */
+-	encodeLightShadow(pass: GPURenderPassEncoder, layer: number): number {
+-		return this.#encode('lightShadow', pass, layer);
++	encodeLightShadow(pass: GPURenderPassEncoder, layer: number, reach?: number): number {
++		return this.#encode('lightShadow', pass, layer, undefined, 'all', reach);
+ 	}
+ 
+ 	/**
+ 	 * encodes a pass's phases in order; draws whose pipeline is still compiling are skipped until ready.
+@@ -1010,8 +1013,9 @@ export class MeshRenderer {
+ 		pass: GPURenderPassEncoder,
+ 		layer: number,
+ 		selected?: SortedDraw,
+ 		casters: ShadowCasters = 'all',
++		lightReach = Infinity,
+ 	): number {
+ 		if (this.#drawCount === 0) {
+ 			return 0;
+ 		}
+@@ -1071,8 +1075,9 @@ export class MeshRenderer {
+ 					count = draw.count;
+ 				} else {
+ 					count = draw.layerRooms[layer] ?? 0;
+ 				}
++				if (!count || (draw.casterNear > lightReach && draw.geometry.skin === null && !draw.vertexTextured)) continue;
+ 				if (this.#encodeDraw(pass, state, phase, draw, draw.first, count, layer)) {
+ 					draws++;
+ 				}
+ 			}
+diff --git a/apps/noclip/viewer/src/scene/camera.test.ts b/apps/noclip/viewer/src/scene/camera.test.ts
+index dfdaed99..425b6202 100644
+--- a/apps/noclip/viewer/src/scene/camera.test.ts
++++ b/apps/noclip/viewer/src/scene/camera.test.ts
+@@ -44,4 +44,14 @@ it('projects directions onto the screen where the view rays through them point',
+ 	const length = Math.hypot(...ray);
+ 	const corner = camera.projectDirection([ray[0] / length, ray[1] / length, ray[2] / length], aspect);
+ 	assert.ok(near(corner, [1, 0]));
+ });
++
++it('rejects corners that cannot reach the view at a common distance along the light ray', () => {
++	const planes = new Camera().frustumPlanes(1, []);
++	const volume = sweepPlanes(planes, [Math.SQRT1_2, -Math.SQRT1_2, 0], 100);
++	const inside = (p: Vec3) => boxInFrustum(volume, p, p, [0, 0, 0]);
++	assert.equal(inside([-50, 0, 10]), false);
++	assert.equal(inside([-50, 50, 10]), true);
++	assert.equal(inside([-50, 56, 10]), true);
++	assert.equal(inside([0, 0, 0]), false);
++});
+diff --git a/apps/noclip/viewer/src/scene/camera.ts b/apps/noclip/viewer/src/scene/camera.ts
+index 9df1b238..104cec81 100644
+--- a/apps/noclip/viewer/src/scene/camera.ts
++++ b/apps/noclip/viewer/src/scene/camera.ts
+@@ -206,15 +206,30 @@ export const boxInFrustum = (
+  * @param direction unit direction of the sweep
+  * @param distance how far to sweep, m
+  * @returns new planes, moved outwards on the side the sweep comes from
+  */
+-export const sweepPlanes = (planes: readonly Plane[], direction: Vec3, distance: number): Plane[] =>
+-	planes.map(([nx, ny, nz, d]) => [
+-		nx,
+-		ny,
+-		nz,
+-		d + distance * Math.max(0, nx * direction[0] + ny * direction[1] + nz * direction[2]),
+-	]);
++export const sweepPlanes = (planes: readonly Plane[], direction: Vec3, distance: number): Plane[] => {
++	const slopes = planes.map(([x, y, z]) => x * direction[0] + y * direction[1] + z * direction[2]);
++	const result: Plane[] = planes.map(([x, y, z, d], i) => [x, y, z, d + distance * Math.max(0, slopes[i])]);
++	// A shadow ray must enter every half-space at the same distance t.
++	// Pair each lower bound on t with every upper bound. Their positive
++	// linear combination cancels t, clipping the corners of the swept box.
++	for (let i = 0; i < planes.length; i++) {
++		if (slopes[i] <= 0) continue;
++		for (let j = 0; j < planes.length; j++) {
++			if (slopes[j] >= 0) continue;
++			const a = planes[i], b = planes[j];
++			const x = slopes[i] * b[0] - slopes[j] * a[0];
++			const y = slopes[i] * b[1] - slopes[j] * a[1];
++			const z = slopes[i] * b[2] - slopes[j] * a[2];
++			const len = Math.hypot(x, y, z);
++			if (len <= 1e-6) continue;
++			const d = (slopes[i] * b[3] - slopes[j] * a[3]) / len;
++			result.push([x / len, y / len, z / len, d + 0.5]);
++		}
++	}
++	return result;
++};
+ 
+ /**
+  * @param min box minimum
+  * @param max box maximum
+diff --git a/apps/noclip/viewer/src/scene/shadow-volumes.ts b/apps/noclip/viewer/src/scene/shadow-volumes.ts
+index 6588d735..3e35dbb8 100644
+--- a/apps/noclip/viewer/src/scene/shadow-volumes.ts
++++ b/apps/noclip/viewer/src/scene/shadow-volumes.ts
+@@ -37,8 +37,10 @@ export interface ShadowLayerVolumes {
+  */
+ export interface CasterVolume {
+ 	/** camera-relative frustum planes swept towards the sun */
+ 	planes: readonly Plane[];
++	/** Additional silhouette tests for individual meshes; retain full tiles for prefetch. */
++	meshPlanes?: readonly Plane[];
+ 	/** the fitted shadow layers' volumes in the light's frame */
+ 	layers: ShadowLayerVolumes;
+ 	/** world-space spheres (x, y, z, radius) around local lights whose shadow tiles wait for casters */
+ 	lights: Float64Array;
+@@ -56,9 +58,8 @@ export const offscreenCasters = (
+ 	planes: readonly Plane[],
+ 	towardsSun: Vec3,
+ 	layers: ShadowLayerVolumes,
+ 	lights: Float64Array,
+-): CasterVolume => ({
+-	planes: sweepPlanes(planes, [-towardsSun[0], -towardsSun[1], -towardsSun[2]], layers.reach),
+-	layers,
+-	lights,
+-});
++): CasterVolume => {
++	const meshPlanes = sweepPlanes(planes, [-towardsSun[0], -towardsSun[1], -towardsSun[2]], layers.reach);
++	return { planes: meshPlanes.slice(0, planes.length), meshPlanes, layers, lights };
++};
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 572dd5a4..20f6c3b6 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -347,9 +347,10 @@ export class MeshSelector {
+ 	#view: MeshView | null = null;
+ 	#planes = new Float64Array(4 * 5);
+ 	/** floats of {@link #planes} in use this frame */
+ 	#planeFloats = 0;
+-	#casterPlanes = new Float64Array(4 * 5);
++	// Five frustum planes plus at most 2 × 3 opposing slope pairs.
++	#casterPlanes = new Float64Array(4 * 11);
+ 	/** floats of {@link #casterPlanes} in use this frame, 0 without casters */
+ 	#casterFloats = 0;
+ 	/** this frame's light caster spheres (`CasterVolume.lights`), camera-relative */
+ 	#lightCasters = new Float64Array(0);
+@@ -385,9 +386,9 @@ export class MeshSelector {
+ 	/**
+ 	 * the segment {@link #addSlot} adds to: its rows, handedness bits, priority, nearest row centre, whether the
+ 	 * segment touches the view frustum, and the first shadow layer its bounds reach
+ 	 */
+-	readonly #segment = { rows: 0, handedness: 0, priority: 0, nearest: 0, layer: 0, high: 0, inView: true };
++	readonly #segment = { casterNear: 0, rows: 0, handedness: 0, priority: 0, nearest: 0, layer: 0, high: 0, inView: true };
+ 	/** per-look non-null texture slot indices, cached on first use to skip empty slots in the per-bucket loop */
+ 	readonly #textureSlots = new WeakMap<MaterialLook, {
+ 		indices: Uint8Array;
+ 		feedback: Int8Array;
+@@ -458,11 +459,12 @@ export class MeshSelector {
+ 		this.#planeFloats = planeFloats;
+ 		const casterPlanes = this.#casterPlanes;
+ 		let casterFloats = 0;
+ 		if (casters !== null) {
+-			casterFloats = Math.min(casters.planes.length * 4, casterPlanes.length);
++			const meshPlanes = casters.meshPlanes ?? casters.planes;
++			casterFloats = Math.min(meshPlanes.length * 4, casterPlanes.length);
+ 			for (let p = 0; p < casterFloats; p++) {
+-				casterPlanes[p] = casters.planes[p >> 2][p & 3];
++				casterPlanes[p] = meshPlanes[p >> 2][p & 3];
+ 			}
+ 		}
+ 		this.#casterFloats = casterFloats;
+ 		// the lights' caster spheres, relative to the eye like the rows
+@@ -480,9 +482,11 @@ export class MeshSelector {
+ 		writeCullView(work, {
+ 			planes,
+ 			planeFloats,
+ 			casterPlanes,
+-			casterFloats,
++			// The GPU retains its original five-plane layout. CPU block,
++			// group and segment tests also use the tighter silhouette.
++			casterFloats: Math.min(casterFloats, 4 * 5),
+ 			lightCasters,
+ 			pixelFactor,
+ 			viewportHeight,
+ 			minPixels,
+@@ -1032,8 +1036,9 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 
+ 			const segment = this.#segment;
++			segment.casterNear = centre - bRadius;
+ 			segment.rows = totalRows;
+ 			segment.handedness = block.runHandedness[r];
+ 			segment.priority = priority;
+ 			segment.nearest = nearest;
+@@ -1166,9 +1171,11 @@ export class MeshSelector {
+ 			const segmentLayer =
+ 				runCasts[run] === 0 || groupLayer === SHADOW_LAYERS || shadowLayers === null
+ 					? SHADOW_LAYERS
+ 					: firstShadowLayer(shadowLayers, sx, sy, sz, segRadius);
+-			if (castOnly && segmentLayer === SHADOW_LAYERS) {
++			if (castOnly && (segmentLayer === SHADOW_LAYERS ||
++				(!this.#stream.visibility.castsIntoView(sx, sy, sz, segRadius) &&
++					!sphereTouchesSpheres(lightCasters, sx, sy, sz, segRadius)))) {
+ 				continue;
+ 			}
+ 			const centre = Math.sqrt(sx * sx + sy * sy + sz * sz);
+ 			const centersRadius = segments[at + SegmentFloat.centersRadius];
+@@ -1185,8 +1192,9 @@ export class MeshSelector {
+ 			}
+ 			const low = (smallest * smallest) / BAND_SLACK;
+ 			const scale = castOnly ? CASTER_PRIORITY : 1;
+ 			const priority = largest * viewportHeight * scale;
++			segment.casterNear = centre - segRadius;
+ 			const slots = blockSlots[run];
+ 			// fast path for single-slot chains (~60% of chains): avoids candidate/LOD loops and #needsBox
+ 			if (slots.length === 1) {
+ 				const slot = slots[0];
+@@ -1431,48 +1439,41 @@ export class MeshSelector {
+ 		const gpu = bucket.gpu;
+ 		if (gpu === null) {
+ 			throw new Error('a GPU bucket index named a bucket of listed rows');
+ 		}
+-		const work = this.selection.gpu;
++		const segment = this.#segment;
++		const layers = room.layers;
++		const rows = room.rows;
++		const layerRows = gpu.layerRows;
+ 		if (bucket.frame !== this.#frame) {
++			// Initialize the row counts directly from the first segment. Only
++			// subsequent segments sharing a draw need to accumulate.
+ 			bucket.frame = this.#frame;
+-			bucket.pixels = 0;
+-			bucket.nearest = Infinity;
+-			bucket.fading = false;
+-			gpu.index = work.buckets.length;
+-			gpu.rows = 0;
+-			gpu.layerRows.fill(0);
+-			work.buckets.push(bucket);
++			bucket.pixels = room.priority;
++			bucket.nearest = segment.nearest;
++			bucket.fading = this.#fade !== 0;
++			gpu.index = this.selection.gpu.buckets.length;
++			gpu.rows = room.inView;
++			gpu.casterNear = (layers & 8) ? segment.casterNear : Infinity;
++			layerRows[0] = (layers & 1) ? rows : 0;
++			layerRows[1] = (layers & 2) ? rows : 0;
++			layerRows[2] = (layers & 4) ? rows : 0;
++			layerRows[3] = (layers & 8) ? rows : 0;
++			this.selection.gpu.buckets.push(bucket);
+ 			this.selection.buckets.push(bucket);
++			return gpu.index;
+ 		}
+-		if (this.#fade !== 0) {
+-			bucket.fading = true;
+-		}
++		if (this.#fade !== 0) bucket.fading = true;
+ 		gpu.rows += room.inView;
+-		const layers = room.layers;
+-		if (layers !== 0) {
+-			const rows = room.rows;
+-			const layerRows = gpu.layerRows;
+-			if ((layers & 1) !== 0) {
+-				layerRows[0] += rows;
+-			}
+-			if ((layers & 2) !== 0) {
+-				layerRows[1] += rows;
+-			}
+-			if ((layers & 4) !== 0) {
+-				layerRows[2] += rows;
+-			}
+-			if ((layers & 8) !== 0) {
+-				layerRows[3] += rows;
+-			}
+-		}
+-		if (room.priority > bucket.pixels) {
+-			bucket.pixels = room.priority;
+-		}
+-		const nearest = this.#segment.nearest;
+-		if (nearest < bucket.nearest) {
+-			bucket.nearest = nearest;
++		if (layers & 1) layerRows[0] += rows;
++		if (layers & 2) layerRows[1] += rows;
++		if (layers & 4) layerRows[2] += rows;
++		if (layers & 8) {
++			gpu.casterNear = Math.min(gpu.casterNear, segment.casterNear);
++			layerRows[3] += rows;
+ 		}
++		bucket.pixels = Math.max(bucket.pixels, room.priority);
++		bucket.nearest = Math.min(bucket.nearest, segment.nearest);
+ 		return gpu.index;
+ 	}
+ 
+ 	/**

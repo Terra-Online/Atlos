@@ -1,0 +1,137 @@
+diff --git a/apps/noclip/packer/src/commands/web-layout.ts b/apps/noclip/packer/src/commands/web-layout.ts
+index 33e9aefc..b2f2edd6 100644
+--- a/apps/noclip/packer/src/commands/web-layout.ts
++++ b/apps/noclip/packer/src/commands/web-layout.ts
+@@ -7,7 +7,7 @@ import { decodeBc7, splitBc7 } from '@endfield/noclip-format/bc7-planes';
+ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
+ import { decodeGeometryTable } from '@endfield/noclip-format/geometry-table';
+-import { chainHashMap, decodeChains, decodeInstanceBlock, type InstanceBlock } from '@endfield/noclip-format/instances';
++import { chainHashMap, decodeChains, decodeInstanceBlock, LOD_GROUP_FLOATS, type InstanceBlock } from '@endfield/noclip-format/instances';
+ import { CORE_PATHS, type PackageManifest } from '@endfield/noclip-format/manifest';
+ import { companionStates, type Companion } from '@endfield/noclip-format/oem';
+ import { probePlanes } from '@endfield/noclip-format/probe-planes';
+@@ -81,12 +81,10 @@ interface Input {
+ 	core: Map<number, Uint8Array>;
+ }
+ 
+-/**
+- * Vote for assets together using the same quadtree, point states and camera poses as the viewer.
+- * Geometry and low mips must share few archives even where each material owns megabytes of detail.
+- * These ranks only change addresses. An unvisited cave, other state or free-flight view still loads.
+- */
+-export const webLayout = async ({ directory, blobs, members, manifest, core }: Input, partitions: Companion[]) => {
++type LayoutInput = Omit<Input, 'directory'>;
++type ReadShard = (name: string) => Promise<Uint8Array>;
++
++const prepareLayout = async ({ blobs, members, manifest, core }: LayoutInput, readShard: ReadShard) => {
+ 	const get = (key: string) => {
+ 		const data = members.get(key);
+ 		if (!data) throw new Error('missing web table: ' + key);
+@@ -95,8 +93,6 @@ export const webLayout = async ({ directory, blobs, members, manifest, core }: I
+ 	const chains = decodeChains(get(CORE_PATHS.chains));
+ 	const index = chainHashMap(chains);
+ 	const geometries = decodeGeometryTable(get(CORE_PATHS.geometries));
+-	const textures = decodeTextureTable(get(CORE_PATHS.textures));
+-	const looks = materialLooks(JSON.parse(new TextDecoder().decode(get(CORE_PATHS.materials))));
+ 	const tree = decodeTree(get(CORE_PATHS.tree));
+ 	const blocks = new Map<number, InstanceBlock>();
+ 	const items = blobs.map(({ kind, archive }, blob): ContentItem => ({
+@@ -111,7 +107,7 @@ export const webLayout = async ({ directory, blobs, members, manifest, core }: I
+ 			throw new Error('invalid instance archive');
+ 		}
+ 		// oxlint-disable-next-line no-await-in-loop -- keep only one source shard in memory
+-		const file = archive.role === 'core' ? null : await readFile(join(directory, archive.name));
++		const file = archive.role === 'core' ? null : await readShard(archive.name);
+ 		for (const { blob } of rows) {
+ 			const ref = blobs[blob];
+ 			const pos = archive.role === 'core' ? ref.offset : archive.dataOffset + ref.offset;
+@@ -129,6 +125,88 @@ export const webLayout = async ({ directory, blobs, members, manifest, core }: I
+ 		terrain: false, terrainSurface: false, terrainSplat: false, instances: true, global: true,
+ 		hlodTiers: [true, true, true], detailDistance: 160, detail: true, terrainPixels: 3,
+ 	} as const;
++	return { get, chains, geometries, blocks, selector, camera, options };
++};
++
++/**
++ * Simulate a narrow desktop opening. Only predict nearby meshes that have a
++ * unique default screen-size LOD, plus the instance lists that refer to them.
++ * The real traversal still decides what to decode, draw and retain.
++ */
++export async function openingGeometry(input: LayoutInput, parts: Companion[], readShard: ReadShard) {
++	const { manifest, blobs } = input;
++	const { chains, geometries, blocks, selector, camera, options } = await prepareLayout(input, readShard);
++	const levels = new Map<number, Map<number, number>>();
++	for (const [id, block] of blocks) {
++		const groups = block.lodGroups;
++		if (!groups) continue;
++		const sizes = new Map<number, number>();
++		for (let i = 0; i < groups.rows.length; i++) sizes.set(groups.rows[i], groups.values[i * LOD_GROUP_FLOATS + 3] / 2);
++		levels.set(id, sizes);
++	}
++	const draws = chains.map((c) => c.distanceOrigin ? [] : c.draws.map((draw) => ({
++		blob: geometries.blob(draw.geometry), min: draw.minSquared, max: draw.maxSquared,
++	})));
++	const plans = new Map<string, number[]>();
++	const factor = camera.pixelFactor(900);
++	const wanted = new Map<number, number>();
++	for (const part of parts) {
++		const states = companionStates(manifest.states, part);
++		const picks = openTraversalPicksByIndex(states.controls);
++		for (const point of part.points) {
++			const view = point.view;
++			if (!view?.focus?.length || point.scene !== manifest.scene.id) continue;
++			const eye = camera.position = view.position;
++			camera.yaw = view.yaw;
++			camera.pitch = view.pitch;
++			const planes = camera.frustumPlanes(1.45, []);
++			selector.setGroupsShown(viewState(states, point, picks).shown);
++			const selected = selector.run({
++				camera, planes, pixelFactor: factor, casters: null, dt: 0, foregroundPending: true,
++			}, options, null);
++			wanted.clear();
++			for (const { first, count, item } of selected.instances) {
++				const block = blocks.get(item.blob);
++				if (!block) continue;
++				const { origin, bounds } = block;
++				const group = levels.get(item.blob);
++				for (let row = first; row < first + count; row++) {
++					const i = row * 6;
++					const x = origin[0] + bounds[i] - eye[0];
++					const y = origin[1] + bounds[i + 1] - eye[1];
++					const z = origin[2] + bounds[i + 2] - eye[2];
++					const radius = Math.hypot(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
++					const distance = Math.hypot(x, y, z);
++					if (distance - radius > 32 || planes.some(([a, b, c, d]) => x * a + y * b + z * c + d < -radius)) continue;
++					const size = group?.get(row) ?? Math.max(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
++					const screen = (2 * size * factor / (Math.max(0.001, distance) * 900)) ** 2;
++					for (const { blob, min, max } of draws[block.chains[row]]) {
++						if (blob === null || screen <= min || screen > max) continue;
++						if (screen > (wanted.get(blob) ?? 0)) wanted.set(blob, screen);
++						if (screen > (wanted.get(item.blob) ?? 0)) wanted.set(item.blob, screen);
++					}
++				}
++			}
++			for (const id of view.focus) wanted.delete(id);
++			const ids = [...wanted.keys()].filter((id) => manifest.archives[blobs[id].archive].role !== 'core');
++			ids.sort((a, b) => (wanted.get(b) ?? 0) - (wanted.get(a) ?? 0) || a - b);
++			plans.set(point.id, ids);
++		}
++	}
++	return plans;
++}
++
++/**
++ * Vote for assets together using the same quadtree, point states and camera poses as the viewer.
++ * Geometry and low mips must share few archives even where each material owns megabytes of detail.
++ * These ranks only change addresses. An unvisited cave, other state or free-flight view still loads.
++ */
++export const webLayout = async ({ directory, blobs, members, manifest, core }: Input, partitions: Companion[]) => {
++	const { get, chains, geometries, blocks, selector, camera, options } = await prepareLayout(
++		{ blobs, members, manifest, core }, (name) => readFile(join(directory, name)),
++	);
++	const textures = decodeTextureTable(get(CORE_PATHS.textures));
++	const looks = materialLooks(JSON.parse(new TextDecoder().decode(get(CORE_PATHS.materials))));
+ 	const bands = new Uint8Array(blobs.length);
+ 	const bc = new Set<number>();
+ 	const byTexture: number[][] = [];

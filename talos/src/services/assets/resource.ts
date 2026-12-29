@@ -11,7 +11,10 @@ export const getAssetsHostPrefix = (): string => prefix;
 
 /** Resolve only concrete tiles. Leaflet templates don't have a block until substitution. */
 export function withTileVersion(url: string): string {
-    if (typeof __TILE_VERSIONS__ === 'undefined') return url;
+    if (typeof __TILE_VERSIONS__ === 'undefined') {
+        // Standalone World builds can supply one release revision without a tile index.
+        return typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? `${url}?v=${__APP_VERSION__}` : url;
+    }
     const path = url.slice(prefix.length);
     const end = path.indexOf('/', 1);
     const source = path.slice(1, end);

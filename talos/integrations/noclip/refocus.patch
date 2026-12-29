@@ -1,0 +1,401 @@
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 5eec6218..11c54584 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -506,7 +506,8 @@ it('bounds parallel CDN probes, honors guard downgrades, and releases cancelled
+ 		else Reflect.deleteProperty(globalThis, 'location');
+ 	}
+ });
+-it('shares only matching first-view reads and falls back to normal demand after a missed hint', async () => {
++it('shares only matching first-view reads and falls back to normal demand after a missed hint', async (t) => {
++	t.mock.timers.enable({ apis: ['setTimeout'] });
+ 	const ranges = [0, 4, 8].map((offset) => ({ fileSize: 12, offset, length: 4 }));
+ 	const log: number[][] = [];
+ 	const started = Promise.withResolvers<void>();
+@@ -529,6 +530,8 @@ it('shares only matching first-view reads and falls back to normal demand after
+ 		{ path: 'a', ranges: [ranges[2]] },
+ 	]), new AbortController().signal);
+ 	await started.promise;
++	// The index is cheap, the boot and GPU setup may still be pending.
++	t.mock.timers.tick(8000);
+ 	const reading = ready.readRanges('a', ranges);
+ 	release.resolve();
+ 	const bytes = await reading;
+@@ -539,6 +542,26 @@ it('shares only matching first-view reads and falls back to normal demand after
+ 	assert.equal((await ready.readRanges('a', [ranges[0]]))[0].byteLength, 4);
+ });
+ 
++it('drops unclaimed preload ranges when the opening view ends', async () => {
++	const source = fileListSource([picked(new Uint8Array(8), CORE_ARCHIVE)]);
++	const ranges = [{ fileSize: 8, offset: 0, length: 4 }];
++	const warm = Promise.withResolvers<void>();
++	let reads = 0;
++	const ready = preloadRanges({
++		...source,
++		archiveCacheKey: (path) => path,
++		async readRanges() {
++			reads++;
++			warm.resolve();
++			return [new Uint8Array(4)];
++		},
++	}, Promise.resolve([{ path: 'a', ranges }]), new AbortController().signal);
++	await warm.promise;
++	ready.releasePreload?.();
++	await ready.readRanges('a', ranges);
++	assert.equal(reads, 2);
++});
++
+ it('does not prefetch a view after on-demand streaming has already started', async () => {
+ 	const data = new Uint8Array(8);
+ 	const source = fileListSource([picked(data, CORE_ARCHIVE)]);
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 87de3eb9..aab416e1 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -18,6 +18,8 @@ export interface PackageSource {
+ 	label: string;
+ 	/** Optional parallel range budget for a cold scene, supplied by the CDN host. */
+ 	openingRequests?: number;
++	/** Discard speculative first-view members that the stream did not claim. */
++	releasePreload?(this: void): void;
+ 	/** Host budget for a named edition. Byte windows are independent of the response slot count. */
+ 	rangeWindow?: {
+ 		foreground: number;
+@@ -341,7 +343,6 @@ export const preloadRanges = (
+ 	signal: AbortSignal,
+ ): PackageSource => {
+ 	const pending = new Map<string, Promise<Part | undefined>>();
+-	let clear: ReturnType<typeof setTimeout> | undefined;
+ 	const key = (path: string, r: ByteRange) => `${path}:${r.fileSize}:${r.offset}:${r.length}`;
+ 	let started = false;
+ 	const warm = async (path: string, archive: string, ranges: ByteRange[]) => {
+@@ -365,10 +366,15 @@ export const preloadRanges = (
+ 				pending.set(key(path, range), batch.then((bytes) => bytes?.[i]));
+ 			}
+ 		}
+-		if (pending.size) clear = setTimeout(() => pending.clear(), 5000);
+ 	}, () => {});
+ 	return {
+ 		...source,
++		// A weak link can spend several seconds downloading the boot alone.
++		// Release at the end of selection, never on a timer started by the index.
++		releasePreload() {
++			started = true;
++			pending.clear();
++		},
+ 		async readRanges(path, ranges, abort) {
+ 			started = true;
+ 			if (!pending.size) return source.readRanges(path, ranges, abort);
+@@ -390,7 +396,6 @@ export const preloadRanges = (
+ 				}));
+ 			}
+ 			if (!reuse.length) return source.readRanges(path, ranges, abort);
+-			if (!pending.size) clearTimeout(clear);
+ 			const fill = async (indices: number[]) => {
+ 				if (!indices.length) return;
+ 				const bytes = await source.readRanges(path, indices.map((i) => ranges[i]), abort);
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 480242e8..4020c43b 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -9,6 +9,7 @@ import type { CasterVolume } from '../scene/shadow-volumes.ts';
+ import { type TileNode, type TileTree, isLeaf } from '../scene/tile-tree.ts';
+ 
+ import type { ContentItem, StreamManager } from './stream-manager.ts';
++import { TELEPHOTO_MM } from './stream-visibility.ts';
+ 
+ // #region types
+ 
+@@ -405,7 +406,7 @@ export class Selector {
+ 		// visible cone by its cube root, keeping ordinary lenses and shadows
+ 		// at the configured world distances. Never scale grass or effect bands.
+ 		const lens = view.camera.focalLength;
+-		this.#zoom = lens > 32 ? Math.min(4, (lens / 32) ** (2 / 3)) : 1;
++		this.#zoom = lens > TELEPHOTO_MM ? Math.min(4, (lens / TELEPHOTO_MM) ** (2 / 3)) : 1;
+ 		if (jumped) {
+ 			this.#hlodFades.clear();
+ 			this.#conditionalFades.clear();
+@@ -618,7 +619,7 @@ export class Selector {
+ 	/** @param distance from the camera to the node's bounds */
+ 	#priority(node: TileNode, sse: number, inView: boolean, distance: number): number {
+ 		let priority = sse * (inView ? 1 : OFFSCREEN_PRIORITY);
+-		if (distance < NEAR_DISTANCE) {
++		if (distance < NEAR_DISTANCE * (inView ? this.#zoom : 1)) {
+ 			priority *= NEAR_BOOST;
+ 		} else if (this.#focusCells !== null && node.cellId !== null && this.#focusCells.has(node.cellId)) {
+ 			priority *= FOCUS_BOOST;
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 35514a14..d5503644 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -17,8 +17,9 @@ it('prioritizes drawable coverage on open and retires the burst when travel star
+ 		kind, codec: BlobCodec.None, archive: i + 1, offset: 0,
+ 		length: i === 0 ? 131072 : 64, rawLength: i === 0 ? 131072 : 64,
+ 	}));
+-	const source: Pick<ViewerPackage['source'], 'readRanges' | 'openingRequests'> = {
++	const source: Pick<ViewerPackage['source'], 'readRanges' | 'openingRequests' | 'releasePreload'> = {
+ 		openingRequests: 3,
++		releasePreload: () => { reads.push('end-opening'); },
+ 		readRanges: (path, _ranges, signal) => new Promise((_, reject) => {
+ 			reads.push(path);
+ 			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+@@ -52,7 +53,7 @@ it('prioritizes drawable coverage on open and retires the burst when travel star
+ 		await setImmediate();
+ 		stream.visibility.cruising = false;
+ 		draw(51);
+-		assert.deepEqual(reads, ['instances', 'mesh', 'tail', 'fine']);
++		assert.deepEqual(reads, ['instances', 'mesh', 'tail', 'end-opening', 'fine']);
+ 	} finally {
+ 		stream.destroy();
+ 	}
+@@ -152,6 +153,46 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 	return { stream, reads, limits, draw, transfers, finish };
+ }
+ 
++it('keeps detail behind the telephoto mesh chain but releases it even if a mesh stalls', (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw } = queuedStream([
++		['fine', BlobKind.Texture, 2 ** 20],
++		['mesh', BlobKind.Geometry, 1024],
++		['tail', BlobKind.Texture, 64],
++		['rows', BlobKind.Instances, 64],
++	]);
++	try {
++		stream.visibility.lastZoom = now;
++		draw(1e6, 3, 2, 1);
++		assert.deepEqual(reads, ['rows', 'mesh', 'tail']);
++		now = 1600;
++		draw(1e6, 3, 2, 1);
++		assert.equal(reads.length, 3);
++		now = 10000;
++		draw(1e6, 3, 2, 1);
++		assert.deepEqual(reads, ['rows', 'mesh', 'tail', 'fine']);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('resumes full textures when zoom stops over already resident geometry', (t) => {
++	let now = 100;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw } = queuedStream([['detail', BlobKind.Texture, 2 ** 20]]);
++	try {
++		stream.visibility.lastZoom = now;
++		draw(1);
++		assert.equal(reads.length, 0);
++		now += 200;
++		draw(1);
++		assert.deepEqual(reads, ['detail']);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('releases the opening queue without cancelling a slow point mesh until departure', async (t) => {
+ 	let now = 0;
+ 	t.mock.method(performance, 'now', () => now);
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index a85e56ea..b69d3355 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -128,6 +128,7 @@ const REQUEST_BYTES = 2 * 1024 * 1024;
+ const FOREGROUND_READ_BYTES = 256 * 1024;
+ /** Leave room for visible surfaces while a fast turn sweeps across transient detail. */
+ const FLYBY_CONFIRM_MS = 75;
++const ZOOM_SETTLE_MS = 140;
+ /** Run with the smaller travel window for one turn after discarding a substantial read. */
+ const TURN_RECOVERY_MS = 750;
+ const CANCEL_BACKOFF_BYTES = 64 * 1024;
+@@ -260,6 +261,8 @@ export class StreamManager {
+ 	/** Already admitted first-view reads that still need their instance lists to arrive. */
+ 	#finishingFocus?: Set<number>;
+ 	#dispatchTime = Infinity;
++	#refocusing = false;
++	#holdFine = false;
+ 	#recoveringUntil = 0;
+ 	#refill?: ReturnType<typeof setTimeout>;
+ 	#decodesPending = false;
+@@ -278,6 +281,7 @@ export class StreamManager {
+ 			return !!this.#rangeWindow && !!this.#openingRequests &&
+ 				(item.kind === BlobKind.Instances || item.kind === BlobKind.TerrainHeights || item.pinned);
+ 		}
++		if (this.#holdFine && !item.pinned && item.kind === BlobKind.Texture && !item.coarseTexture) return false;
+ 		if (item.pinned || item.queuedAt === undefined || this.#dispatchTime === Infinity) return true;
+ 		const age = this.#dispatchTime - item.queuedAt;
+ 		if (item.kind === BlobKind.Geometry) {
+@@ -456,6 +460,10 @@ export class StreamManager {
+ 	beginFrame(frame: number): void {
+ 		this.#frame = frame;
+ 		this.#lastSelection = performance.now();
++		// Reuse the opening priority for a stationary telephoto view. Bound the
++		// dependency chain even if a mesh stalls on a slow connection.
++		this.#refocusing = !!this.#rangeWindow && !this.visibility.cruising &&
++			this.#lastSelection - this.visibility.lastZoom < 6 * this.#rangeWindow.foregroundMs;
+ 		if (this.visibility.cruising && this.#rangeWindow) {
+ 			this.#firstView = null;
+ 			this.#finishingFocus = undefined;
+@@ -593,7 +601,7 @@ export class StreamManager {
+ 	 * @param textures checks the continuity of cold mip chains
+ 	 */
+ 	update(textures: Pick<TextureStore, 'coarseAnchor'>): void {
+-		if (this.visibility.cruising) this.#openingRequests = 0;
++		if (this.#openingRequests && this.visibility.cruising) this.#finishOpening();
+ 		if (this.#openingRequests && this.#rangeWindow && this.visibility.pending) {
+ 			// Interiors often exhaust the first wave before reaching even one
+ 			// full byte window. Only advance with little work still upstream.
+@@ -618,7 +626,12 @@ export class StreamManager {
+ 		const stats = this.stats;
+ 		stats.queued = this.#queued.size + this.#queuedCore.size;
+ 		stats.uploading = this.#uploads.length;
+-		if (this.#openingRequests && this.idle) this.#openingRequests = 0;
++		if (this.#openingRequests && this.idle) this.#finishOpening();
++	}
++
++	#finishOpening(): void {
++		this.#openingRequests = 0;
++		this.#package.source.releasePreload?.();
+ 	}
+ 
+ 	/**
+@@ -690,6 +703,7 @@ export class StreamManager {
+ 	/** aborts requests, cancels queued decodes and frees all GPU content */
+ 	destroy(): void {
+ 		this.#destroyed = true;
++		if (this.#openingRequests) this.#finishOpening();
+ 		clearTimeout(this.#refill);
+ 		for (const request of this.#inFlight) {
+ 			request.abort.abort();
+@@ -814,6 +828,11 @@ export class StreamManager {
+ 	 */
+ 	#readWindow(): number {
+ 		const window = this.#rangeWindow;
++		// Target 0.8 s of measured delivery while the lens settles. Leave room
++		// for a large mesh, and keep the usual detail window on fast links.
++		if (this.#refocusing && window && this.#deliveryRate) {
++			return Math.min(window.detail, Math.max(window.foreground / 3, this.#deliveryRate * 0.8));
++		}
+ 		if (this.visibility.pending) {
+ 			if (!window) return REQUEST_BYTES * (this.#openingRequests ? 2 : 1);
+ 			// Fill the first wave immediately. After a delivery sample, avoid
+@@ -920,8 +939,6 @@ export class StreamManager {
+ 			return;
+ 		}
+ 
+-		const requestLimit = this.visibility.cruising ? FOREGROUND_READ_BYTES :
+-			this.visibility.pending ? this.#rangeWindow?.batch ?? FOREGROUND_READ_BYTES : REQUEST_BYTES;
+ 		const travelBytes = cruise && this.#rangeWindow && performance.now() < this.#recoveringUntil
+ 			? cruise.bytes / 2 : cruise?.bytes ?? REQUEST_BYTES;
+ 		const spare = cruise && this.#rangeWindow && performance.now() >= this.#recoveringUntil &&
+@@ -937,8 +954,14 @@ export class StreamManager {
+ 		// the priority heap and resolving ranges while the window is full.
+ 		let reading = 0;
+ 		let credit = 0;
++		// A wheel gesture can enqueue the full detail window for an intermediate
++		// lens before the new instance lists have revealed any meshes. Keep the
++		// old imagery resident and give the next visible layers a head start.
++		this.#holdFine = this.#refocusing && this.#lastSelection - this.visibility.lastZoom < ZOOM_SETTLE_MS;
+ 		const room = windowBytes - 2 * FOREGROUND_READ_BYTES;
+ 		for (const request of this.#inFlight) {
++			if (this.#refocusing && !this.#holdFine && request.items.some(item =>
++				item.kind === BlobKind.Geometry || item.kind === BlobKind.Instances)) this.#holdFine = true;
+ 			const charge = Math.min(request.bytes, room);
+ 			reading += charge;
+ 			// Verified prefixes and received chunks don't occupy bandwidth.
+@@ -972,7 +995,7 @@ export class StreamManager {
+ 			if (!this.#isQueued(item.blob)) {
+ 				continue;
+ 			}
+-			priorities[blobs.length] = this.#openingRequests ? openingPriority(item) : item.priority;
++			priorities[blobs.length] = this.#openingRequests || this.#refocusing ? openingPriority(item) : item.priority;
+ 			blobs.push(item.blob);
+ 		}
+ 		if (blobs.length === 0) {
+@@ -987,6 +1010,8 @@ export class StreamManager {
+ 		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * maxRanges);
+ 		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
+ 		// slot is free; one that fits neither stays queued
++		const requestLimit = this.visibility.cruising || this.#holdFine ? FOREGROUND_READ_BYTES :
++			this.visibility.pending || this.#refocusing ? this.#rangeWindow?.batch ?? FOREGROUND_READ_BYTES : REQUEST_BYTES;
+ 		const open = new Map<number, RangeRequest>();
+ 		const requests: RangeRequest[] = [];
+ 		let undecoded = this.#fetched.size + this.#fetching;
+@@ -1222,7 +1247,7 @@ export class StreamManager {
+ 			return;
+ 		}
+ 		if (ready.length > 1) {
+-			const opening = this.#openingRequests && this.#rangeWindow;
++			const opening = (this.#openingRequests || this.#refocusing) && this.#rangeWindow;
+ 			ready.sort((a, b) => opening ? openingPriority(b) - openingPriority(a) : b.priority - a.priority);
+ 		}
+ 		this.#pool.batch(() => {
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 46e93478..27fee3e9 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -22,6 +22,22 @@ const sample = (camera: Camera, time: number): DepthSample => {
+ 	};
+ };
+ 
++it('recognizes only telephoto zoom-in gestures, even without GPU visibility feedback', () => {
++	const camera = new Camera();
++	const visibility = new StreamVisibility();
++	visibility.update(camera, undefined, false, 10);
++	camera.fovY = 2 * Math.atan(12 / 28);
++	visibility.update(camera, undefined, false, 20);
++	assert.equal(visibility.lastZoom, -Infinity);
++	camera.fovY = 2 * Math.atan(12 / 160);
++	visibility.update(camera, undefined, false, 30);
++	visibility.update(camera, undefined, false, 40);
++	assert.equal(visibility.lastZoom, 30);
++	camera.fovY = 2 * Math.atan(12 / 80);
++	visibility.update(camera, undefined, false, 50);
++	assert.equal(visibility.lastZoom, -Infinity);
++});
++
+ it('uses a complete nearer depth footprint and drops stale samples after turns or moves', () => {
+ 	const camera = new Camera();
+ 	camera.position = [100, 0, 20];
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 85e52b87..79a75e19 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -20,6 +20,9 @@ const RECEIVER_COLS = 6;
+ const RECEIVER_ROWS = 4;
+ const MAX_FEEDBACK_MOTION = 6;
+ 
++/** Lens at which the selector starts extending in-view detail distances. */
++export const TELEPHOTO_MM = 32;
++
+ export const isOutdoor = (id?: string): boolean => id === 'map01' || id === 'map02';
+ 
+ /**
+@@ -33,6 +36,9 @@ export class StreamVisibility {
+ 	readonly wuling: boolean;
+ 	/** Last fast pan, in the same clock as the mip feedback. */
+ 	lastPan = -Infinity;
++	/** Narrowing the lens invalidates the old mip footprint without a camera move. */
++	lastZoom = -Infinity;
++	#fovY = 0;
+ 	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
+ 	/** Longest possible visible distance from the current eye, in metres. */
+ 	horizon = Infinity;
+@@ -152,6 +158,10 @@ export class StreamVisibility {
+ 		revision?: number,
+ 		aspect?: number,
+ 	): void {
++		if (camera.fovY !== this.#fovY) {
++			this.lastZoom = camera.fovY < this.#fovY && camera.focalLength > TELEPHOTO_MM ? now : -Infinity;
++			this.#fovY = camera.fovY;
++		}
+ 		this.#predict = false;
+ 		this.horizon = Infinity;
+ 		this.#sampling = false;
+@@ -215,6 +225,7 @@ export class StreamVisibility {
+ 		}
+ 		if (!this.#predict && this.#postponed.size > 0) this.#postponed.clear();
+ 		this.cruising = now < this.#cruiseUntil;
++		if (this.cruising) this.lastZoom = -Infinity;
+ 		this.#reviewing = now - this.#changedAt < MAX_AGE_MS;
+ 		if (this.#start < 0) {
+ 			this.#start = now;

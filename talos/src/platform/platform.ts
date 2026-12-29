@@ -30,6 +30,20 @@ const getUserAgent = (): string => {
     return isBrowser ? navigator.userAgent : '';
 };
 
+/** Chrome reduces patch versions in its default UA. Prefer the browser brand over Chromium's engine token. */
+export function isWindowsChrome(major: number): boolean {
+    if (!isBrowser) return false;
+    const ua = getUserAgent();
+    const platform = getPlatformData();
+    if (platform ? platform !== 'Windows' : !/Windows NT/i.test(ua)) return false;
+    const brands = (navigator as NavigatorWithUAData).userAgentData?.brands;
+    if (brands?.length)
+        return brands.some(({ brand, version }) =>
+            brand === 'Google Chrome' && Number(version.split('.')[0]) === major
+        );
+    return !/\b(?:Edg|OPR)\//.test(ua) && Number(/\bChrome\/(\d+)\./.exec(ua)?.[1]) === major;
+}
+
 // Load judgments at module initialization
 const _isIOS = ((): boolean => {
     if (!isBrowser) return false;

@@ -1,0 +1,167 @@
+diff --git a/apps/noclip/packer/src/commands/oem-web.ts b/apps/noclip/packer/src/commands/oem-web.ts
+index 09e3ba6f..3a1e420a 100644
+--- a/apps/noclip/packer/src/commands/oem-web.ts
++++ b/apps/noclip/packer/src/commands/oem-web.ts
+@@ -27,7 +27,7 @@ import { externalTextures } from '../external-textures.ts';
+ import { checkBoot, writeBoot } from './oem-boot.ts';
+ import { viewState, writeJson } from './oem-release.ts';
+ import { writeSharedAssets } from './shared-assets.ts';
+-import { limitMaterialMips, opaqueMaps } from './valley-materials.ts';
++import { limitMaterialMips, opaqueMaps, trimUnusedMaps } from './valley-materials.ts';
+ 
+ /* oxlint-disable no-await-in-loop -- bounded memory and sequential staging of immutable scene data */
+ 
+@@ -35,7 +35,7 @@ export const summary = 'pool matching scene assets and flatten optional texture
+ /** command usage, available without opening the install */
+ export const usage = 'usage: oem-web <preview-release> -o <releases>';
+ 
+-const loadScene = async (root: string, catalog: Catalog, scene: string, compactMaterials: boolean) => {
++const loadScene = async (root: string, catalog: Catalog, scene: string, compactMaterials: boolean, recompress: boolean) => {
+ 	const entry = catalog.packages[scene];
+ 	if (!entry.coreSha256 || !entry.bootSha256 || entry.path !== 'packages/' + scene + '/' ||
+ 		!/^\w+$/.test(scene) || scene === 'shared') {
+@@ -60,7 +60,8 @@ const loadScene = async (root: string, catalog: Catalog, scene: string, compactM
+ 	const blobs = decodeBlobTable(members.get(CORE_PATHS.blobs)!);
+ 	manifest.requiredFeatures = [SHARED_ASSETS];
+ 	const hasLayers = layerKinds.some(kind => info[kind]);
+-	if (hasLayers || compactMaterials) {
++	const wuling = recompress && ['map02', 'indie_dg005', 'indie_dg007', 'indie_dg016'].includes(scene);
++	if (hasLayers || compactMaterials || wuling) {
+ 		const table = decodeTextureTable(zstdDecompressSync(members.get(CORE_PATHS.textures)!));
+ 		for (const kind of layerKinds) {
+ 			const layer = info[kind];
+@@ -72,16 +73,17 @@ const loadScene = async (root: string, catalog: Catalog, scene: string, compactM
+ 			manifest.archives.push({ role: 'assets', tile: null, name, dataOffset, size });
+ 		}
+ 		if (hasLayers) manifest.requiredFeatures.push(AUTHORED_AVIF);
+-		if (compactMaterials) {
+-			if (scene !== 'map01') throw new Error('Compact material edition requires map01');
++		if (compactMaterials || wuling) {
++			if (compactMaterials && scene !== 'map01') throw new Error('Compact material edition requires map01');
+ 			const unpack = (key: string) => zstdDecompressSync(members.get(key)!);
+ 			const protectedIds = externalTextures(
+ 				JSON.parse(unpack(CORE_PATHS.environment).toString()),
+ 				members.has(CORE_PATHS.water) ? JSON.parse(unpack(CORE_PATHS.water).toString()) : undefined,
+ 				members.has(CORE_PATHS.cloth) ? unpack(CORE_PATHS.cloth) : undefined,
+ 			);
+-			const maps = opaqueMaps(JSON.parse(unpack(CORE_PATHS.materials).toString()), protectedIds);
+-			limitMaterialMips(table, blobs, maps);
++			const materials = JSON.parse(unpack(CORE_PATHS.materials).toString());
++			if (wuling) trimUnusedMaps(table, blobs, protectedIds, materials);
++			else limitMaterialMips(table, blobs, opaqueMaps(materials, protectedIds));
+ 		}
+ 		const entries = Array.from({ length: table.count }, (_, id) => table.entry(id)!);
+ 		members.set(CORE_PATHS.textures, zstdCompressSync(encodeTextureTable(table.samplers, entries)));
+@@ -209,7 +211,7 @@ export const packWeb = async (
+ 	}
+ 	const scenes = new Map<string, Scene>();
+ 	for (const name of Object.keys(catalog.packages)) {
+-		scenes.set(name, await loadScene(root, catalog, name, compactMaterials));
++		scenes.set(name, await loadScene(root, catalog, name, compactMaterials, recompress));
+ 	}
+ 	await mkdir(output, { recursive: true });
+ 	const stage = await mkdtemp(join(output, '.web-'));
+diff --git a/apps/noclip/packer/src/commands/valley-materials.test.ts b/apps/noclip/packer/src/commands/valley-materials.test.ts
+index 0ed621ca..3ed7f07e 100644
+--- a/apps/noclip/packer/src/commands/valley-materials.test.ts
++++ b/apps/noclip/packer/src/commands/valley-materials.test.ts
+@@ -4,7 +4,7 @@ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
+ import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
+ import type { ReadyTexture } from '@endfield/noclip-format/textures';
+-import { limitMaterialMips } from './valley-materials.ts';
++import { limitMaterialMips, trimUnusedMaps } from './valley-materials.ts';
+ 
+ const image: ReadyTexture = {
+ 	status: 'ready', kind: '2d', format: 'bc7-rgba-unorm-srgb', width: 4096, height: 2048,
+@@ -48,3 +48,35 @@ it('does not reassign a shared mip or remove an entire packed tail', () => {
+ 		assert.deepEqual(blobs, before);
+ 	}
+ });
++
++it('retains active and externally bound maps and only compacts unreferenced 2D mip chains', () => {
++	const source = {
++		...image, width: 2048, height: 1024, mipCount: 12,
++		pieces: [{ blob: 0, firstLevel: 3, levelCount: 9 }, ...image.pieces.slice(1)],
++	};
++	const { table, blobs } = fixture([source]);
++	trimUnusedMaps(table, blobs, new Set([0]), { entries: [] });
++	assert.deepEqual(table.entry(0), source);
++	trimUnusedMaps(table, blobs, new Set(), { entries: [{
++		status: 'ready', cull: 'back', renderQueue: 2000, gaps: [],
++		surface: { kind: 'transparentDepthOnly' },
++		motion: { duration: 1, tracks: [{ path: ['alpha'], values: [0, 1] }] },
++	}] });
++	assert.deepEqual(table.entry(0), source);
++	trimUnusedMaps(table, blobs, new Set(), { entries: [] });
++	assert.deepEqual(table.entry(0), {
++		...source, width: 256, height: 128, mipCount: 9, droppedMips: 3,
++		pieces: [{ blob: 0, firstLevel: 0, levelCount: 9 }],
++	});
++});
++
++it('skips orphan pruning if animation blobs could refer to textures', () => {
++	const source = {
++		...image, width: 2048, height: 1024, mipCount: 12,
++		pieces: [{ blob: 0, firstLevel: 3, levelCount: 9 }, ...image.pieces.slice(1)],
++	};
++	const { table, blobs } = fixture([source]);
++	blobs.push({ ...blobs[0], kind: BlobKind.Animation });
++	trimUnusedMaps(table, blobs, new Set(), { entries: [] });
++	assert.deepEqual(table.entry(0), source);
++});
+diff --git a/apps/noclip/packer/src/commands/valley-materials.ts b/apps/noclip/packer/src/commands/valley-materials.ts
+index 5cea8e76..ba8fa309 100644
+--- a/apps/noclip/packer/src/commands/valley-materials.ts
++++ b/apps/noclip/packer/src/commands/valley-materials.ts
+@@ -26,11 +26,37 @@ export function opaqueMaps(materials: MaterialTable, excluded: Set<number>): Set
+ }
+ 
+ /**
+- * Rebase the Valley edition's ordinary material maps onto their own 1K mip. This changes
++ * Orphans can be left behind by material conversion. Keep every possible
++ * numeric slot in the original tables, including unsupported surfaces and
++ * motion tracks. A false positive merely retains extra bytes. Cube probes,
++ * water arrays and volume textures are never eligible. VAT may name textures
++ * in binary animation blobs, so skip packages that carry animations.
++ */
++export function trimUnusedMaps(
++	table: TextureTable, blobs: BlobRecord[], protectedIds: Set<number>, materials: MaterialTable,
++): void {
++	if (blobs.some((row) => row.kind === BlobKind.Animation)) return;
++	const used = new Set(protectedIds);
++	const visit = (value: unknown): void => {
++		if (typeof value === 'number' && Number.isInteger(value)) used.add(value);
++		else if (value && typeof value === 'object') {
++			for (const member of Object.values(value)) visit(member);
++		}
++	};
++	visit(materials);
++	const unused = new Set<number>();
++	for (let id = 0; id < table.count; id++) {
++		if (!used.has(id)) unused.add(id);
++	}
++	limitMaterialMips(table, blobs, unused, 256);
++}
++
++/**
++ * Rebase selected material maps onto an authored mip. This changes
+  * resolution, never the encoding or channel data in a retained mip. Do not split a packed tail.
+  * The scene and its blob table are private copies made by the web packer.
+  */
+-export function limitMaterialMips(table: TextureTable, blobs: BlobRecord[], allowed: Set<number>): void {
++export function limitMaterialMips(table: TextureTable, blobs: BlobRecord[], allowed: Set<number>, maxSide = 1024): void {
+ 	const uses = new Uint32Array(blobs.length);
+ 	for (let id = 0; id < table.count; id++) {
+ 		for (let i = 0; i < table.pieceCount(id); i++) uses[table.pieceBlob(id, i)]++;
+@@ -39,8 +65,8 @@ export function limitMaterialMips(table: TextureTable, blobs: BlobRecord[], allo
+ 		const entry = table.entry(id);
+ 		if (entry?.status !== 'ready' || entry.kind !== '2d') continue;
+ 		const side = Math.max(entry.width, entry.height);
+-		if (side <= 1024) continue;
+-		const skip = Math.ceil(Math.log2(side / 1024));
++		if (side <= maxSide) continue;
++		const skip = Math.ceil(Math.log2(side / maxSide));
+ 		const cut = entry.pieces.findIndex(p => p.firstLevel < skip);
+ 		if (cut <= 0) continue;
+ 		const replacement = entry.pieces[cut - 1];
