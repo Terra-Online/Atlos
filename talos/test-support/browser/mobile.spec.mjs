@@ -39,6 +39,7 @@ test.describe('Mobile Safari with floating toolbars', () => {
     test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
 
     test('TEST-BROWSER-MOBILE-MAP-002 the map extends past both edges without displacing the controls', async ({ page }) => {
+        await page.setViewportSize({ width: 402, height: 660 });
         await page.goto('/?r=VL');
         const map = page.locator('#map');
         const drawer = page.locator('[data-drawer="panel"]');
@@ -53,6 +54,7 @@ test.describe('Mobile Safari with floating toolbars', () => {
         expect(frame.top).toBeLessThan(0);
         expect(frame.bottom).toBeCloseTo(height - frame.top, 0);
         expect((await bounds(drawer)).bottom).toBeLessThan(height);
+        expect(height - (await bounds(drawer)).bottom).toBeLessThanOrEqual(8);
 
         // The keyboard can scroll the document while a field is focused.
         const search = drawer.locator('[data-search-input]');
@@ -69,10 +71,56 @@ test.describe('Mobile Safari with floating toolbars', () => {
         expect((await bounds(drawer)).bottom).toBeCloseTo(frame.bottom, 0);
         await expect(page.locator('[data-guide="layer-main-toggle"]')).toBeHidden();
         const scroller = drawer.locator('[data-sidebar-scroll]');
-        expect((await bounds(scroller)).bottom).toBeCloseTo(height, 0);
+        // Rows paint under Safari's toolbar, but that strip must not accept
+        // input. Bring it on screen just for the browser's hit test.
+        expect((await bounds(scroller)).bottom).toBeCloseTo(frame.bottom, 0);
+        const hits = await drawer.evaluate(node => {
+            const list = node.querySelector('[data-sidebar-scroll]');
+            const offset = node.getBoundingClientRect().bottom - innerHeight;
+            node.style.translate = `0 -${offset}px`;
+            const hit = dy => list.contains(document.elementFromPoint(innerWidth / 2, innerHeight - offset + dy));
+            const result = [hit(-10), hit(10)];
+            node.style.removeProperty('translate');
+            return result;
+        });
+        expect(hits).toEqual([true, false]);
         await scroller.evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }));
         const footer = scroller.getByRole('link', { name: 'GitHub' });
         await expect.poll(async () => (await bounds(footer)).bottom).toBeLessThanOrEqual(height);
+        await expect(scroller.getByRole('button', { name: 'Suggestions' })).toBeInViewport({ ratio: 1 });
+
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        await expect(scroller).toBeHidden();
+        await search.tap();
+        await expect(search).toBeFocused();
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await expect(scroller).toBeVisible();
+        expect(await scroller.evaluate(node => node.scrollTop)).toBe(0);
+    });
+
+    test('TEST-BROWSER-MOBILE-MAP-004 folded search keeps its query and reopens on tap', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 390 });
+        await page.goto('/?r=VL');
+        const drawer = page.locator('[data-drawer="panel"]');
+        const handle = drawer.locator('[data-drawer-handle]');
+        const search = drawer.locator('[data-search-input]');
+        const results = drawer.locator('form button');
+        await search.fill('crate');
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await expect(results.first()).toBeVisible();
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '2');
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        await expect(search).toHaveValue('crate');
+        await expect(drawer.getByRole('button').filter({ hasText: /crate/i })).toHaveCount(0);
+        await search.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await results.last().scrollIntoViewIfNeeded();
+        await expect(results.last()).toBeInViewport({ ratio: 1 });
+        expect(await drawer.evaluate(node => node.scrollTop)).toBe(0);
     });
 
     test('TEST-BROWSER-MOBILE-MAP-003 account sheets fit each form and keep the last link reachable', async ({ page }) => {

@@ -95,18 +95,19 @@
     --bottom-radius: clamp(0px, var(--inset-progress) * 100px, 40px);
 
     max-width: calc(100vw - var(--inset-progress) * 2rem);
-    transform: translate(calc(var(--inset-progress) * 1rem), calc(var(--inset-progress) * -1rem));
+    transform: translate(calc(var(--inset-progress) * 1rem), calc(var(--inset-progress) * var(--drawer-lift, -1rem)));
     border-radius: 40px 40px var(--bottom-radius) var(--bottom-radius);
     box-shadow: 0 0 6px rgba($black-1, .25);
     pointer-events: auto;
 
-    // Keep both floating stops intact. During the last fifth of expansion,
-    // extend only the lower edge so the handle stays under the user's finger.
+    // Safari already leaves space around its floating toolbar. Extend the
+    // scrollport downwards at the last stop without moving the handle.
     :root[data-safari-map] & {
+        --drawer-lift: -.25rem;
         --drawer-bleed: max(0px, var(--map-bottom-bleed) * (1 - 5 * var(--inset-progress)));
 
         margin-bottom: calc(-1 * var(--drawer-bleed));
-        padding-bottom: var(--drawer-bleed);
+        overflow: clip;
     }
 
     .content {

@@ -150,7 +150,7 @@
     }
 
     /* Mobile drawer snap states */
-    /* Snap 0: initial position (bottom: 1rem) */
+    /* Snap 0: initial position */
     &[data-snap="0"] {
         transform: translateY(0);
     }
@@ -177,7 +177,7 @@
 // room for the header alone, and a half-open drawer fits two short columns.
 :root[data-safari-map] .uiOverlay.mobile .switchArea {
     &[data-snap="1"] {
-        top: 5.25rem;
+        top: 4rem;
         transform: none;
         flex-direction: row;
         align-items: flex-start;

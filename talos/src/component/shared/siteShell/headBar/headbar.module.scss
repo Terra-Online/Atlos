@@ -309,8 +309,8 @@
 }
 .headbarFallback {
     position: fixed;
-    top: max(1rem, env(safe-area-inset-top, 0px));
-    right: 1rem;
+    top: var(--headbar-top, max(1rem, env(safe-area-inset-top, 0px)));
+    right: var(--headbar-right, 1rem);
     background: var(--headbar-bg);
     backdrop-filter: blur(4px);
     border-radius: 36px;
@@ -329,6 +329,42 @@
     &.compactFallback {
         padding-right: 7px;
         padding-left: 7px;
+    }
+}
+
+// The glass rim and content are separately positioned siblings.
+:root[data-safari-map] :is(.glassShell, .headbarFallback):has(.headbarMobile) {
+    --headbar-top: env(safe-area-inset-top, 0px);
+    --headbar-right: max(.75rem, env(safe-area-inset-right, 0px));
+    --headbar-closed-padding: 2px;
+}
+
+:root[data-safari-map] .headbarFallback:has(.headbarMobile.collapsed) {
+    padding: 1px;
+    border-width: 1px;
+}
+
+:root[data-safari-map] .headbarMobile.collapsed {
+    &,
+    .toggleIcon,
+    &.visibilityOnly .headbarItem:not(.compactHidden) {
+        width: 44px;
+        height: 44px;
+    }
+
+    .headbarItem {
+        padding-inline: 0;
+    }
+
+    &.visibilityOnly .headbarGrid {
+        grid-template-columns: 44px;
+        grid-template-rows: 44px;
+    }
+
+    .toggleIcon svg,
+    &.visibilityOnly .headbarIcon svg {
+        width: 1.5rem;
+        height: 1.5rem;
     }
 }
 

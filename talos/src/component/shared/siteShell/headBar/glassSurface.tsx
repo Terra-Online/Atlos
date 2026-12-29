@@ -20,14 +20,14 @@ export default function GlassSurface({ children, mobile = false, expanded = fals
                 aberrationIntensity={2}
                 elasticity={0.1}
                 cornerRadius={mobile ? 36 : 50}
-                padding={mobile ? (expanded ? '12px' : '8px') : (compact ? '8px' : '8px 16px')}
+                padding={mobile ? (expanded ? '12px' : 'var(--headbar-closed-padding, 8px)') : (compact ? '8px' : '8px 16px')}
                 mode='standard'
                 overLight={false}
                 positioning='top-right'
                 style={{
                     position: 'fixed',
-                    top: 'max(1rem, env(safe-area-inset-top, 0px))',
-                    right: '1rem',
+                    top: 'var(--headbar-top, max(1rem, env(safe-area-inset-top, 0px)))',
+                    right: 'var(--headbar-right, 1rem)',
                     borderRadius: mobile ? '36px' : '50px',
                 }}
             >
