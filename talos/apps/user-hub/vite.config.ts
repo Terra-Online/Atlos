@@ -1,7 +1,11 @@
+import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from '../../scripts/lib/build-sourcemaps.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
+import { createHtmlPlugin } from 'vite-plugin-html';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { defineConfig, type UserConfig } from 'vite';
 import { resolve } from 'node:path';
@@ -51,11 +55,24 @@ export default defineConfig(async ({ command }) => {
         base: '/me/',
         envDir,
         plugins: [
+            faviconPlugin(),
             bundleReport('user-hub'),
+            buildSourcemaps(),
+            sharedAssetsPlugin(assetsHost),
             htmlMetadataPlugin(),
             fontShardsPlugin('user-hub'),
             react(),
             svgr(),
+            // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
+            createHtmlPlugin({
+                minify: command === 'build',
+                inject: {
+                    data: {
+                        cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
+                        preconnectGoogleFonts: true,
+                    },
+                },
+            }),
             ...(command === 'serve'
                 ? [
                       viteStaticCopy({
@@ -108,6 +125,8 @@ export default defineConfig(async ({ command }) => {
             fs: { allow: [resolve(import.meta.dirname, '../..')] },
         },
         build: {
+            target: 'es2020',
+            reportCompressedSize: false,
             outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${getDeployChannel()}/me`),
             emptyOutDir: true,
             assetsDir: 'assets',

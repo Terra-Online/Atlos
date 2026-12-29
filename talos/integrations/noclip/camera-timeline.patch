@@ -1,7 +1,7 @@
-diff --git a/packages/viewer/src/viewer/viewer.ts b/packages/viewer/src/viewer/viewer.ts
---- a/packages/viewer/src/viewer/viewer.ts
-+++ b/packages/viewer/src/viewer/viewer.ts
-@@ -88,6 +88,17 @@
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -116,6 +116,17 @@
  	subscribeCamera(listener: () => void): () => void {
  		this.#cameraListeners.add(listener);
  		return () => this.#cameraListeners.delete(listener);
@@ -19,7 +19,7 @@ diff --git a/packages/viewer/src/viewer/viewer.ts b/packages/viewer/src/viewer/v
 +	}
 +
  	setCompanion(controls: readonly CompanionControl[], missions: readonly MissionInfo[]): void {
-@@ -988,7 +999,8 @@
+@@ -1120,7 +1131,8 @@
  		const traversal = this.#traversal;
  
  		this.controls.groundHeight = this.groundHeight;
@@ -29,3 +29,14 @@ diff --git a/packages/viewer/src/viewer/viewer.ts b/packages/viewer/src/viewer/v
  		if (moved) {
  			for (const listener of this.#cameraListeners) {
  				listener();
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
+--- a/apps/noclip/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
+@@ -7,3 +7,7 @@
+ export { useViewerState } from './ui/use-viewer.ts';
+ export { Panel, PanelProvider, type PanelProps } from './ui/panel.tsx';
+ export { boxInFrustum } from './scene/camera.ts';
++export { SceneControls } from './ui/scene-controls/scene-controls.tsx';
++export { PhotographyPanel, SettingsPanel } from './ui/settings-panel.tsx';
++export { PhotoFiltersPanel } from './ui/photo-filters.tsx';
++export { StatsPanel } from './ui/stats-panel.tsx';

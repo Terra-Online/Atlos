@@ -1,5 +1,5 @@
-import type { PointView } from '@endfield-noclip/package-format/oem';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { PointView } from '@endfield/noclip-format/oem';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { useEffect, useRef, useState } from 'react';
 
 /** Replays only the obstruction controls validated by the framing pass. */

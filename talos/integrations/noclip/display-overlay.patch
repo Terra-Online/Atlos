@@ -1,0 +1,135 @@
+diff --git a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts
+index 7506e887..c82a72c1 100644
+--- a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts
++++ b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts
+@@ -7,5 +7,6 @@ test('reuses a fullscreen pass descriptor without keeping an old view or load op
+ 	const frames: { descriptor: GPURenderPassDescriptor; view: GPUTextureView; op: GPULoadOp }[] = [];
+ 	let drawn = 0;
+-	const render = { end() {} };
++	let ended = 0;
++	const render = { end() { ended++; } };
+ 	const pipeline = { with: () => ({ draw: (n: number) => { drawn += n; } }) };
+ 	const pass = {
+@@ -26,5 +27,13 @@ test('reuses a fullscreen pass descriptor without keeping an old view or load op
+ 	const b = {} as GPUTextureView;
+ 	pass.target = b;
+-	assert.equal(encodeTgpuFullscreen(encoder, pass, 'load'), true);
++	let overlays = 0;
++	assert.equal(encodeTgpuFullscreen(encoder, pass, 'load', (active) => {
++		assert.equal(active, render);
++		assert.equal(drawn, 6);
++		assert.equal(ended, 1);
++		overlays++;
++	}), true);
++	assert.equal(ended, 2);
++	assert.equal(overlays, 1);
+ 	assert.deepEqual(frames.map(({ view, op }) => [view, op]), [[a, 'clear'], [b, 'load']]);
+ 	assert.equal(frames[0].view, a);
+diff --git a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
+index 4a1e423f..092ab9c3 100644
+--- a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
++++ b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
+@@ -33,4 +33,5 @@ export interface TgpuFullscreenPass {
+  * @param pass the pass to encode
+  * @param loadOp `clear` clears the target to transparent black first; `load` draws over it
++ * @param overlay optional final draw into the same attachment, before the pass ends
+  * @returns whether the pass was encoded (`false` while the pipeline is still compiling)
+  */
+@@ -39,4 +40,5 @@ export const encodeTgpuFullscreen = (
+ 	pass: TgpuFullscreenPass,
+ 	loadOp: GPULoadOp = 'clear',
++	overlay?: (render: GPURenderPassEncoder) => void,
+ ): boolean => {
+ 	const count = pass.targets?.length ?? Number(pass.target != null);
+@@ -77,4 +79,5 @@ export const encodeTgpuFullscreen = (
+ 	const render = encoder.beginRenderPass(descriptor);
+ 	bound.with(render).draw(3);
++	overlay?.(render);
+ 	render.end();
+ 	return true;
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+index 75af26d4..7d128119 100644
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
+@@ -67,4 +67,6 @@ interface Sized {
+  */
+ export class PostProcess {
++	/** Single-pass host artwork drawn on top of the graded image. */
++	displayOverlay?: (pass: GPURenderPassEncoder) => void;
+ 	#device: GPUDevice;
+ 	#lightShafts: LightShafts;
+@@ -382,5 +384,10 @@ export class PostProcess {
+ 			this.#bloom.encode(encoder, { history: resolved, half: environment.post.bloom?.half ?? true });
+ 		}
+-		this.#tonemap.encode(encoder, { swapchain, history: resolved, tonemap: settings.tonemapper });
++		this.#tonemap.encode(encoder, {
++			swapchain,
++			history: resolved,
++			tonemap: settings.tonemapper,
++			overlay: this.displayOverlay,
++		});
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/render/post/tonemap.ts b/apps/noclip/viewer/src/render/post/tonemap.ts
+index 13209bfb..c5e25911 100644
+--- a/apps/noclip/viewer/src/render/post/tonemap.ts
++++ b/apps/noclip/viewer/src/render/post/tonemap.ts
+@@ -120,5 +120,10 @@ export class Tonemap {
+ 	encode(
+ 		encoder: GPUCommandEncoder,
+-		input: { swapchain: GPUTextureView; history: number; tonemap: Tonemapper },
++		input: {
++			swapchain: GPUTextureView;
++			history: number;
++			tonemap: Tonemapper;
++			overlay?: (pass: GPURenderPassEncoder) => void;
++		},
+ 	): void {
+ 		if (this.#passes === null) {
+@@ -146,5 +151,5 @@ export class Tonemap {
+ 		const pass = this.#passes[input.history];
+ 		pass.target = input.swapchain;
+-		encodeTgpuFullscreen(encoder, pass);
++		encodeTgpuFullscreen(encoder, pass, 'clear', input.overlay);
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 3f4c580f..12dd0ad2 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -88,4 +88,29 @@ export class Viewer {
+ 	}
+ 
++	/**
++	 * Draw one display overlay without reloading the full swapchain attachment.
++	 * @param draw final draw in the tonemap pass; leave the pass open. Use addOverlay for separate passes.
++	 * @returns cleanup scoped to this registration
++	 */
++	setDisplayOverlay(
++		draw: (pass: GPURenderPassEncoder, frame: Pick<OverlayFrame, 'device' | 'format' | 'width' | 'height'>) => void,
++	): () => void {
++		const { post, targets, device } = this.#renderer;
++		const overlay = (pass: GPURenderPassEncoder) => draw(pass, {
++			device,
++			format: targets.colorFormat,
++			width: targets.outputWidth,
++			height: targets.outputHeight,
++		});
++		post.displayOverlay = overlay;
++		this.#dirty = true;
++		return () => {
++			if (post.displayOverlay === overlay) {
++				post.displayOverlay = undefined;
++				this.#dirty = true;
++			}
++		};
++	}
++
+ 	subscribeCamera(listener: () => void): () => void {
+ 		this.#cameraListeners.add(listener);
+@@ -1200,4 +1225,5 @@ export class Viewer {
+ 		this.controls.destroy();
+ 		this.#overlays.clear();
++		this.#renderer.post.displayOverlay = undefined;
+ 		this.#animatedOverlays.clear();
+ 		this.#cameraListeners.clear();

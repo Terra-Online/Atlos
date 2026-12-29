@@ -3,7 +3,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSPr
 import SideBarFrame from '@main/component/shared/siteShell/sideBar.frame';
 import Drawer from '@main/component/drawer/drawer';
 import { Trigger, TriggerBar } from '@main/component/trigger/trigger';
-import drawerStyles from '@main/component/shared/siteShell/triggerDrawer.module.scss';
 import { useTranslateGame, useTranslateUI } from '@intel/locale';
 import { useTranslateUI as useTranslateMainUI } from '@main/locale';
 import { useDevice } from '@main/platform/device';
@@ -14,7 +13,7 @@ import {
   useSetIntelCardsExpanded,
   useSetMobileDrawerSnapIndex,
 } from '@main/store/uiPrefs';
-import { archiveById, intelArchives, type ArchiveCategory, type IntelArchive } from '@intel/data/types';
+import { archiveById, intelArchives, newArchiveIds, type ArchiveCategory, type IntelArchive } from '@intel/data/types';
 import {
   decodeIntelImportToken,
   getIntelImportToken,
@@ -77,15 +76,18 @@ const getInitialTypeTarget = () => {
   return typeCandidates.find((value) => value.startsWith('nar_') && archiveById.has(value)) ?? null;
 };
 
+type Bucket = 'newThisVersion' | 'uncollected' | 'collected';
+
 const bucketCount = (
   archives: IntelArchive[],
   categoryId: ArchiveCategory | null,
-  bucket: 'uncollected' | 'collected',
+  bucket: Bucket,
   collectedIds: Set<string>,
 ) => {
   const scoped = categoryId
     ? archives.filter((archive) => archive.categoryId === categoryId)
     : archives;
+  if (bucket === 'newThisVersion') return { initial: scoped.length, removed: 0 };
   const current = scoped.filter((archive) => {
     const isCollected = collectedIds.has(archive.id);
     return bucket === 'uncollected' ? !isCollected : isCollected;
@@ -189,17 +191,7 @@ const IntelCardsExpansionControl = () => {
 
   return (
     <div className="intelBottomTools">
-      <Drawer
-        side="bottom"
-        initialSize={0}
-        snap={[0, 56]}
-        snapThreshold={[28, 28]}
-        handleSize={28}
-        className={drawerStyles.triggerDrawer}
-        handleClassName={drawerStyles.triggerDrawerHandle}
-        contentClassName={drawerStyles.triggerDrawerContent}
-        backdropClassName={drawerStyles.triggerDrawerBackdrop}
-      >
+      <Drawer appearance="tools" snapPoints={[0, 56]} handleSize={28}>
         <TriggerBar>
           <Trigger
             isActive={cardsExpanded}
@@ -362,6 +354,8 @@ function App() {
     if (!normalizedQuery) return true;
     return cleanTitle(tGame(archive.id)).toLocaleLowerCase().includes(normalizedQuery);
   }), [categories, normalizedQuery, tGame]);
+  const newThisVersion = visible.filter((archive) => newArchiveIds.has(archive.id));
+  const cardCount = visible.length + newThisVersion.length;
   const uncollected = collectedAtLoad ? visible.filter((archive) => !collectedAtLoad.has(archive.id)) : [];
   const collected = collectedAtLoad ? visible.filter((archive) => collectedAtLoad.has(archive.id)) : [];
 
@@ -440,7 +434,7 @@ function App() {
   );
 
   const renderBucket = (
-    bucket: 'uncollected' | 'collected',
+    bucket: Bucket,
     archives: IntelArchive[],
     stackOffset: number,
   ) => {
@@ -495,7 +489,7 @@ function App() {
                     archive={archive}
                     collected={collectedIds.has(archive.id)}
                     isTypeTarget={archive.id === typeTargetId}
-                    stackOrder={visible.length - stackOffset - categoryStackOffset - archiveIndex}
+                    stackOrder={cardCount - stackOffset - categoryStackOffset - archiveIndex}
                     onToggle={toggleArchive}
                     onTypeTargetHover={dismissTypeTarget}
                     virtualize={virtualizationReady && !cardsExpansionSettling}
@@ -550,7 +544,13 @@ function App() {
               <strong>{tUI('intel.noResults')}</strong>
               <span>{tUI('intel.noResultsHint')}</span>
             </div>
-          ) : <>{uncollected.length > 0 && renderBucket('uncollected', uncollected, 0)}{collected.length > 0 && renderBucket('collected', collected, uncollected.length)}</>}
+          ) : (
+            <>
+              {newThisVersion.length > 0 && renderBucket('newThisVersion', newThisVersion, 0)}
+              {uncollected.length > 0 && renderBucket('uncollected', uncollected, newThisVersion.length)}
+              {collected.length > 0 && renderBucket('collected', collected, newThisVersion.length + uncollected.length)}
+            </>
+          )}
         </div>
       </main>
     </IntelCardsExpansionScope>

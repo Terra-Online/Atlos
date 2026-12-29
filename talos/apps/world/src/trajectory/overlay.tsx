@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type PointerEvent } from 'react';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { projectLines } from '../route-lines';
 import type { Anchor, Motion, Vec3 } from './motion';
 import './overlay.scss';

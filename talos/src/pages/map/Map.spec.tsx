@@ -22,10 +22,15 @@ afterEach(() => { cleanup(); fixture.dispose(); vi.useRealTimers(); vi.restoreAl
 it('publishes readiness, coalesces map motion and clears overdrag or pending frames at gesture boundaries', () => {
     const view = render(<MapView onMapReady={state.ready} />); expect(state.ready).toHaveBeenCalledExactlyOnceWith(fixture.map);
     const host = view.container.querySelector('#map')!;
+    host.classList.add('leaflet-container');
     state.over = true; act(() => { fixture.map.fire('drag'); fixture.map.fire('move'); });
     expect(state.measure).not.toHaveBeenCalled(); act(() => { vi.advanceTimersToNextFrame(); });
-    expect(state.measure).toHaveBeenCalledOnce(); expect(host.classList.contains(styles.overdrag)).toBe(true);
-    act(() => { fixture.map.fire('zoomstart'); }); expect(host.classList.contains(styles.overdrag)).toBe(false);
+    expect(state.measure).toHaveBeenCalledOnce();
+    expect(host.classList.contains(styles.overdrag)).toBe(true);
+    expect(host.classList.contains('leaflet-container')).toBe(true);
+    act(() => { fixture.map.fire('zoomstart'); });
+    expect(host.classList.contains(styles.overdrag)).toBe(false);
+    expect(host.classList.contains('leaflet-container')).toBe(true);
     act(() => { fixture.map.fire('drag'); fixture.map.fire('dragend'); vi.advanceTimersToNextFrame(); }); expect(state.measure).toHaveBeenCalledOnce();
     view.unmount(); act(() => { fixture.map.fire('drag'); vi.advanceTimersToNextFrame(); }); expect(state.measure).toHaveBeenCalledOnce();
 });

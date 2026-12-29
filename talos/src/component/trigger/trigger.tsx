@@ -53,7 +53,7 @@ const Trigger = ({
     );
 };
 
-const TriggerBar = ({ children }) => {
+const TriggerBar = ({ children }: { children: React.ReactNode }) => {
     return <div className={styles.triggerContainer}>{children}</div>;
 };
 

@@ -13,3 +13,8 @@ it('keeps locator preferences and polling interval when reading and resaving old
     saveEFTrackerConf(config!);
     expect(JSON.parse(localStorage.getItem(LOCATOR_CONFIG_KEY)!)).toEqual(config);
 });
+
+it.each([2, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '2', null])('keeps only a positive integer binding version (%s)', (bindingVersion) => {
+    localStorage.setItem(LOCATOR_CONFIG_KEY, JSON.stringify({ baseUrl: 'skport', roleId: 'role', serverId: 1, bindingVersion }));
+    expect(readEFTrackerConf()?.bindingVersion).toBe(bindingVersion === 2 ? 2 : undefined);
+});

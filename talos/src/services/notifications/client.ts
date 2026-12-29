@@ -10,7 +10,8 @@ export type NotificationType =
     | 'system.submission.needs_review'
     | 'system.remove_request.resolved'
     | 'community.comment.reply'
-    | 'community.comment.vote';
+    | 'community.comment.vote'
+    | 'community.feedback.reply';
 
 export interface NotificationUnreadCounts {
     system: number;
@@ -33,6 +34,7 @@ export interface NotificationItem {
     target: NotificationTarget;
     readAt: string | null;
     createdAt: string;
+    projectedAt?: string;
     isMultiMsg: boolean;
     messages: NotificationItem[];
 }
@@ -65,7 +67,8 @@ export const applyNotificationRead = (
         if (
             notificationCategoryForType(item.type) !== change.category ||
             (ids && !ids.has(item.id)) ||
-            Date.parse(item.createdAt) > cutoff
+            Date.parse(item.createdAt) > cutoff ||
+            Date.parse(item.projectedAt ?? item.createdAt) > cutoff
         ) return item;
         return {
             ...item,
@@ -114,6 +117,7 @@ const normalizeType = (value: unknown): NotificationType | null => {
         || type === 'system.remove_request.resolved'
         || type === 'community.comment.reply'
         || type === 'community.comment.vote'
+        || type === 'community.feedback.reply'
     ) {
         return type;
     }
@@ -123,6 +127,17 @@ const normalizeType = (value: unknown): NotificationType | null => {
 export const notificationCategoryForType = (type: NotificationType): NotificationCategory => (
     type.startsWith('community.') ? 'community' : 'system'
 );
+
+export const readFeedbackReply = (value: unknown) => {
+    if (!isRecord(value)) return null;
+    const { ticket, guildId, threadId, messageId, authorName, body } = value;
+    if (typeof ticket !== 'string' || !/^(?:OEMFB-A[0-9]{3,}|#[0-9A-F]{16})$/.test(ticket)
+        || typeof guildId !== 'string' || !/^\d{17,20}$/.test(guildId)
+        || typeof threadId !== 'string' || !/^\d{17,20}$/.test(threadId)
+        || typeof messageId !== 'string' || !/^\d{17,20}$/.test(messageId)
+        || typeof authorName !== 'string' || typeof body !== 'string') return null;
+    return { ticket, guildId, threadId, messageId, authorName, body };
+};
 
 export const normalizeNotificationUnread = (value: unknown): NotificationUnreadCounts => {
     if (!isRecord(value)) return { ...EMPTY_UNREAD };
@@ -152,7 +167,13 @@ export const normalizeNotificationItem = (
     const id = asString(value.id);
     const type = normalizeType(value.type);
     const createdAt = asString(value.createdAt);
+    const projectedAt = asString(value.projectedAt);
     if (!id || !type || !createdAt) return null;
+    if (type === 'community.feedback.reply') {
+        const reply = readFeedbackReply(rawPayload.feedbackReply);
+        if (!reply) return null;
+        payload.feedbackReply = reply;
+    }
     const target = {
         submissionId: asString(targetValue.submissionId),
         parentSubmissionId: asString(targetValue.parentSubmissionId),
@@ -174,6 +195,7 @@ export const normalizeNotificationItem = (
         target,
         readAt: asString(value.readAt),
         createdAt,
+        ...(projectedAt ? { projectedAt } : {}),
         isMultiMsg: value.isMultiMsg === true,
         messages,
     };
@@ -239,6 +261,10 @@ export const listNotifications = async (
 export const getNotificationUnreadCounts = async (): Promise<NotificationUnreadCounts> => {
     const response = await requestJson<{ unread?: unknown }>('/unread-count');
     return normalizeNotificationUnread(response.unread);
+};
+
+export const syncNotifications = async (signal: AbortSignal): Promise<void> => {
+    await requestJson('/sync', { method: 'POST', signal });
 };
 
 export const markNotificationsRead = async (

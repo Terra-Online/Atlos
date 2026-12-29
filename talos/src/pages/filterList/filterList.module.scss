@@ -48,6 +48,12 @@
         opacity: 0;
     }
 }
+
+@supports not (backdrop-filter: blur(1px)) {
+    .mainFilterList {
+        background-color: $grey-1;
+    }
+}
 .mainFilterList.mobile {
     position: relative;
     bottom: 0;

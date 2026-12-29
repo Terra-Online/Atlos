@@ -10,4 +10,23 @@
     touch-action: none;
 
     @include surface.map-surface;
+
+    // MapPage loads this module before the lazy leaflet.css, so match both classes.
+    &:global(.leaflet-container) {
+        background-color: var(--map-bg);
+    }
+}
+.surfaceLoading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    isolation: isolate;
+    color: var(--map-ink);
+    @include surface.map-surface;
+
+    &::before { z-index: -1; }
+
+    button { pointer-events: auto; }
 }

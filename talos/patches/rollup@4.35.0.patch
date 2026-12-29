@@ -1,0 +1,86 @@
+diff --git a/dist/es/shared/node-entry.js b/dist/es/shared/node-entry.js
+index 4ba6c9d..ab54cfa 100644
+--- a/dist/es/shared/node-entry.js
++++ b/dist/es/shared/node-entry.js
+@@ -1996,9 +1996,7 @@ const UNKNOWN_INTEGER_PATH = [UnknownInteger];
+ const EntitiesKey = Symbol('Entities');
+ class EntityPathTracker {
+     constructor() {
+-        this.entityPaths = Object.create(null, {
+-            [EntitiesKey]: { value: new Set() }
+-        });
++        this.entityPaths = null;
+     }
+     trackEntityAtPathAndGetIfTracked(path, entity) {
+         const trackedEntities = this.getEntities(path);
+@@ -2017,7 +2015,9 @@ class EntityPathTracker {
+         return result;
+     }
+     getEntities(path) {
+-        let currentPaths = this.entityPaths;
++        let currentPaths = (this.entityPaths ||= Object.create(null, {
++            [EntitiesKey]: { value: new Set() }
++        }));
+         for (const pathSegment of path) {
+             currentPaths = currentPaths[pathSegment] ||= Object.create(null, {
+                 [EntitiesKey]: { value: new Set() }
+@@ -2029,12 +2029,12 @@ class EntityPathTracker {
+ const SHARED_RECURSION_TRACKER = new EntityPathTracker();
+ class DiscriminatedPathTracker {
+     constructor() {
+-        this.entityPaths = Object.create(null, {
+-            [EntitiesKey]: { value: new Map() }
+-        });
++        this.entityPaths = null;
+     }
+     trackEntityAtPathAndGetIfTracked(path, discriminator, entity) {
+-        let currentPaths = this.entityPaths;
++        let currentPaths = (this.entityPaths ||= Object.create(null, {
++            [EntitiesKey]: { value: new Map() }
++        }));
+         for (const pathSegment of path) {
+             currentPaths = currentPaths[pathSegment] ||= Object.create(null, {
+                 [EntitiesKey]: { value: new Map() }
+diff --git a/dist/shared/rollup.js b/dist/shared/rollup.js
+index 4cb0986..5109877 100644
+--- a/dist/shared/rollup.js
++++ b/dist/shared/rollup.js
+@@ -3507,9 +3507,7 @@ const UNKNOWN_INTEGER_PATH = [UnknownInteger];
+ const EntitiesKey = Symbol('Entities');
+ class EntityPathTracker {
+     constructor() {
+-        this.entityPaths = Object.create(null, {
+-            [EntitiesKey]: { value: new Set() }
+-        });
++        this.entityPaths = null;
+     }
+     trackEntityAtPathAndGetIfTracked(path, entity) {
+         const trackedEntities = this.getEntities(path);
+@@ -3528,7 +3526,9 @@ class EntityPathTracker {
+         return result;
+     }
+     getEntities(path) {
+-        let currentPaths = this.entityPaths;
++        let currentPaths = (this.entityPaths ||= Object.create(null, {
++            [EntitiesKey]: { value: new Set() }
++        }));
+         for (const pathSegment of path) {
+             currentPaths = currentPaths[pathSegment] ||= Object.create(null, {
+                 [EntitiesKey]: { value: new Set() }
+@@ -3540,12 +3540,12 @@ class EntityPathTracker {
+ const SHARED_RECURSION_TRACKER = new EntityPathTracker();
+ class DiscriminatedPathTracker {
+     constructor() {
+-        this.entityPaths = Object.create(null, {
+-            [EntitiesKey]: { value: new Map() }
+-        });
++        this.entityPaths = null;
+     }
+     trackEntityAtPathAndGetIfTracked(path, discriminator, entity) {
+-        let currentPaths = this.entityPaths;
++        let currentPaths = (this.entityPaths ||= Object.create(null, {
++            [EntitiesKey]: { value: new Map() }
++        }));
+         for (const pathSegment of path) {
+             currentPaths = currentPaths[pathSegment] ||= Object.create(null, {
+                 [EntitiesKey]: { value: new Map() }

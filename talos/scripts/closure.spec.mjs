@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { startupProbe } from './lib/startup-probe.mjs';
+import { getSearchDocVersions } from './lib/search-doc-versions.mjs';
 import { describeArtifact, acceptArtifacts, acceptClosure, summarizeClosure, startupStages } from './lib/closure-summary.mjs';
+import { DOC_FIELDS } from '../src/pages/search/docFields.mjs';
+
+const columnarShard = (value = '') => JSON.stringify({ v: 2, n: 1, c: DOC_FIELDS.map(() => [value]) });
 
 const artifact = (kind = 'production') => ({ kind, source: 'a'.repeat(40), sourceDirty: false, target: 'org', channel: 'prod', resources: { sha256: 'b'.repeat(64) }, inputs: { files: 3, sha256: 'c'.repeat(64) } });
 const complete = () => ({ errors: [], artifacts: [artifact()], method: { apps: ['main'], profiles: ['desktop'], rounds: 1, cycles: 5, hasProbe: false }, stages: [],
@@ -19,6 +23,26 @@ const withProbe = () => {
         spans: startupStages.map((name) => ({ name, start: 1, end: 2, duration: 1 })) }));
     return report;
 };
+
+test('Vite binds v2 search revisions only to matching shard bytes', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'atlos-search-versions-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'v2'));
+    const columnar = columnarShard();
+    const hash = (content) => createHash('sha256').update(content).digest('hex').slice(0, 16);
+    const v2 = { file: 'v2/en-US.json', revision: hash(columnar) };
+    const shard = join(root, v2.file);
+    await writeFile(join(root, 'index.json'), JSON.stringify({ locales: [
+        { locale: 'en-US', ...v2, version: 2, format: 'columnar', fields: DOC_FIELDS },
+        { locale: 'fr-FR', ...v2, version: 2, format: 'columnar', fields: DOC_FIELDS },
+        { locale: 'de-DE', ...v2, version: 1, format: 'array' },
+    ] }));
+    assert.deepEqual(getSearchDocVersions(root), {});
+    await writeFile(shard, columnar);
+    assert.deepEqual(getSearchDocVersions(root), { 'en-US': v2, 'fr-FR': v2 });
+    await writeFile(shard, columnar + '\n');
+    assert.deepEqual(getSearchDocVersions(root), {});
+});
 
 test('artifact input identity permits diagnostic code changes but retains resources and private configuration in its digest', async (t) => {
     const build = { root: '/frozen', info: { source: 'a'.repeat(40), sourceDirty: false, target: 'org', channel: 'prod', resources: { prefix: '/assets', bucket: 'private-bucket' } } };
@@ -34,18 +58,30 @@ test('artifact input identity permits diagnostic code changes but retains resour
     assert.equal(JSON.stringify(production).includes('private-bucket'), false);
     const root = await mkdtemp(join(tmpdir(), 'atlos-search-identity-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await mkdir(join(root, 'search/docs'), { recursive: true });
-    const sample = async (builtAt, revision = 'same-docs') => {
-        const bytes = JSON.stringify({ builtAt, locales: [{ locale: 'en-US', revision }] });
+    await mkdir(join(root, 'search/docs/v2'), { recursive: true });
+    const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+    const shard = 'search/docs/v2/en-US.json';
+    const sample = async (builtAt, entry = {}, body = columnarShard()) => {
+        const bytes = JSON.stringify({ builtAt, locales: [{
+            locale: 'en-US', file: 'v2/en-US.json', revision: sha256(columnarShard()).slice(0, 16),
+            version: 2, format: 'columnar', fields: DOC_FIELDS, ...entry,
+        }] });
         await writeFile(join(root, 'search/docs/index.json'), bytes);
-        return describeArtifact('production', { ...build, root }, { ...files, 'search/docs/index.json': createHash('sha256').update(bytes).digest('hex') });
+        await writeFile(join(root, shard), body);
+        return describeArtifact('production', { ...build, root }, { ...files,
+            'search/docs/index.json': sha256(bytes), [shard]: sha256(body),
+        });
     };
     const first = await sample('2026-10-28T12:00:00Z');
     const later = await sample('2026-10-28T12:01:00Z');
     assert.notEqual(first.sha256, later.sha256);
     assert.deepEqual(first.inputs, later.inputs);
     assert.notEqual(first.metadata.searchIndexBuiltAt, later.metadata.searchIndexBuiltAt);
-    assert.notEqual((await sample('2026-10-28T12:01:00Z', 'changed-docs')).inputs.sha256, first.inputs.sha256);
+    const builtAt = '2026-10-28T12:00:00Z';
+    for (const entry of [{ file: 'v2/fr-FR.json' }, { revision: 'changed-v2' }]) {
+        assert.notEqual((await sample(builtAt, entry)).inputs.sha256, first.inputs.sha256);
+    }
+    assert.notEqual((await sample(builtAt, {}, columnarShard('changed'))).inputs.sha256, first.inputs.sha256);
     await assert.rejects(sample('invalid-date'), /Invalid search index/);
 });
 
@@ -111,17 +147,18 @@ test('startup stage diagnostics are opt-in and reject drifted source anchors', a
         assert.equal(startupProbe(), null);
         process.env.BENCH_STARTUP_PROBE = '1';
         const plugin = startupProbe();
-        const main = await readFile(new URL('../src/main.tsx', import.meta.url), 'utf8');
+        const bootstrap = await readFile(new URL('../src/bootstrapMap.tsx', import.meta.url), 'utf8');
         const locale = await readFile(new URL('../src/locale/index.ts', import.meta.url), 'utf8');
-        const output = plugin.transform(main, '/repo/talos/src/main.tsx');
+        const output = plugin.transform(bootstrap, '/repo/talos/src/bootstrapMap.tsx');
         assert.match(output, /atlos:map-fonts:end/);
         assert.match(plugin.transform(locale, '/repo/talos/src/locale/index.ts'), /atlos:i18n:end/);
-        assert.equal(plugin.transform(main, '/repo/talos/apps/intel/src/main.tsx'), null);
+        assert.equal(plugin.transform(bootstrap, '/repo/talos/src/main.tsx'), null);
+        assert.equal(plugin.transform(bootstrap, '/repo/talos/apps/intel/src/bootstrapMap.tsx'), null);
         for (const app of ['intel', 'user-hub']) {
             const appLocale = await readFile(new URL(`../apps/${app}/src/locale/index.ts`, import.meta.url), 'utf8');
             assert.equal(plugin.transform(appLocale, `/repo/talos/apps/${app}/src/locale/index.ts`), null);
         }
-        assert.throws(() => plugin.transform(main.replace('await fontLoader();', 'await changedLoader();'), '/repo/talos/src/main.tsx'), /anchor is missing/);
+        assert.throws(() => plugin.transform(bootstrap.replace('await fontLoader();', 'await changedLoader();'), '/repo/talos/src/bootstrapMap.tsx'), /anchor is missing/);
     } finally {
         if (old === undefined) delete process.env.BENCH_STARTUP_PROBE; else process.env.BENCH_STARTUP_PROBE = old;
     }

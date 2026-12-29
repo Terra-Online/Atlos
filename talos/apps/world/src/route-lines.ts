@@ -1,4 +1,4 @@
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import type { Segment } from '@opendfieldmap/ganglia';
 
 export const DASH_PERIOD = 32;
@@ -44,7 +44,7 @@ export function projectLines<T extends Pick<Segment, 'points'>>(
     pixelRatio: number,
     color?: (segment: T) => number[],
     blendColors = false,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
     const count = segments.reduce(
         (sum, segment) => sum + segment.points.length - 1,
         0,

@@ -24,16 +24,9 @@ import lassoStyles from '@/services/map/selection/lasso.module.scss';
 import { existingCanvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
 import { setMarkerState } from '@/services/map/core/canvas/markerModel';
 
-// ─── Lasso-selected ID tracking ──────────────────────────────
-// Module-level set that records which marker IDs were added to
-// selectedPoints via lasso (not via manual click). Only these
-// markers participate in batch-check when one of them is clicked.
-const _lassoSelectedIds = new Set<string>();
+import { lassoSelection } from './activateMarker';
 
-/** Returns true if the given marker was selected via lasso multi-select. */
-export function isLassoSelected(id: string): boolean {
-    return _lassoSelectedIds.has(id);
-}
+export { isLassoSelected, batchCheckSelectedPoints } from './activateMarker';
 
 // ─── Lasso context for marker-side handler ───────────────────
 
@@ -414,7 +407,7 @@ export function useMapMultiSelect(map: L.Map | undefined) {
                 if (toRemoveSelected.length === 0 && toRemoveChecked.length === 0) return;
 
                 markerState.setSelectedBatch(toRemoveSelected, false);
-                toRemoveSelected.forEach((id) => _lassoSelectedIds.delete(id));
+                toRemoveSelected.forEach((id) => lassoSelection.delete(id));
                 commitPointProgress(`Uncollect ${toRemoveChecked.length} markers`, {
                     uncollect: toRemoveChecked,
                 });
@@ -428,7 +421,7 @@ export function useMapMultiSelect(map: L.Map | undefined) {
                 );
 
                 markerState.setSelectedBatch(normalIds, true);
-                normalIds.forEach((id) => _lassoSelectedIds.add(id));
+                normalIds.forEach((id) => lassoSelection.add(id));
 
             }
         };
@@ -490,38 +483,4 @@ export function useMapMultiSelect(map: L.Map | undefined) {
             overlayRef.current = null;
         };
     }, [map]);
-}
-
-/**
- * Batch-check handler: when any of the lasso-selected markers is clicked,
- * mark ALL of them as checked (activePoints) in one undoable step.
- *
- * This should be called from the marker click handler when the clicked
- * marker is in the current lasso selection.
- */
-export function batchCheckSelectedPoints(selectedIds: string[]) {
-    // Only batch-check markers that were selected via lasso, not manual clicks
-    const lassoIds = selectedIds.filter((id) => _lassoSelectedIds.has(id));
-    if (lassoIds.length === 0) return false;
-
-    const markerStore = useMarkerStore.getState();
-    const activePoints = new Set(getActivePoints());
-
-    // Find ids that are lasso-selected but not yet checked
-    const unchecked = lassoIds.filter(
-        (id) => !activePoints.has(id),
-    );
-
-    if (unchecked.length === 0) return false;
-
-    if (!commitPointProgress(`Collect ${unchecked.length} markers`, { collect: unchecked })) {
-        return false;
-    }
-
-    markerStore.setSelectedBatch(unchecked, false);
-
-    // Clear lasso tracking — they are now checked, batch-select lifecycle ends
-    lassoIds.forEach((id) => _lassoSelectedIds.delete(id));
-
-    return true;
 }

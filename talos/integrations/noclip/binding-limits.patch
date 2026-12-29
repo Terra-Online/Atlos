@@ -1,0 +1,863 @@
+diff --git a/apps/noclip/viewer/src/render/core/bind-layouts.ts b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+index 635481d2..3b03bac0 100644
+--- a/apps/noclip/viewer/src/render/core/bind-layouts.ts
++++ b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+@@ -5,6 +5,8 @@
+  * @module
+  */
+ 
++import { compactLighting, splitInstances } from './limits.ts';
++
+ const VERTEX = GPUShaderStage.VERTEX;
+ const FRAGMENT = GPUShaderStage.FRAGMENT;
+ 
+@@ -24,6 +26,7 @@ export interface BindLayouts {
+ 	terrain: GPUBindGroupLayout;
+ 	/** group 1 of the instance families: instance rows, block origins, this frame's visible-instance list */
+ 	instances: GPUBindGroupLayout;
++	effectInstances: GPUBindGroupLayout;
+ 	/**
+ 	 * group 2 of the mesh families: per-draw parameters (dequantization, flags, look slot), per-entry draw ids,
+ 	 * the fog's inputs, and the look table (each drawn material's parameters)
+@@ -41,6 +44,9 @@ export interface BindLayouts {
+ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 	// the volumetric fog's compute pass lights froxels with the same frame
+ 	const lighting = FRAGMENT | GPUShaderStage.COMPUTE;
++	// Fog samples the sun, cloud and local shadow maps in compute. Keep
++	// fragment-only textures out of that stage's separate binding budget.
++	const extra = compactLighting(device.limits) ? GPUShaderStage.COMPUTE : lighting;
+ 	const frameCore = device.createBindGroupLayout({
+ 		label: 'frame core',
+ 		entries: [
+@@ -61,24 +67,24 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 			},
+ 			{ binding: 1, visibility: lighting, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+ 			{ binding: 2, visibility: lighting, sampler: { type: 'comparison' } },
+-			{ binding: 3, visibility: lighting, texture: { sampleType: 'float', viewDimension: 'cube' } },
++			{ binding: 3, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+ 			{ binding: 4, visibility: lighting, sampler: { type: 'filtering' } },
+ 			// the irradiance clipmaps, A and B with the levels stacked, and their repeating and clamping samplers
+-			{ binding: 5, visibility: lighting, texture: { sampleType: 'float', viewDimension: '3d' } },
+-			{ binding: 6, visibility: lighting, texture: { sampleType: 'float', viewDimension: '3d' } },
++			{ binding: 5, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
++			{ binding: 6, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+ 			{ binding: 7, visibility: lighting, sampler: { type: 'filtering' } },
+ 			{ binding: 8, visibility: lighting, sampler: { type: 'filtering' } },
+ 			// the shadow's penumbra ramp
+-			{ binding: 9, visibility: lighting, texture: { sampleType: 'float' } },
++			{ binding: 9, visibility: extra & FRAGMENT, texture: { sampleType: 'float' } },
+ 			// local lights and their bins
+ 			storage(10, lighting),
+ 			storage(11, lighting),
+ 			// the cloud shadow texture, sampled with the repeating sampler
+-			{ binding: 12, visibility: lighting, texture: { sampleType: 'float' } },
++			{ binding: 12, visibility: extra, texture: { sampleType: 'float' } },
+ 			// the local lights' shadow atlas, compared through the shadow sampler
+-			{ binding: 13, visibility: lighting, texture: { sampleType: 'depth' } },
++			{ binding: 13, visibility: extra, texture: { sampleType: 'depth' } },
+ 			// local reflection probes: 32-slot cube-array cache and probe records
+-			{ binding: 14, visibility: lighting, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
++			{ binding: 14, visibility: extra & FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
+ 			storage(15, lighting),
+ 		],
+ 	});
+@@ -103,6 +109,7 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 			{ binding: 11, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+ 		],
+ 	});
++	const separate = splitInstances(device.limits);
+ 	const instances = device.createBindGroupLayout({
+ 		label: 'instances',
+ 		// rows, block table, visible list, decal placements, cloth skeletons, previous-frame cloth skeletons
+@@ -110,11 +117,17 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 			storage(0, VERTEX),
+ 			storage(1, VERTEX),
+ 			storage(2, VERTEX),
+-			storage(3, VERTEX),
++			...(separate ? [] : [storage(3, VERTEX)]),
+ 			storage(4, VERTEX),
+ 			storage(5, VERTEX),
+ 		],
+ 	});
++	// Effects use placements instead of skeletons. Neither vertex shader
++	// needs all six buffers at once, even with dynamic cloth motion.
++	const effectInstances = separate ? device.createBindGroupLayout({
++		label: 'effect instances',
++		entries: [0, 1, 2, 3].map(binding => storage(binding, VERTEX)),
++	}) : instances;
+ 	const draw = device.createBindGroupLayout({
+ 		label: 'draw',
+ 		entries: [
+@@ -134,6 +147,7 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 		frame,
+ 		terrain,
+ 		instances,
++		effectInstances,
+ 		draw,
+ 		terrainPipeline: device.createPipelineLayout({
+ 			label: 'terrain',
+diff --git a/apps/noclip/viewer/src/render/core/frame-core.ts b/apps/noclip/viewer/src/render/core/frame-core.ts
+index 39e50105..51aa0ab1 100644
+--- a/apps/noclip/viewer/src/render/core/frame-core.ts
++++ b/apps/noclip/viewer/src/render/core/frame-core.ts
+@@ -24,6 +24,9 @@ import {
+ } from './gbuffer.ts';
+ import { gradientNoise } from './shader-math.ts';
+ 
++/** Resolved when baking fragment variants. Compute shaders retain the full frame. */
++export const compactFrame = tgpu.slot(false);
++
+ // #region group 0 layout
+ 
+ /**
+diff --git a/apps/noclip/viewer/src/render/core/limits.ts b/apps/noclip/viewer/src/render/core/limits.ts
+new file mode 100644
+index 00000000..f833a015
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/core/limits.ts
+@@ -0,0 +1,18 @@
++// Resource counts are taken from the frame, draw and material bind layouts.
++// Use the granted limits, including when a browser masks the physical adapter.
++const frameTextures = 8;
++const deferredInputs = 8;
++const wetnessInputs = 4;
++const drawTextures = 1;
++const effectTextures = 7 + 6;
++const instanceBuffers = 6;
++const drawVertexBuffers = 3;
++
++export const compactLighting = (limits: GPUSupportedLimits) =>
++	frameTextures + deferredInputs + wetnessInputs > limits.maxSampledTexturesPerShaderStage;
++
++export const splitEffects = (limits: GPUSupportedLimits) =>
++	frameTextures + drawTextures + effectTextures > limits.maxSampledTexturesPerShaderStage;
++
++export const splitInstances = (limits: GPUSupportedLimits) =>
++	instanceBuffers + drawVertexBuffers > limits.maxStorageBuffersPerShaderStage;
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index b34734ec..51885101 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -65,6 +65,8 @@ export class InstanceRenderer {
+ 
+ 	#device: GPUDevice;
+ 	#layout: GPUBindGroupLayout;
++	readonly #effectLayout: GPUBindGroupLayout;
++	#effectGroup?: GPUBindGroup;
+ 	/** the rows, placement, and cloth skeleton buffer versions {@link #bindGroup} binds */
+ 	#rowsVersion = -1;
+ 	#placementsVersion = -1;
+@@ -108,6 +110,7 @@ export class InstanceRenderer {
+ 		this.#device = device;
+ 		this.#pipelines = pipelines;
+ 		this.#layout = layouts.instances;
++		this.#effectLayout = layouts.effectInstances;
+ 		this.#clothSkeletons = clothSkeletons;
+ 		this.#pool = new GrowableBuffer(device, {
+ 			label: 'instance rows',
+@@ -175,14 +178,24 @@ export class InstanceRenderer {
+ 		this.#placementsVersion = this.#placements.version;
+ 		const cloth = this.#clothSkeletons();
+ 		this.#clothVersion = cloth.version;
++		const common = [
++			{ binding: 0, resource: { buffer: this.#pool.buffer } },
++			{ binding: 1, resource: { buffer: this.#blocks } },
++			{ binding: 2, resource: { buffer: this.#list } },
++		];
++		const placement = { binding: 3, resource: { buffer: this.#placements.buffer } };
++		if (this.#layout !== this.#effectLayout) {
++			this.#effectGroup = this.#device.createBindGroup({
++				label: 'effect instances', layout: this.#effectLayout, entries: [...common, placement],
++			});
++		} else {
++			common.push(placement);
++		}
+ 		return this.#device.createBindGroup({
+ 			label: 'instances',
+ 			layout: this.#layout,
+ 			entries: [
+-				{ binding: 0, resource: { buffer: this.#pool.buffer } },
+-				{ binding: 1, resource: { buffer: this.#blocks } },
+-				{ binding: 2, resource: { buffer: this.#list } },
+-				{ binding: 3, resource: { buffer: this.#placements.buffer } },
++				...common,
+ 				{ binding: 4, resource: { buffer: cloth.buffer } },
+ 				{ binding: 5, resource: { buffer: cloth.prevBuffer } },
+ 			],
+@@ -205,6 +218,12 @@ export class InstanceRenderer {
+ 		return this.#bindGroup;
+ 	}
+ 
++	get effectBindGroup(): GPUBindGroup {
++		// Both groups are rebuilt together on source buffer changes.
++		const main = this.bindGroup;
++		return this.#effectGroup ?? main;
++	}
++
+ 	/**
+ 	 * @returns the rows (replaced when they grow, as `rowsVersion` counts), the block origins and the visible
+ 	 *   list
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+index 88d42fe9..a7340282 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+@@ -1,3 +1,4 @@
++import { compactLighting } from '../core/limits.ts';
+ import type { RainConfig, RainPresetting } from '@endfield/noclip-format/environment';
+ 
+ import type { TgpuRoot } from 'typegpu';
+@@ -72,7 +73,7 @@ export class DeferredLighting {
+ 		this.#wetnessUniforms = createUniformBuffer(device, 'rain wetness uniforms', RAIN_WETNESS_BYTES);
+ 		const module = pipelines.module(
+ 			'deferred lighting',
+-			programs.lighting(),
++			compactLighting(device.limits) ? programs.compactLighting() : programs.lighting(),
+ 		);
+ 		const layout = device.createPipelineLayout({
+ 			label: 'deferred lighting',
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/ambient-probes.ts b/apps/noclip/viewer/src/render/lighting/shaders/ambient-probes.ts
+index b8ff6fa5..25af6b9d 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/ambient-probes.ts
++++ b/apps/noclip/viewer/src/render/lighting/shaders/ambient-probes.ts
+@@ -6,7 +6,7 @@
+ 
+ import tgpu, { d, std } from 'typegpu';
+ 
+-import { frameLayout } from '../../core/frame-core.ts';
++import { compactFrame, frameLayout } from '../../core/frame-core.ts';
+ import { LUMINANCE } from '../../core/shader-math.ts';
+ import { IRRADIANCE_TEXELS, irradianceZ, irradianceZClamped } from '../irradiance-clipmap.ts';
+ import { PROBE_BINS_OFFSET, PROBE_TILE_SIZE } from '../reflection-probes.ts';
+@@ -215,79 +215,90 @@ const sampleReflectionMask = tgpu.fn(
+ 	d.vec3f,
+ )((world, n, r, roughness, irradiance, maskIn) => {
+ 	'use gpu';
+-	const frame = frameLayout.$.frame;
+-	const lum = std.dot(irradiance, LUMINANCE.$);
+-	let accum = d.vec3f(0);
+-	let remaining = d.f32(1);
+-	const probeMip = roughness * frame.reflectionProbes.y;
+-	const w4 = d.vec4f(world, 1);
+-	let mask = maskIn;
+-	while (mask !== d.u32(0) && remaining > 0.01) {
+-		const i = std.firstTrailingBit(mask);
+-		mask &= mask - d.u32(1);
+-		const base = i * d.u32(7);
+-		const m1 = frameLayout.$.reflectionProbes[base + d.u32(1)];
+-		const m2 = frameLayout.$.reflectionProbes[base + d.u32(2)];
+-		const m3 = frameLayout.$.reflectionProbes[base + d.u32(3)];
+-		const m4 = frameLayout.$.reflectionProbes[base + d.u32(4)];
+-		const localPos = d.vec3f(std.dot(m2, w4), std.dot(m3, w4), std.dot(m4, w4));
+-		const absLocal = std.abs(localPos);
+-		const half = m1.xyz;
+-		if (std.any(std.gt(absLocal, half))) {
+-			continue;
+-		}
+-		const m5 = frameLayout.$.reflectionProbes[base + d.u32(5)];
+-		const m6 = frameLayout.$.reflectionProbes[base + d.u32(6)];
+-		let weight = d.f32(0);
+-		if (m6.y > 0.5) {
+-			const fade = std.mul(std.sub(half, absLocal), m5.xyz);
+-			weight = std.clamp(std.min(fade.x, std.min(fade.y, fade.z)), 0, 1) * m6.w;
+-		} else {
+-			weight = std.clamp((half.x - std.length(localPos)) * m5.x, 0, 1) * m6.w;
+-		}
+-		if (weight <= 0) {
+-			continue;
+-		}
+-		let dir = d.vec3f(r);
+-		if (m6.x > 0.5) {
+-			const localR = d.vec3f(std.dot(m2.xyz, r), std.dot(m3.xyz, r), std.dot(m4.xyz, r));
+-			const invR = std.select(
+-				d.vec3f(1e9),
+-				std.div(d.vec3f(1), localR),
+-				std.gt(std.abs(localR), d.vec3f(1e-6)),
+-			);
+-			const t0 = std.mul(std.sub(std.neg(half), localPos), invR);
+-			const t1 = std.mul(std.sub(half, localPos), invR);
+-			const tmax = std.max(t0, t1);
+-			const t = std.min(tmax.x, std.min(tmax.y, tmax.z));
+-			dir = std.add(localPos, std.mul(localR, t));
+-		}
+-		const m0 = frameLayout.$.reflectionProbes[base];
+-		const p = std.max(1e-4, std.max(0, std.dot(m0, d.vec4f(n, 1))));
+-		const norm = (2 * std.clamp(lum / p, 0, 1) + lum) / (2 + p);
+-		const c = std.textureSampleLevel(
+-			frameLayout.$.reflectionProbesTex,
+-			frameLayout.$.reflectionSampler,
+-			dir,
+-			d.u32(m1.w),
+-			probeMip,
+-		).xyz;
+-		accum = std.add(accum, std.mul(c, m5.w * norm * weight * remaining));
+-		remaining *= 1 - weight;
+-	}
+-	if (remaining > 0.01) {
++	if (compactFrame.$) {
++		const env = frameLayout.$.frame;
+ 		let sky = ambientProbe(r);
+-		if (frame.ambient.z > 0.5) {
++		if (env.ambient.z > 0.5) {
+ 			sky = std.textureSampleLevel(
+-				frameLayout.$.reflectionMap,
++				frameLayout.$.reflectionMap, frameLayout.$.reflectionSampler, r, roughness * env.ambient.w,
++			).xyz;
++		}
++		return std.mul(sky, reflectionNormalisation(irradiance, n));
++	} else {
++		const frame = frameLayout.$.frame;
++		const lum = std.dot(irradiance, LUMINANCE.$);
++		let accum = d.vec3f(0);
++		let remaining = d.f32(1);
++		const probeMip = roughness * frame.reflectionProbes.y;
++		const w4 = d.vec4f(world, 1);
++		let mask = maskIn;
++		while (mask !== d.u32(0) && remaining > 0.01) {
++			const i = std.firstTrailingBit(mask);
++			mask &= mask - d.u32(1);
++			const base = i * d.u32(7);
++			const m1 = frameLayout.$.reflectionProbes[base + d.u32(1)];
++			const m2 = frameLayout.$.reflectionProbes[base + d.u32(2)];
++			const m3 = frameLayout.$.reflectionProbes[base + d.u32(3)];
++			const m4 = frameLayout.$.reflectionProbes[base + d.u32(4)];
++			const localPos = d.vec3f(std.dot(m2, w4), std.dot(m3, w4), std.dot(m4, w4));
++			const absLocal = std.abs(localPos);
++			const half = m1.xyz;
++			if (std.any(std.gt(absLocal, half))) {
++				continue;
++			}
++			const m5 = frameLayout.$.reflectionProbes[base + d.u32(5)];
++			const m6 = frameLayout.$.reflectionProbes[base + d.u32(6)];
++			let weight = d.f32(0);
++			if (m6.y > 0.5) {
++				const fade = std.mul(std.sub(half, absLocal), m5.xyz);
++				weight = std.clamp(std.min(fade.x, std.min(fade.y, fade.z)), 0, 1) * m6.w;
++			} else {
++				weight = std.clamp((half.x - std.length(localPos)) * m5.x, 0, 1) * m6.w;
++			}
++			if (weight <= 0) {
++				continue;
++			}
++			let dir = d.vec3f(r);
++			if (m6.x > 0.5) {
++				const localR = d.vec3f(std.dot(m2.xyz, r), std.dot(m3.xyz, r), std.dot(m4.xyz, r));
++				const invR = std.select(
++					d.vec3f(1e9),
++					std.div(d.vec3f(1), localR),
++					std.gt(std.abs(localR), d.vec3f(1e-6)),
++				);
++				const t0 = std.mul(std.sub(std.neg(half), localPos), invR);
++				const t1 = std.mul(std.sub(half, localPos), invR);
++				const tmax = std.max(t0, t1);
++				const t = std.min(tmax.x, std.min(tmax.y, tmax.z));
++				dir = std.add(localPos, std.mul(localR, t));
++			}
++			const m0 = frameLayout.$.reflectionProbes[base];
++			const p = std.max(1e-4, std.max(0, std.dot(m0, d.vec4f(n, 1))));
++			const norm = (2 * std.clamp(lum / p, 0, 1) + lum) / (2 + p);
++			const c = std.textureSampleLevel(
++				frameLayout.$.reflectionProbesTex,
+ 				frameLayout.$.reflectionSampler,
+-				r,
+-				roughness * frame.ambient.w,
++				dir,
++				d.u32(m1.w),
++				probeMip,
+ 			).xyz;
++			accum = std.add(accum, std.mul(c, m5.w * norm * weight * remaining));
++			remaining *= 1 - weight;
++		}
++		if (remaining > 0.01) {
++			let sky = ambientProbe(r);
++			if (frame.ambient.z > 0.5) {
++				sky = std.textureSampleLevel(
++					frameLayout.$.reflectionMap,
++					frameLayout.$.reflectionSampler,
++					r,
++					roughness * frame.ambient.w,
++				).xyz;
++			}
++			accum = std.add(accum, std.mul(sky, reflectionNormalisation(irradiance, n) * remaining));
+ 		}
+-		accum = std.add(accum, std.mul(sky, reflectionNormalisation(irradiance, n) * remaining));
++		return accum;
+ 	}
+-	return accum;
+ });
+ 
+ /**
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts b/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts
+index 3e78cd2e..bce0a368 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts
++++ b/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts
+@@ -6,7 +6,7 @@
+ 
+ import tgpu, { d, std } from 'typegpu';
+ 
+-import { Surface, frameLayout } from '../../core/frame-core.ts';
++import { Surface, compactFrame, frameLayout } from '../../core/frame-core.ts';
+ import { fresnelSchlick, henyeyGreenstein } from '../../core/shader-math.ts';
+ import {
+ 	LIGHT_MASK_WORDS,
+@@ -113,62 +113,66 @@ const localLightShadow = tgpu.fn(
+ 	d.f32,
+ )((i, rel, n, toLight) => {
+ 	'use gpu';
+-	const s = frameLayout.$.lights[i * d.u32(LIGHT_VEC4S) + d.u32(8)];
+-	if (s.x < 0 || s.y <= 0) {
++	if (compactFrame.$) {
+ 		return 1;
+-	}
+-	const spot = frameLayout.$.lights[i * d.u32(LIGHT_VEC4S) + d.u32(1)].w < 0.5;
+-	let record = d.u32(s.x);
+-	if (!spot) {
+-		const dir = std.neg(toLight);
+-		const a = std.abs(dir);
+-		if (a.x >= a.y && a.x >= a.z) {
+-			record += std.select(d.u32(1), d.u32(0), dir.x > 0);
+-		} else if (a.y >= a.z) {
+-			record += std.select(d.u32(3), d.u32(2), dir.y > 0);
+-		} else {
+-			record += std.select(d.u32(5), d.u32(4), dir.z > 0);
++	} else {
++		const s = frameLayout.$.lights[i * d.u32(LIGHT_VEC4S) + d.u32(8)];
++		if (s.x < 0 || s.y <= 0) {
++			return 1;
+ 		}
++		const spot = frameLayout.$.lights[i * d.u32(LIGHT_VEC4S) + d.u32(1)].w < 0.5;
++		let record = d.u32(s.x);
++		if (!spot) {
++			const dir = std.neg(toLight);
++			const a = std.abs(dir);
++			if (a.x >= a.y && a.x >= a.z) {
++				record += std.select(d.u32(1), d.u32(0), dir.x > 0);
++			} else if (a.y >= a.z) {
++				record += std.select(d.u32(3), d.u32(2), dir.y > 0);
++			} else {
++				record += std.select(d.u32(5), d.u32(4), dir.z > 0);
++			}
++		}
++		const base = d.u32(LIGHT_SHADOW_RECORDS) + record * d.u32(LIGHT_SHADOW_VEC4S);
++		const params = frameLayout.$.lights[base + d.u32(5)];
++		if (params.w < 0.5) {
++			return 1;
++		}
++		const m = d.mat4x4f(
++			frameLayout.$.lights[base],
++			frameLayout.$.lights[base + d.u32(1)],
++			frameLayout.$.lights[base + d.u32(2)],
++			frameLayout.$.lights[base + d.u32(3)],
++		);
++		const depth = std.mul(m, d.vec4f(rel, 1)).w;
++		const side = std.select(d.f32(-1), d.f32(1), std.dot(n, toLight) >= 0);
++		const clip = std.mul(m, d.vec4f(std.add(rel, std.mul(n, side * (params.y + params.x * depth * 1.5))), 1));
++		if (clip.w <= 0) {
++			return 1;
++		}
++		const p = std.div(clip.xyz, clip.w);
++		if (std.any(std.le(p, d.vec3f(0))) || std.any(std.ge(p, d.vec3f(1)))) {
++			return 1;
++		}
++		const rect = frameLayout.$.lights[base + d.u32(4)];
++		const texel = std.div(d.vec2f(1), d.vec2f(std.textureDimensions(frameLayout.$.lightShadowMap)));
++		const low = std.add(rect.xy, texel);
++		const high = std.sub(std.add(rect.xy, rect.zw), texel);
++		const uv = std.add(rect.xy, std.mul(p.xy, rect.zw));
++		// The comparison sampler already filters four adjacent depth values.
++		const shadow = std.textureSampleCompareLevel(
++			frameLayout.$.lightShadowMap,
++			frameLayout.$.shadowSampler,
++			std.clamp(uv, low, high),
++			p.z,
++		);
++		let strength = s.y;
++		if (spot) {
++			const edge = std.min(std.min(p.x, p.y), std.min(1 - p.x, 1 - p.y));
++			strength = std.min(strength, std.smoothstep(0, 0.05, std.min((params.z - clip.w) * 0.25, edge)));
++		}
++		return std.mix(1, shadow, strength);
+ 	}
+-	const base = d.u32(LIGHT_SHADOW_RECORDS) + record * d.u32(LIGHT_SHADOW_VEC4S);
+-	const params = frameLayout.$.lights[base + d.u32(5)];
+-	if (params.w < 0.5) {
+-		return 1;
+-	}
+-	const m = d.mat4x4f(
+-		frameLayout.$.lights[base],
+-		frameLayout.$.lights[base + d.u32(1)],
+-		frameLayout.$.lights[base + d.u32(2)],
+-		frameLayout.$.lights[base + d.u32(3)],
+-	);
+-	const depth = std.mul(m, d.vec4f(rel, 1)).w;
+-	const side = std.select(d.f32(-1), d.f32(1), std.dot(n, toLight) >= 0);
+-	const clip = std.mul(m, d.vec4f(std.add(rel, std.mul(n, side * (params.y + params.x * depth * 1.5))), 1));
+-	if (clip.w <= 0) {
+-		return 1;
+-	}
+-	const p = std.div(clip.xyz, clip.w);
+-	if (std.any(std.le(p, d.vec3f(0))) || std.any(std.ge(p, d.vec3f(1)))) {
+-		return 1;
+-	}
+-	const rect = frameLayout.$.lights[base + d.u32(4)];
+-	const texel = std.div(d.vec2f(1), d.vec2f(std.textureDimensions(frameLayout.$.lightShadowMap)));
+-	const low = std.add(rect.xy, texel);
+-	const high = std.sub(std.add(rect.xy, rect.zw), texel);
+-	const uv = std.add(rect.xy, std.mul(p.xy, rect.zw));
+-	// The comparison sampler already filters four adjacent depth values.
+-	const shadow = std.textureSampleCompareLevel(
+-		frameLayout.$.lightShadowMap,
+-		frameLayout.$.shadowSampler,
+-		std.clamp(uv, low, high),
+-		p.z,
+-	);
+-	let strength = s.y;
+-	if (spot) {
+-		const edge = std.min(std.min(p.x, p.y), std.min(1 - p.x, 1 - p.y));
+-		strength = std.min(strength, std.smoothstep(0, 0.05, std.min((params.z - clip.w) * 0.25, edge)));
+-	}
+-	return std.mix(1, shadow, strength);
+ });
+ 
+ /** 1-tap local-light shadow lookup for volumetric fog froxels (temporally filtered, so 3×3 PCF is redundant) */
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
+index 67abf92a..cdbe720e 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
++++ b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
+@@ -6,7 +6,7 @@
+ 
+ import tgpu, { d, std } from 'typegpu';
+ 
+-import { frameLayout } from '../../core/frame-core.ts';
++import { compactFrame, frameLayout } from '../../core/frame-core.ts';
+ 
+ // Bilinear comparison weights reconstruct the separable [1, w, 1] kernel
+ // at the subtexel receiver position. The taps track the snapped shadow map
+@@ -129,30 +129,34 @@ export const cloudShadow = tgpu.fn(
+ 	d.f32,
+ )((rel) => {
+ 	'use gpu';
+-	const frame = frameLayout.$.frame;
+-	if (frame.cloudShadow[0].w < 0.5) {
++	if (compactFrame.$) {
+ 		return 1;
++	} else {
++		const frame = frameLayout.$.frame;
++		if (frame.cloudShadow[0].w < 0.5) {
++			return 1;
++		}
++		const diff = std.sub(std.add(rel, frame.eye.xyz), frame.cloudShadow[0].xyz);
++		const proj = std.add(diff, std.mul(frame.cloudShadow[3].xyz, diff.y));
++		const uv = std.mul(proj.xz, frame.cloudShadow[1].z);
++		const flow = std.mul(frame.cloudShadow[2].xy, frame.eye.w);
++		const near = std.textureSampleLevel(
++			frameLayout.$.cloudShadowMap,
++			frameLayout.$.irradianceRepeat,
++			std.add(uv, flow),
++			0,
++		).x;
++		const far = std.textureSampleLevel(
++			frameLayout.$.cloudShadowMap,
++			frameLayout.$.irradianceRepeat,
++			std.add(std.mul(uv, frame.cloudShadow[2].w), flow),
++			0,
++		).x;
++		const range = frame.cloudShadow[1].xy;
++		const t = std.clamp((std.length(diff.xz) - range.x) / std.max(range.y - range.x, 1e-4), 0, 1);
++		const cloud = std.mix(near, far, t * t * (3 - 2 * t));
++		return std.mix(1, cloud, frame.cloudShadow[2].z);
+ 	}
+-	const diff = std.sub(std.add(rel, frame.eye.xyz), frame.cloudShadow[0].xyz);
+-	const proj = std.add(diff, std.mul(frame.cloudShadow[3].xyz, diff.y));
+-	const uv = std.mul(proj.xz, frame.cloudShadow[1].z);
+-	const flow = std.mul(frame.cloudShadow[2].xy, frame.eye.w);
+-	const near = std.textureSampleLevel(
+-		frameLayout.$.cloudShadowMap,
+-		frameLayout.$.irradianceRepeat,
+-		std.add(uv, flow),
+-		0,
+-	).x;
+-	const far = std.textureSampleLevel(
+-		frameLayout.$.cloudShadowMap,
+-		frameLayout.$.irradianceRepeat,
+-		std.add(std.mul(uv, frame.cloudShadow[2].w), flow),
+-		0,
+-	).x;
+-	const range = frame.cloudShadow[1].xy;
+-	const t = std.clamp((std.length(diff.xz) - range.x) / std.max(range.y - range.x, 1e-4), 0, 1);
+-	const cloud = std.mix(near, far, t * t * (3 - 2 * t));
+-	return std.mix(1, cloud, frame.cloudShadow[2].z);
+ });
+ 
+ const sunLook = tgpu.fn(
+@@ -160,18 +164,22 @@ const sunLook = tgpu.fn(
+ 	d.vec3f,
+ )((shadow) => {
+ 	'use gpu';
+-	const frame = frameLayout.$.frame;
+-	const sh = std.mix(1, std.min(1, shadow), frame.shadowLook.x);
+-	if (frame.shadowLook.w < 0.5) {
+-		return d.vec3f(sh);
++	if (compactFrame.$) {
++		return d.vec3f(std.mix(1, std.min(1, shadow), frameLayout.$.frame.shadowLook.x));
++	} else {
++		const frame = frameLayout.$.frame;
++		const sh = std.mix(1, std.min(1, shadow), frame.shadowLook.x);
++		if (frame.shadowLook.w < 0.5) {
++			return d.vec3f(sh);
++		}
++		const ramp = std.textureSampleLevel(
++			frameLayout.$.shadowRamp,
++			frameLayout.$.irradianceClamp,
++			d.vec2f(sh, 0.5),
++			0,
++		).xyz;
++		return std.sub(d.vec3f(1), std.mul(std.sub(d.vec3f(1), ramp), 1 - sh));
+ 	}
+-	const ramp = std.textureSampleLevel(
+-		frameLayout.$.shadowRamp,
+-		frameLayout.$.irradianceClamp,
+-		d.vec2f(sh, 0.5),
+-		0,
+-	).xyz;
+-	return std.sub(d.vec3f(1), std.mul(std.sub(d.vec3f(1), ramp), 1 - sh));
+ });
+ 
+ /**
+diff --git a/apps/noclip/viewer/src/render/meshes/material-bindings.ts b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+index 808a6d10..b590bca3 100644
+--- a/apps/noclip/viewer/src/render/meshes/material-bindings.ts
++++ b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+@@ -229,7 +229,8 @@ export class MaterialBindings {
+ 	 * @param inputs this frame's main pass outputs
+ 	 * @returns the effect material's bind group over its slots' current bindings and the outputs
+ 	 */
+-	effectGroup(pass: MeshPass, { material, slots, volume }: EffectMaterial, inputs: EffectInputs): GPUBindGroup {
++	effectGroup(pass: MeshPass, { material, slots, volume }: EffectMaterial, inputs: EffectInputs,
++		layout = this.#effectLayout): GPUBindGroup {
+ 		// the slots' versions, then the volume's and the inputs'
+ 		const parts = this.#effectParts;
+ 		for (let i = 0; i < EFFECT_SLOT_COUNT; i++) {
+@@ -245,7 +246,7 @@ export class MaterialBindings {
+ 		return groups.get(material, parts, () =>
+ 			this.#device.createBindGroup({
+ 				label: `effect material ${material}`,
+-				layout: this.#effectLayout,
++				layout,
+ 				entries: [
+ 					...Array.from({ length: EFFECT_SLOT_COUNT }, (_, i) => ({
+ 						binding: i,
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index df9ab88a..daaac589 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -1,3 +1,4 @@
++import { compactLighting, splitEffects } from '../core/limits.ts';
+ import { programs } from '../shader-programs.ts';
+ 
+ import { ADD, ALPHA_OVER, KEEP, PREMULTIPLIED_OVER } from '../../gfx/blend.ts';
+@@ -63,6 +64,7 @@ export interface MeshPipelines {
+ 	 * G-buffer A, a 3D texture, and the composited scene's copy
+ 	 */
+ 	effectLayout: GPUBindGroupLayout;
++	effectLayoutFor(phase: DrawPhase): GPUBindGroupLayout;
+ }
+ 
+ /** phases paired with a prepass phase whose depth must match before either draws */
+@@ -101,7 +103,10 @@ const createMaterialLayout = (device: GPUDevice): GPUBindGroupLayout => {
+ };
+ 
+ /** @returns the layout of the effect pipelines' group 3 */
+-const createEffectLayout = (device: GPUDevice): GPUBindGroupLayout => {
++const createEffectLayout = (device: GPUDevice, unused: number[] = []): GPUBindGroupLayout => {
++	// Bind groups retain one resource list, but only slots used by this
++	// program count toward its fragment-stage budget.
++	const sample = (slot: number) => unused.includes(slot) ? 0 : GPUShaderStage.FRAGMENT;
+ 	// the vertex stage samples the vertex offset's texture and its mask, which takes whichever slot the stack
+ 	// leaves free
+ 	const slotStages = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
+@@ -118,14 +123,14 @@ const createEffectLayout = (device: GPUDevice): GPUBindGroupLayout => {
+ 				visibility: slotStages,
+ 				sampler: { type: 'filtering' as const },
+ 			})),
+-			{ binding: 14, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+-			{ binding: 15, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+-			{ binding: 16, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+-			{ binding: 17, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '3d' } },
++			{ binding: 14, visibility: sample(14), texture: { sampleType: 'depth' } },
++			{ binding: 15, visibility: sample(15), texture: { sampleType: 'unfilterable-float' } },
++			{ binding: 16, visibility: sample(16), texture: { sampleType: 'unfilterable-float' } },
++			{ binding: 17, visibility: sample(17), texture: { viewDimension: '3d' } },
+ 			{ binding: 18, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+-			{ binding: 19, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
++			{ binding: 19, visibility: sample(19), texture: { sampleType: 'float' } },
+ 			{ binding: 20, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+-			{ binding: 21, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
++			{ binding: 21, visibility: sample(21), texture: { sampleType: 'depth' } },
+ 		],
+ 	});
+ };
+@@ -208,7 +213,9 @@ export const prepareMeshPipelines = (
+ 	const surfaceModule = pipelines.module('mesh-surface', format.packed ? programs.packedSurface() : programs.surface());
+ 	const foliageModule = pipelines.module('mesh-foliage', format.packed ? programs.packedFoliage() : programs.foliage());
+ 	const pbrModule = pipelines.module('mesh-pbr', format.packed ? programs.packedPbr() : programs.pbr());
+-	const transparentModule = pipelines.module('mesh-transparent', programs.transparent());
++	const compact = compactLighting(device.limits);
++	const transparentModule = pipelines.module('mesh-transparent',
++		compact ? programs.compactTransparent() : programs.transparent());
+ 	const materialLayout = createMaterialLayout(device);
+ 	const meshCoreLayout = device.createPipelineLayout({
+ 		label: 'mesh core',
+@@ -346,9 +353,22 @@ export const prepareMeshPipelines = (
+ 
+ 	// #region scene effects
+ 	const effectLayout = createEffectLayout(device);
++	// Only the lit stack and mist use the full frame group. They never
++	// sample each other's volume/water or G-buffer material inputs.
++	const split = splitEffects(device.limits);
++	const stackLayout = split ? createEffectLayout(device, [16, 17, 21]) : effectLayout;
++	const mistLayout = split ? createEffectLayout(device, [15, 16, 19]) : effectLayout;
++	const effectLayoutFor = (phase: DrawPhase): GPUBindGroupLayout => {
++		if (phase === PHASES.mist || phase === PHASES.mistVolume) return mistLayout;
++		if (phase === PHASES.effect || phase === PHASES.effectOpaque ||
++			phase === PHASES.effectDecal || phase === PHASES.screenMultiply) return stackLayout;
++		return effectLayout;
++	};
+ 	const effectStackModule = pipelines.module(
+ 		'mesh-effect-stack',
+-		format.packed ? programs.packedEffectStack() : programs.effectStack(),
++		compact
++			? (format.packed ? programs.packedCompactEffects() : programs.compactEffects())
++			: (format.packed ? programs.packedEffectStack() : programs.effectStack()),
+ 	);
+ 	const effectDecalModule = pipelines.module(
+ 		'mesh-effect-decal',
+@@ -365,12 +385,16 @@ export const prepareMeshPipelines = (
+ 	);
+ 	const effectCoreLayout = device.createPipelineLayout({
+ 		label: 'effect core',
+-		bindGroupLayouts: [layouts.frameCore, layouts.instances, layouts.draw, effectLayout],
++		bindGroupLayouts: [layouts.frameCore, layouts.effectInstances, layouts.draw, effectLayout],
+ 	});
+ 	const effectLightingLayout = device.createPipelineLayout({
+ 		label: 'effect lighting',
+-		bindGroupLayouts: [layouts.frame, layouts.instances, layouts.draw, effectLayout],
++		bindGroupLayouts: [layouts.frame, layouts.effectInstances, layouts.draw, stackLayout],
+ 	});
++	const mistLightingLayout = split ? device.createPipelineLayout({
++		label: 'mist lighting',
++		bindGroupLayouts: [layouts.frame, layouts.effectInstances, layouts.draw, mistLayout],
++	}) : effectLightingLayout;
+ 	/**
+ 	 * describes a phase of an effect shader module: its fragment entry point, targets and depth test, if any,
+ 	 * which writes depth only when `writesDepth` is set and tests the main pass's depth unless `depthFormat`
+@@ -383,7 +407,7 @@ export const prepareMeshPipelines = (
+ 		targets: GPUColorTargetState[],
+ 		depthCompare: GPUCompareFunction | null,
+ 		{
+-			layout = effectLightingLayout,
++			layout = effectLayoutFor(phase) === mistLayout ? mistLightingLayout : effectLightingLayout,
+ 			writesDepth = false,
+ 			depthFormat = format.depth,
+ 		}: { layout?: GPUPipelineLayout; writesDepth?: boolean; depthFormat?: GPUTextureFormat } = {},
+@@ -586,5 +610,5 @@ export const prepareMeshPipelines = (
+ 		return pipeline;
+ 	};
+ 
+-	return { get, materialLayout, effectLayout };
++	return { get, materialLayout, effectLayout, effectLayoutFor };
+ };
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index bb61aaff..61dba518 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -180,7 +180,7 @@ export class MeshRenderer {
+ 	transparentWritesDepth = false;
+ 
+ 	#device: GPUDevice;
+-	#instances: { readonly bindGroup: GPUBindGroup };
++	#instances: { readonly effectBindGroup: GPUBindGroup; readonly bindGroup: GPUBindGroup };
+ 	#params: GPUBuffer;
+ 	#paramData = new Float32Array(MAX_DRAWS * DRAW_FLOATS);
+ 	#paramWords = new Uint32Array(this.#paramData.buffer);
+@@ -309,7 +309,7 @@ export class MeshRenderer {
+ 			fog,
+ 			features,
+ 		}: {
+-			instances: { readonly bindGroup: GPUBindGroup; readonly buffers: Omit<CullTargets, 'drawIds'> };
++			instances: { readonly effectBindGroup: GPUBindGroup; readonly bindGroup: GPUBindGroup; readonly buffers: Omit<CullTargets, 'drawIds'> };
+ 			format: MainPassFormat;
+ 			shadow: { format: GPUTextureFormat; unclippedDepth: boolean };
+ 			fog: { uniforms: GPUBuffer; froxels: GPUTextureView; sampler: GPUSampler };
+@@ -987,7 +987,8 @@ export class MeshRenderer {
+ 			for (let i = range.start; i < range.end; i++) {
+ 				const draw = this.#draws[i];
+ 				if (draw.effect !== null) {
+-					draw.material = this.#materials.effectGroup(which, draw.effect, inputs);
++					draw.material = this.#materials.effectGroup(which, draw.effect, inputs,
++						this.#meshPipelines.effectLayoutFor(phase));
+ 				}
+ 			}
+ 		}
+@@ -1030,7 +1031,7 @@ export class MeshRenderer {
+ 		if (this.#drawCount === 0) {
+ 			return 0;
+ 		}
+-		pass.setBindGroup(1, this.#instances.bindGroup);
++		if (this.#layouts.instances === this.#layouts.effectInstances) pass.setBindGroup(1, this.#instances.bindGroup);
+ 		pass.setBindGroup(2, this.#drawGroup);
+ 		this.#vertexBindings.reset();
+ 		const state = this.#encodeState;
+@@ -1122,6 +1123,9 @@ export class MeshRenderer {
+ 		}
+ 		// each phase has its own pipelines and reads its own vertex streams
+ 		if (phase !== state.phase) {
++			if (this.#layouts.instances !== this.#layouts.effectInstances) {
++				pass.setBindGroup(1, draw.effect ? this.#instances.effectBindGroup : this.#instances.bindGroup);
++			}
+ 			state.phase = phase;
+ 			state.variant = -1;
+ 			state.fading = false;
+diff --git a/apps/noclip/viewer/src/render/shader-programs.ts b/apps/noclip/viewer/src/render/shader-programs.ts
+index d11ef91f..e216cb12 100644
+--- a/apps/noclip/viewer/src/render/shader-programs.ts
++++ b/apps/noclip/viewer/src/render/shader-programs.ts
+@@ -1,3 +1,4 @@
++import { compactFrame } from './core/frame-core.ts';
+ import { packedOutputs } from './core/gbuffer-outputs.ts';
+ import tgpu, { common } from 'typegpu';
+ 
+@@ -47,7 +48,16 @@ const native = {
+ 	mist: () => tgpu.resolve([vsEffect, fsMistCard, fsMistVolume]),
+ };
+ 
++const limited = (stages: Parameters<typeof tgpu.resolve>[0]) =>
++	tgpu.resolve(stages, { config: cfg => cfg.with(compactFrame, true) });
++const compactEffects = () => limited([vsEffect, fsEffectOpaque, fsEffect, fsEffectDecal, fsEffectMultiply]);
++
+ export const programs = {
++	compactLighting: () => limited([common.fullScreenTriangle, fsDeferredLighting, fsLightGrid]),
++	compactWater: () => limited([vsWater, fsWater, fsWaterDepth]),
++	compactTransparent: () => limited([vsMain, fsTransparent]),
++	compactEffects,
++	packedCompactEffects: () => packedOutputs(compactEffects()),
+ 	...native,
+ 	packedTerrain: () => packedOutputs(native.terrain()),
+ 	packedBoxes: () => packedOutputs(native.boxes()),
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index 4076a013..e0c4e742 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts
+@@ -1,3 +1,4 @@
++import { compactLighting } from '../core/limits.ts';
+ import type { GeometryIndex } from '@endfield/noclip-format/geometry-table';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ import type { WaterConfig, WaterTable } from '@endfield/noclip-format/water';
+@@ -198,7 +199,7 @@ export class WaterRenderer {
+ 		this.#device = device;
+ 		this.#pipelines = pipelines;
+ 		this.#foam = new TextureSet(device);
+-		const module = pipelines.module('water', programs.water());
++		const module = pipelines.module('water', compactLighting(device.limits) ? programs.compactWater() : programs.water());
+ 		const layout = device.createPipelineLayout({
+ 			label: 'water',
+ 			bindGroupLayouts: [layouts.frame, layouts.sky, root.unwrap(waterLayout), layouts.uniforms],

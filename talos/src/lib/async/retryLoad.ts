@@ -1,6 +1,6 @@
 interface Options {
     signal?: AbortSignal;
-    delay?: number;
+    delay?: number | ((error: unknown, retries: number) => number | undefined);
     onRetry?: (error: unknown) => void;
 }
 
@@ -8,6 +8,7 @@ interface Options {
 export function retryLoad<T>(load: () => Promise<T>, { signal, delay = 800, onRetry }: Options = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let retries = 0;
         const cleanup = () => {
             globalThis.clearTimeout(timer);
             signal?.removeEventListener('abort', cancel);
@@ -26,10 +27,16 @@ export function retryLoad<T>(load: () => Promise<T>, { signal, delay = 800, onRe
                 else resolve(value);
             }, (error: unknown) => {
                 if (signal?.aborted) { cancel(); return; }
-                try { onRetry?.(error); }
+                let wait: number | undefined;
+                try {
+                    wait = typeof delay === 'number' ? delay : delay(error, retries);
+                    if (wait !== undefined) onRetry?.(error);
+                }
                 catch (cause) { cleanup(); reject(cause instanceof Error ? cause : new Error(String(cause))); return; }
                 if (signal?.aborted) { cancel(); return; }
-                timer = globalThis.setTimeout(attempt, delay);
+                if (wait === undefined) { cleanup(); reject(error instanceof Error ? error : new Error(String(error))); return; }
+                retries += 1;
+                timer = globalThis.setTimeout(attempt, wait);
             });
         };
         if (signal?.aborted) { cancel(); return; }

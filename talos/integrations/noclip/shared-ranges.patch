@@ -1,0 +1,233 @@
+diff --git a/apps/noclip/format/src/boot.test.ts b/apps/noclip/format/src/boot.test.ts
+index bf718867..21085d1f 100644
+--- a/apps/noclip/format/src/boot.test.ts
++++ b/apps/noclip/format/src/boot.test.ts
+@@ -33,6 +33,21 @@ it('restores interleaved shards with repeated members and signed rank deltas', (
+ 	assert.throws(() => restoreBootOffsets([member(0, 0, 5), member(0, 1, 7)]), /length/);
+ });
+ 
++it('restores ranks alongside sparse scene references without reading another scene’s members', () => {
++	const info = validateBoot({ version: 2, coreSha256: 'x', sparse: [2] }, 'x');
++	const blobs = [member(2, 80, 7), member(1, 0, 3), member(2, 16, 5), member(1, 0, 8), member(2, 80, 7)];
++	restoreBootOffsets(blobs, info.sparse);
++	assert.deepEqual(blobs.map((b) => b.offset), [80, 0, 16, 16, 80]);
++	for (const sparse of [[], [0], [1, 1], [-2], [2.5]]) {
++		assert.throws(() => validateBoot({ ...info, sparse }, 'x'), /sparse/);
++	}
++	assert.throws(() => validateBoot({ ...info, version: 1 }, 'x'), /sparse/);
++	assert.throws(() => restoreBootOffsets([], [2]), /unbound/);
++	assert.throws(() => restoreBootOffsets([member(2, 1, 5)], [2]), /sparse/);
++	assert.throws(() => restoreBootOffsets([member(2, 16, 5), member(2, 16, 7)], [2]), /sparse/);
++	assert.throws(() => restoreBootOffsets([member(2, 0, 20), member(2, 16, 7)], [2]), /sparse/);
++});
++
+ it('preserves empty geometry entries across unsigned delta wraparound', () => {
+ 	const ids = [null, 2, 17, 0, null, 3];
+ 	const index = decodeGeometryIndex(encodeGeometryIndex({ count: ids.length, blob: (id) => ids[id] }));
+diff --git a/apps/noclip/format/src/boot.ts b/apps/noclip/format/src/boot.ts
+index 706317e3..c4c2785c 100644
+--- a/apps/noclip/format/src/boot.ts
++++ b/apps/noclip/format/src/boot.ts
+@@ -30,7 +30,9 @@ export const BOOT_COLUMNS: ReadonlySet<string> = new Set([
+ /** extra coarse members are a normal, immutable range archive */
+ export interface BootInfo {
+ 	/** transport layout, independent of the package version */
+-	version: 1;
++	version: 1 | 2;
++	/** In v2 these shared archives keep byte offsets. Another scene owns the gaps. */
++	sparse?: number[];
+ 	/** digest of the corresponding full core */
+ 	coreSha256: string;
+ 	/** appended to the original manifest's archive list at open time */
+@@ -57,10 +59,19 @@ const layerPath = new RegExp(`^assets/coarse-[a-f0-9]{${ARCHIVE_ID_LENGTH}}\\.cz
+  * @throws {PackageFormatError} for an unknown layout, wrong binding, path or range
+  */
+ export const validateBoot = (value: unknown, coreSha256: string): BootInfo => {
+-	if (!object(value) || value.version !== 1 || value.coreSha256 !== coreSha256) {
++	if (!object(value) || (value.version !== 1 && value.version !== 2) || value.coreSha256 !== coreSha256) {
+ 		throw new PackageFormatError('unsupported boot archive or wrong core binding');
+ 	}
+-	const info: BootInfo = { version: 1, coreSha256 };
++	const info: BootInfo = { version: value.version, coreSha256 };
++	if (info.version === 2) {
++		const sparse = value.sparse;
++		if (!Array.isArray(sparse) || !sparse.length || !sparse.every(positive) || new Set(sparse).size !== sparse.length) {
++			throw new PackageFormatError('invalid sparse boot archives');
++		}
++		info.sparse = sparse;
++	} else if (value.sparse !== undefined) {
++		throw new PackageFormatError('unexpected sparse boot archives');
++	}
+ 	for (const kind of layerKinds) {
+ 		const layer = value[kind];
+ 		if (layer === undefined) continue;
+@@ -154,10 +165,25 @@ export const bootColumns = (bytes: Uint8Array, direction: 'pack' | 'unpack'): Ui
+  * deduplicated mip pieces. each rank advances by the stored length and the archive's alignment padding.
+  *
+  * @param blobs owned, decoded boot records in blob id order
++ * @param sparse archive indices containing direct offsets instead of dense ranks
+  * @throws {PackageFormatError} for a bad rank, conflicting lengths or overflow
+  */
+-export const restoreBootOffsets = (blobs: BlobRecord[]): void => {
+-	for (const records of Map.groupBy(blobs, (blob) => blob.archive).values()) {
++export const restoreBootOffsets = (blobs: BlobRecord[], sparse: readonly number[] = []): void => {
++	const direct = new Set(sparse);
++	for (const [archive, records] of Map.groupBy(blobs, (blob) => blob.archive)) {
++		if (direct.delete(archive)) {
++			// The usual bounds check against the manifest follows this step.
++			let previous: BlobRecord | undefined;
++			for (const row of records.toSorted((a, b) => a.offset - b.offset)) {
++				if (!row.length || row.offset % CONTAINER_ALIGN || row.offset + row.length > 0x1_0000_0000 ||
++					(previous && (row.offset === previous.offset ? row.length !== previous.length :
++						row.offset < previous.offset + previous.length))) {
++					throw new PackageFormatError('invalid sparse boot member');
++				}
++				previous = row;
++			}
++			continue;
++		}
+ 		const offsets = new Uint32Array(records.length);
+ 		let next = 0;
+ 		let count = 0;
+@@ -190,4 +216,5 @@ export const restoreBootOffsets = (blobs: BlobRecord[]): void => {
+ 			blob.offset = offsets[blob.offset];
+ 		}
+ 	}
++	if (direct.size) throw new PackageFormatError('unbound sparse boot archive');
+ };
+diff --git a/apps/noclip/packer/src/commands/oem-boot.ts b/apps/noclip/packer/src/commands/oem-boot.ts
+index 3ee4c3e0..22a7f8df 100644
+--- a/apps/noclip/packer/src/commands/oem-boot.ts
++++ b/apps/noclip/packer/src/commands/oem-boot.ts
+@@ -17,6 +17,7 @@ import {
+ } from '@endfield/noclip-format/boot';
+ import { decodeClothTable, type ClothPages } from '@endfield/noclip-format/cloth';
+ import { applyColourLayer, isColourLayer, layerKinds, terrainNormals, type LayerKind, type ColourLayer } from '@endfield/noclip-format/colour-layer';
++import { align16 } from '@endfield/noclip-format/container';
+ import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
+ import { parseAvifTexture, AvifTextureFlags, AvifTextureMode } from '@endfield/noclip-format/avif-texture';
+ import { decodeGeometryTable, encodeGeometryIndex } from '@endfield/noclip-format/geometry-table';
+@@ -28,6 +29,7 @@ import {
+ 	CORE_ARCHIVE_INDEX,
+ 	CORE_BROTLI,
+ 	CORE_PATHS,
++	SHARED_ARCHIVE,
+ 	type PackageManifest,
+ } from '@endfield/noclip-format/manifest';
+ import { ContentKind, decodeTree } from '@endfield/noclip-format/tree';
+@@ -51,15 +53,25 @@ const verifyLayer = async (path: string, layer: ColourLayer) => {
+ 
+ // in blob id order, most mip pieces follow the previous member of the same archive. use the
+ // signed distance to that next rank, including negative deltas and shared physical members.
+-const ranked = (blobs: readonly BlobRecord[]): Uint8Array => {
++const ranked = (blobs: readonly BlobRecord[], manifest: PackageManifest, info: BootInfo): Uint8Array => {
+ 	const records = blobs.map((record) => ({ ...record }));
+-	for (const group of Map.groupBy(records, (record) => record.archive).values()) {
++	for (const [id, group] of Map.groupBy(records, (record) => record.archive)) {
+ 		const ranks = new Map<number, number>();
++		let end = 0;
++		let dense = true;
+ 		for (const record of group.toSorted((a, b) => a.offset - b.offset)) {
+ 			if (!ranks.has(record.offset)) {
++				if (record.offset !== end) dense = false;
++				end = record.offset + align16(record.length);
+ 				ranks.set(record.offset, ranks.size);
+ 			}
+ 		}
++		const archive = manifest.archives[id];
++		if (!dense && archive?.role === 'assets' && SHARED_ARCHIVE.test(archive.name)) {
++			info.version = 2;
++			(info.sparse ??= []).push(id);
++			continue;
++		}
+ 		let next = 0;
+ 		for (const record of group) {
+ 			const rank = ranks.get(record.offset)!;
+@@ -70,7 +82,7 @@ const ranked = (blobs: readonly BlobRecord[]): Uint8Array => {
+ 	}
+ 	const encoded = encodeBlobTable(records);
+ 	// a different alignment, missing member or non-blob prefix must never silently shift a range.
+-	restoreBootOffsets(records);
++	restoreBootOffsets(records, info.sparse);
+ 	for (const [index, record] of records.entries()) {
+ 		if (record.offset !== blobs[index].offset) {
+ 			throw new Error(`cannot represent archive ${record.archive} member ${index} by rank`);
+@@ -215,6 +227,7 @@ const buildBoot = async (
+ 		}
+ 	}
+ 
++	const encodedBlobs = ranked(blobs, manifest, info);
+ 	const tables: Member[] = [{ path: BOOT_INFO, data: Buffer.from(JSON.stringify(info)) }];
+ 	for (const [path, data] of members) {
+ 		if (path.startsWith('blobs/')) {
+@@ -225,7 +238,7 @@ const buildBoot = async (
+ 			tables.push({ path: BOOT_GEOMETRIES, data: encodeGeometryIndex(geometry) });
+ 		} else if (BOOT_COLUMNS.has(path)) {
+ 			const raw =
+-				path === CORE_PATHS.blobs ? ranked(blobs) : path.endsWith('.zst') ? zstdDecompressSync(data) : data;
++				path === CORE_PATHS.blobs ? encodedBlobs : path.endsWith('.zst') ? zstdDecompressSync(data) : data;
+ 			tables.push({ path: path + '.columns', data: bootColumns(raw, 'pack') });
+ 		} else {
+ 			tables.push({ path, data });
+@@ -339,7 +352,7 @@ export const checkBoot = async (directory: string, coreSha256: string, bootSha25
+ 		throw new Error(`missing boot member table in ${directory}`);
+ 	}
+ 	const blobs = decodeBlobTable(bootColumns(await members.bytes(), 'unpack'));
+-	restoreBootOffsets(blobs);
++	restoreBootOffsets(blobs, info.sparse);
+ 	const data = await archive.get(CORE_PATHS.textures + '.columns')!.bytes();
+ 	const textures = decodeTextureTable(bootColumns(data, 'unpack'));
+ 	const manifest: PackageManifest = JSON.parse(zstdDecompressSync(await archive.get(CORE_PATHS.manifest)!.bytes()).toString());
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+index c0d46f4d..29a2f0bb 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -263,13 +263,17 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+ 	}
+ 
+ 	const dataOffset = plan.head.length;
+-	for (const scene of members[0].users.keys()) {
++	const scenes = new Set<number>();
++	for (const member of members) {
++		for (const id of member.users.keys()) scenes.add(id);
++	}
++	for (const scene of scenes) {
+ 		const archive = archives[scene].length;
+ 		archives[scene].push(light
+ 			? { role: 'irradiance', name, size: plan.size, dataOffset }
+ 			: { role: 'assets', name, size: plan.size, tile: null, dataOffset });
+ 		for (const { source, position } of plan.segments) {
+-			for (const ref of source.users.get(scene)!) {
++			for (const ref of source.users.get(scene) ?? []) {
+ 				ref.archive = archive;
+ 				ref.offset = position - dataOffset;
+ 			}
+@@ -337,10 +341,12 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 		}
+ 	}
+ 
+-	// Boot ranks reconstruct offsets by summing member lengths. Every scene using an
+-	// archive must therefore reference all its members, with no holes or unrelated data.
++	// In a repack, group shared pieces by their likely use instead of fragmenting
++	// a single view across every possible combination of owning scenes. The
++	// corresponding boot tables use direct offsets only for archives with gaps.
+ 	await mkdir(join(root, 'shared'));
+-	const groups = Map.groupBy(members.values(), (member) => [...member.users.keys()].join(','));
++	const groups = Map.groupBy(members.values(), (member) =>
++		repack && member.users.size > 1 ? 'common' : [...member.users.keys()].join(','));
+ 	const limit = repack ? 192 * 2 ** 20 : MAX_BYTES;
+ 	for (const group of groups.values()) {
+ 		if (repack) group.sort((a, b) => a.rank - b.rank);
+diff --git a/apps/noclip/viewer/src/package/viewer-package.ts b/apps/noclip/viewer/src/package/viewer-package.ts
+index 5bb4891d..29b1acef 100644
+--- a/apps/noclip/viewer/src/package/viewer-package.ts
++++ b/apps/noclip/viewer/src/package/viewer-package.ts
+@@ -284,7 +284,7 @@ const openPackage = async (
+ 			}
+ 			cloth.pages = boot.clothPages;
+ 		}
+-		restoreBootOffsets(blobs);
++		restoreBootOffsets(blobs, boot.sparse);
+ 		if (layerKinds.some(kind => boot[kind]) && await (avifSupport ??= canDecodeAvif())) {
+ 			for (const kind of layerKinds) {
+ 				const layer = boot[kind];

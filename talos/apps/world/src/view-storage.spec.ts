@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import {
     displayOptions,
     readView,
@@ -12,6 +12,9 @@ const defaults = {
     sky: true,
     exposure: 0,
     budgetMiB: 768,
+    detailDistance: 160,
+    foliageDensity: 1,
+    maxTexels: 0,
     tonemapper: 'game',
     debugView: 'lit',
     hlodTiers: [true, true, true],
@@ -40,6 +43,14 @@ afterEach(() => {
     localStorage.clear();
 });
 
+it.each(['/world/', '/world/0vQEA7m', '/world/?region=DJ_1', '/world/r0vQEA7m'])(
+    'restores the mounted route %s without dropping its base',
+    (route) => {
+        writeView({ ...view, route });
+        expect(readView(defaults)?.route).toBe(route);
+    },
+);
+
 it('round-trips the full view without changing unrelated storage or rewriting unchanged state', () => {
     localStorage.setItem('atlos-layer-storage', 'unchanged');
     const write = vi.spyOn(localStorage, 'setItem');
@@ -48,6 +59,17 @@ it('round-trips the full view without changing unrelated storage or rewriting un
     expect(write).toHaveBeenCalledTimes(1);
     expect(readView(defaults)).toEqual(view);
     expect(localStorage.getItem('atlos-layer-storage')).toBe('unchanged');
+});
+
+it('keeps the ship speed separate and preserves a valid view when that preference is missing or corrupt', () => {
+    writeView({ ...view, shipSpeed: 12 });
+    expect(readView(defaults)).toMatchObject({ speed: 80, shipSpeed: 12 });
+    for (const shipSpeed of [undefined, -1, 5001]) {
+        writeView({ ...view, shipSpeed });
+        const saved = readView(defaults);
+        expect(saved?.speed).toBe(80);
+        expect(saved?.shipSpeed).toBeUndefined();
+    }
 });
 
 it('rejects corrupt, unsupported and unsafe camera records', () => {
@@ -94,6 +116,16 @@ it('tolerates inaccessible storage', () => {
     });
     expect(readView(defaults)).toBeNull();
     expect(() => writeView(view)).not.toThrow();
+});
+
+it('restores streaming settings and ignores obsolete or invalid values', () => {
+    const options = { detailDistance: 320, foliageDensity: 0.75, maxTexels: 512 };
+    writeView({ ...view, options });
+    expect(readView(defaults)?.options).toEqual(options);
+    expect(displayOptions({ maxSse: 4, maxTexels: 0 }, defaults)).toEqual({ maxTexels: 0 });
+    expect(
+        displayOptions({ detailDistance: 0, foliageDensity: 2, maxTexels: -1 }, defaults),
+    ).toEqual({});
 });
 
 it('persists photography in the existing view record and rejects invalid lens values', () => {

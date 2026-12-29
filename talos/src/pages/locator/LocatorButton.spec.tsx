@@ -13,12 +13,13 @@ const api = vi.hoisted(() => ({ status: vi.fn(), cache: vi.fn(), enable: vi.fn()
 vi.mock('@/locale', () => ({ useTranslateUI: () => (key: string) => key }));
 vi.mock('@/store/auth', async () => {
     const { create } = await import('zustand');
-    return { useAuthStore: create<{ sessionUser: { uid: string; nickname: string } | null; sessionVersion: number }>(() => ({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0 })) };
+    return { useAuthStore: create(() => ({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0, sessionOwnerVersion: 0 })) };
 });
 vi.mock('@/component/shared/account/authEvents', () => ({ OEM_AUTH_DISMISS_EVENT: 'oem:auth-dismiss', openOemAuthModal: vi.fn() }));
-vi.mock('@/services/cache/backend', () => ({ getCachedBinding: () => ({ hit: api.cachedBinding !== null, value: api.cachedBinding }), setCachedBinding: api.cache }));
-vi.mock('@/services/endfield', () => ({ getEFBindingStatus: api.status }));
-vi.mock('@/pages/locator/session', () => ({ disableSession: vi.fn(), enableSession: api.enable }));
+vi.mock('@/services/cache/backend', async (original) => ({ ...await original<typeof import('@/services/cache/backend')>(),
+    getCachedBinding: () => ({ hit: api.cachedBinding !== null, value: api.cachedBinding }), setCachedBinding: api.cache }));
+vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(), getEFBindingStatus: api.status }));
+vi.mock('@/pages/locator/session', () => ({ disableSession: vi.fn(), enableSession: api.enable, syncTrackerConfBinding: vi.fn() }));
 vi.mock('@/assets/images/UI/config.svg?react', () => ({ default: () => null }));
 vi.mock('@/assets/images/UI/locateclose.svg?react', () => ({ default: () => null }));
 vi.mock('@/assets/images/UI/locateopen.svg?react', () => ({ default: () => null }));
@@ -28,8 +29,9 @@ const locator = useLocatorStore.getState();
 beforeEach(() => {
     installResizeObserver();
     api.status.mockReset(); api.cache.mockClear(); api.enable.mockReset(); api.cachedBinding = { bound: true, enabled: true }; vi.mocked(openOemAuthModal).mockClear();
+    api.cache.mockReturnValue(true);
     api.status.mockResolvedValue({ binding: { bound: true } }); api.enable.mockResolvedValue(true);
-    useAuthStore.setState({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0 });
+    useAuthStore.setState({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0, sessionOwnerVersion: 0 });
     useLocatorStore.setState({ viewMode: 'off', bindReq: 0 });
 });
 afterEach(() => { cleanup(); useLocatorStore.setState(locator, true); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -76,7 +78,7 @@ it('does not open binding from an activation that outlives the authentication se
     render(<LocatorButton />);
     await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByRole('button', { name: 'mapControls.locationTracking' }));
-    act(() => { useAuthStore.setState({ sessionVersion: 1 }); });
+    act(() => { useAuthStore.setState({ sessionVersion: 1, sessionOwnerVersion: 1 }); });
     await act(async () => { pending.resolve(false); await pending.promise; });
     expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -130,4 +132,36 @@ it('allows an anonymous user to reopen login after dismissing it', () => {
     act(() => { window.dispatchEvent(new Event(OEM_AUTH_DISMISS_EVENT)); });
     fireEvent.click(main);
     expect(openOemAuthModal).toHaveBeenCalledTimes(2);
+});
+
+it('skips mount status for a versioned binding and keeps mobile expand-then-activate', async () => {
+    api.cachedBinding = { bound: true, enabled: true, provider: 'skland', roleId: 'a', serverId: 3, bindingVersion: 4 };
+    render(<LocatorButton variant="mobile" />);
+    const primary = screen.getByRole('button', { name: 'locator.title' });
+    const shell = primary.closest('[data-expanded]');
+    fireEvent.click(primary);
+    expect(shell?.getAttribute('data-expanded')).toBe('true');
+    expect(api.enable).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(primary); await Promise.resolve(); });
+    expect(shell?.getAttribute('data-expanded')).toBe('false');
+    expect(api.enable).toHaveBeenCalledOnce();
+    expect(api.status).not.toHaveBeenCalled();
+});
+
+it('refreshes after a locator binding request and removes settings for an unbound projection', async () => {
+    api.cachedBinding = { bound: true, enabled: true, provider: 'skport', roleId: 'old', serverId: 1, bindingVersion: 2 };
+    render(<LocatorButton />);
+    const primary = screen.getByRole('button', { name: 'mapControls.locationTracking' });
+    fireEvent.pointerOver(primary, { pointerType: 'mouse' });
+    expect(screen.getByRole('button', { name: 'locator.config.title' })).toBeTruthy();
+    const unbound = { bound: false, enabled: false };
+    api.status.mockResolvedValueOnce({ binding: unbound });
+    await act(async () => {
+        api.cachedBinding = unbound;
+        useLocatorStore.getState().reqBind();
+        await Promise.resolve();
+    });
+    expect(api.status).toHaveBeenCalledOnce();
+    expect(api.cache).toHaveBeenLastCalledWith('test', unbound);
+    expect(screen.queryByRole('button', { name: 'locator.config.title' })).toBeNull();
 });

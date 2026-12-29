@@ -55,7 +55,7 @@ it('loads marker distribution only while open and updates the regional compariso
     view.rerender(<SyncConflictModal open {...props} />);
     await act(async () => {});
     expect(api.markers).toHaveBeenCalledOnce();
-    expect(screen.getByRole('status').textContent).toBe(t('common.loading'));
+    expect(screen.queryByText(t('common.loading'))).toBeNull();
     expect(view.baseElement.querySelector(`.${styles.regionTable}`)).toBeNull();
     const subregId = REGION_DICT.Valley_4.subregions[0];
     const point = (id: string): IMarkerData => ({ id, subregId, type: 'ore', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 });
@@ -70,10 +70,11 @@ it('keeps retrying failed distribution loads while open, then displays only the 
     api.markers.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('still offline')).mockResolvedValueOnce([]);
     render(<SyncConflictModal open sourceA={{ side: 'local', pointIds: ['p1'] }} sourceB={{ side: 'remote', pointIds: ['p2'] }} onClose={vi.fn()} onResolve={vi.fn()} />);
     await act(async () => {});
-    expect(screen.getByRole('status').textContent).toBe(t('common.loading'));
+    expect(screen.queryByText(t('common.loading'))).toBeNull();
+    expect(document.querySelector(`.${styles.regionTable}`)).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(800));
     expect(api.markers).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(document.querySelector(`.${styles.regionTable}`)).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(800));
     expect(api.markers).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('status')).toBeNull();

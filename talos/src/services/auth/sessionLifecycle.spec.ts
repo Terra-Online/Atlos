@@ -53,9 +53,11 @@ describe('session lifecycle', () => {
 
     it('clears the user only when the session endpoint confirms no session', async () => {
         store.getState().setSessionUser(user);
+        const ownerVersion = store.getState().sessionOwnerVersion;
         fetchSessionUserMock.mockResolvedValue(null);
         await lifecycle.refreshSessionUser();
         expect(store.getState().sessionUser).toBeNull();
+        expect(store.getState().sessionOwnerVersion).toBe(ownerVersion + 1);
     });
 
     it('preserves the user on transient errors and allows another attempt', async () => {

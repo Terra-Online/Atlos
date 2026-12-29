@@ -1,0 +1,91 @@
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 044562e4..21d536d0 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -103,6 +103,32 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 	requests.length = 0;
+ 	selector.run(view, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3, 4]);
++
++	// A refinement can queue height pages in parallel, but a child
++	// that finishes first must not punch a hole through its parent.
++	const parent = tile(0, 32);
++	const child = { ...tile(1, 32), level: 1, size: 32 };
++	parent.quadrants[0] = child;
++	const pending = new Selector(
++		{ ...tree, nodes: [parent, child], roots: [parent], terrainLeafLevel: 1 },
++		{
++			want(blob) {
++				requests.push(blob);
++				return blob === 3 ? ({ blob } as ContentItem) : null;
++			},
++			get: () => undefined,
++			markUsed: () => false,
++			isReady: () => false,
++		},
++		[],
++		64,
++	);
++	requests.length = 0;
++	assert.equal(pending.run({ ...opening, pixelFactor: 2048 }, options, null).patches.length, 0);
++	assert.deepEqual(requests, [0, 3]);
++	requests.length = 0;
++	pending.run({ ...view, pixelFactor: 2048 }, options, null);
++	assert.deepEqual(requests, [0]);
+ });
+ 
+ it('streams conditional scenery independently of coarse HLOD and never requests hidden variants', () => {
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 69baf621..8894b5cb 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -842,6 +842,7 @@ export class Selector {
+ 
+ 	/**
+ 	 * @param inherited the finest resident surface page above `node`
++	 * @param heightsOnly queue descendants without drawing through a missing parent
+ 	 * @returns false if the parent must cover this quadrant until its height page arrives
+ 	 */
+ 	#terrain(
+@@ -849,6 +850,7 @@ export class Selector {
+ 		view: SelectionView,
+ 		options: SelectionOptions,
+ 		inherited: SurfaceSource | null,
++		heightsOnly = false,
+ 	): boolean {
+ 		const terrain = node.terrain;
+ 		if (terrain === null) {
+@@ -857,6 +859,7 @@ export class Selector {
+ 		const eye = view.camera.position;
+ 		const { min, max } = this.#tileBounds[node.index];
+ 		const inView = boxInFrustum(view.planes, min, max, eye);
++		if (heightsOnly && !inView) return false;
+ 		if (
+ 			!inView &&
+ 			(view.casters === null ||
+@@ -869,14 +872,22 @@ export class Selector {
+ 		const sse = (this.#spacing(node.level) * view.pixelFactor) / distance;
+ 		const priority = this.#priority(node, sse, inView, distance);
+ 		const item = this.#stream.want(terrain.blob, priority);
+-		if (item === null) {
++		const level = node.level;
++		const subdivide = level < this.#tree.terrainLeafLevel && distance < this.#range(level + 1, view, options);
++		if (item === null || heightsOnly) {
++			// Height selection only uses baked bounds and the camera. Avoid
++			// serial round trips down the visible tree, while leaving surface
++			// and material requests gated by actual terrain feedback.
++			if (subdivide && view.foregroundPending && inView && this.#stream.get(terrain.blob)?.state !== 'failed') {
++				for (const child of node.quadrants) {
++					if (child) this.#terrain(child, view, options, null, true);
++				}
++			}
+ 			return false;
+ 		}
+-		const level = node.level;
+ 		const isCoarsest = level === this.#tree.terrainRootLevel;
+ 		const morphEnd = isCoarsest ? Infinity : this.#range(level, view, options);
+ 		const morphStart = isCoarsest ? Infinity : morphEnd * MORPH_START;
+-		const subdivide = level < this.#tree.terrainLeafLevel && distance < this.#range(level + 1, view, options);
+ 		const visible = inView && !subdivide ? view.terrainFeedback?.terrainVisible(node.index) : null;
+ 		// until a node's surface page arrives, its patches show the nearest ancestor's, magnified
+ 		let surface = inherited;

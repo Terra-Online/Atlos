@@ -1,0 +1,120 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 8901517f..a56c320c 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -106,10 +106,10 @@ it('bounds touch refinement and restores the normal queue after fast travel', as
+ 	}
+ });
+ 
+-it('clears the last cancelled read from stats without another traversal', async () => {
++function pendingRead(size: number, scene?: string) {
+ 	// Stop at the range boundary. An aborted read must never reach a worker or GPU handler.
+ 	const blobs: ViewerPackage['blobs'] = [
+-		{ kind: BlobKind.Texture, codec: BlobCodec.None, archive: 1, offset: 0, length: 64, rawLength: 64 },
++		{ kind: BlobKind.Texture, codec: BlobCodec.None, archive: 1, offset: 0, length: size, rawLength: size },
+ 	];
+ 	const source: Pick<ViewerPackage['source'], 'readRanges'> = {
+ 		readRanges: (_path, _ranges, signal) => new Promise((_, reject) => {
+@@ -118,16 +118,16 @@ it('clears the last cancelled read from stats without another traversal', async
+ 		}),
+ 	};
+ 	const pkg = {
+-		manifest: { archives: [{ name: 'core.czar' }, { name: 'assets/test.czar' }] },
++		manifest: { scene: { id: scene }, archives: [{ name: 'core.czar' }, { name: 'assets/test.czar' }] },
+ 		blobs,
+ 		source,
+ 		blobRange: (index: number) => {
+ 			assert.equal(index, 0);
+-			return { archive: 1, path: 'assets/test.czar', start: 128, length: 64, archiveSize: 192 };
++			return { archive: 1, path: 'assets/test.czar', start: 128, length: size, archiveSize: 128 + size };
+ 		},
+ 	} as ViewerPackage;
+ 	const stream = new StreamManager(pkg, new DecodePool(0), {} as ResidencyHandlers, {
+-		budgetBytes: 1024, maxRequests: 1, uploadBytesPerFrame: 1024,
++		budgetBytes: Math.max(size * 2, 1024), maxRequests: 1, uploadBytesPerFrame: 1024,
+ 	});
+ 	const textures = { coarseAnchor: () => null };
+ 	stream.beginFrame(1);
+@@ -135,6 +135,11 @@ it('clears the last cancelled read from stats without another traversal', async
+ 	stream.update(textures);
+ 	assert.equal(stream.stats.requestsInFlight, 1);
+ 	assert.equal(stream.loading, true);
++	return { stream, textures };
++}
++
++it('clears the last cancelled read from stats without another traversal', async () => {
++	const { stream, textures } = pendingRead(64);
+ 	stream.beginFrame(50);
+ 	stream.update(textures);
+ 	await setImmediate();
+@@ -143,3 +148,20 @@ it('clears the last cancelled read from stats without another traversal', async
+ 	assert.equal(stream.stats.requestsInFlight, 0);
+ 	stream.destroy();
+ });
++
++it('keeps a large Wuling texture through one brief readback gap, but cancels after departure', async () => {
++	const { stream, textures } = pendingRead(2 ** 20, 'map02');
++	try {
++		stream.beginFrame(14);
++		stream.update(textures);
++		await setImmediate();
++		assert.equal(stream.stats.requestsInFlight, 1);
++		stream.visibility.cruising = true;
++		stream.beginFrame(15);
++		stream.update(textures);
++		await setImmediate();
++		assert.equal(stream.stats.requestsInFlight, 0);
++	} finally {
++		stream.destroy();
++	}
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index ba719511..2d7d06d2 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -675,10 +675,15 @@ export class StreamManager {
+ 		// geometry the same grace as textures, while still cancelling on departure.
+ 		for (const request of this.#inFlight) {
+ 			if (request.abort.signal.aborted) continue;
++			// A static Wuling view can lose a large mip between two GPU readbacks.
++			// In compact interiors a turn often brings the same surface back.
++			// Use the decode deadline there. Outdoor travel still cancels promptly.
++			const textureFrames = this.visibility.wuling && (!this.visibility.outdoor || !this.visibility.cruising) && request.bytes >= 512 * 1024
++				? STALE_FRAMES : 10;
+ 			if (
+ 				request.items.every(
+ 					(item) =>
+-						!item.pinned && item.wantedFrame < this.#frame - (request.retry || item.kind === BlobKind.Texture ? 10 : 2),
++						!item.pinned && item.wantedFrame < this.#frame - (item.kind === BlobKind.Texture ? textureFrames : request.retry ? 10 : 2),
+ 				)
+ 			) {
+ 				for (const item of request.items) {
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 54552ed8..022c61f5 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -297,6 +297,8 @@ it('delays flyby refinement on outdoor Wuling pans while keeping indoor reads re
+ 		view.update(camera, null, true, 35, undefined, 1);
+ 		assert.equal(view.flyby, scene === 'map02');
+ 		view.update(camera, null, false, 600, undefined, 1);
++		assert.equal(view.flyby, scene === 'map02');
++		view.update(camera, null, false, 800, undefined, 1);
+ 		assert.equal(view.flyby, false);
+ 	}
+ });
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index ae671b43..2609e4ae 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -160,7 +160,10 @@ export class StreamVisibility {
+ 				const pan = sweep > Math.max(0.01, camera.fovY * dt / 1000);
+ 				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) || pan)) {
+ 					if (pan) this.lastPan = now;
+-					this.#cruiseUntil = now + (this.outdoor ? 450 : CRUISE_HOLD_MS);
++					// A short pause between Wuling turns must not start a burst of
++					// 2K refinements while the motion raster is still in use.
++					const hold = this.outdoor ? (this.wuling ? 750 : 450) : CRUISE_HOLD_MS;
++					this.#cruiseUntil = now + hold;
+ 				}
+ 			}
+ 			this.#poseTime = now;

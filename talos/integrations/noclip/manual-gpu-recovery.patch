@@ -1,0 +1,102 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 13417ba4..7b27ecf0 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -33,5 +33,5 @@ const setParam = (name: string, value: string | null): void => {
+ export interface AppProps {
+ 	graphics?: ReportGraphics;
+-	failureView?: (reason: string, retry: () => void) => ReactNode;
++	failureView?: (reason: string, retry: () => void, reduced: boolean) => ReactNode;
+ 	/** The host can pause before any device allocation on guarded adapters. */
+ 	guardPrompt?: (start: () => void) => ReactNode;
+@@ -188,6 +188,9 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 	}, [viewer, hosted]);
+ 
++	// A different power preference may still resolve to the failed GPU. Only
++	// reduce load on the explicit, labelled retry, never on adapter discovery.
++	const reduced = hosted && !!failureView && error !== null && (approved.current || isDeviceRemoval(error));
+ 	const retry = () => {
+-		approved.current = false;
++		approved.current = reduced;
+ 		setAttempt(value => value + 1);
+ 	};
+@@ -200,5 +203,5 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 				setAttempt(value => value + 1);
+ 			})}
+-			{error !== null && (failureView?.(error, retry) ?? (
++			{error !== null && (failureView?.(error, retry, reduced) ?? (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 52ed4fa8..76103ffe 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -29,4 +29,7 @@ export interface GraphicsInfo {
+ 	limits?: GPUSupportedLimits;
+ 	features?: string[];
++	/** Scene frames submitted when the renderer stopped. Submission does not imply completion. */
++	progress?: 'setup' | 'no-scene' | number;
++	reduced?: boolean;
+ 	/** A reduced feature level was the only adapter found on manual retry. */
+ 	compatibilityOnly?: boolean;
+@@ -155,5 +158,5 @@ export const createGfxDevice = async (
+ 
+ 	const limits = adapter.limits;
+-	graphics?.({ stage: 'device', preference, adapter: info, limits, features: requiredFeatures });
++	graphics?.({ stage: 'device', preference, adapter: info, limits, reduced: guarded, features: requiredFeatures });
+ 	const device = await adapter.requestDevice({
+ 		requiredFeatures,
+@@ -175,5 +178,5 @@ export const createGfxDevice = async (
+ 		throw signal.reason;
+ 	}
+-	graphics?.({ stage: 'renderer', preference, adapter: info, limits: device.limits, features: requiredFeatures });
++	graphics?.({ stage: 'renderer', preference, adapter: info, limits: device.limits, reduced: guarded, features: requiredFeatures });
+ 	let reported = false;
+ 	const report = (reason: string): void => {
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index c6f4c1f6..0f02c1ed 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -298,4 +298,5 @@ export class Viewer {
+ 	#raf = 0;
+ 	#frame = 0;
++	#sceneSubmissions = 0;
+ 	#lastTime = 0;
+ 	#lastStats = 0;
+@@ -423,5 +424,14 @@ export class Viewer {
+ 	): Promise<Viewer> {
+ 		let status: GraphicsInfo | undefined;
+-		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice, (info) => {
++		let viewer: Viewer | undefined;
++		const stopped = (reason: string): void => {
++			if (signal.aborted) return;
++			if (status?.stage === 'renderer') {
++				const progress = !viewer ? 'setup' : viewer.scene === null ? 'no-scene' : viewer.#sceneSubmissions;
++				graphics?.({ ...status, progress });
++			}
++			onLost(reason);
++		};
++		const gfx = await createGfxDevice(stopped, profileGpu, defaultAdapter, signal, beforeDevice, (info) => {
+ 			status = info;
+ 			graphics?.(info);
+@@ -437,7 +447,6 @@ export class Viewer {
+ 			throw signal.reason;
+ 		}
+-		let viewer: Viewer;
+ 		try {
+-			viewer = new Viewer(gfx, canvas, onLost);
++			viewer = new Viewer(gfx, canvas, stopped);
+ 		} catch (error) {
+ 			if (error instanceof DecoderLost) decoderFailed();
+@@ -504,4 +513,5 @@ export class Viewer {
+ 		});
+ 		this.scene = scene;
++		this.#sceneSubmissions = 0;
+ 		this.#prefillAt = source.rangeWindow && !loadOptions.preserveCamera ? 0 : null;
+ 		this.#unsubscribeSelector = this.#sceneState.subscribe('groups', (shown) =>
+@@ -1348,4 +1358,5 @@ export class Viewer {
+ 			}
+ 			this.#frameQueue.submitted(this.#gfx.device.queue);
++			if (scene) this.#sceneSubmissions++;
+ 			this.#times.rendered(elapsed);
+ 		} else if (traverse && scene.stream.version !== traversal.seenVersion) {

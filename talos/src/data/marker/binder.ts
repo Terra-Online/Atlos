@@ -1,92 +1,72 @@
 import { MARKER_TYPE_TREE, type IMarkerType } from './index';
 
+export type BinderIndex = 'drop' | 'tier' | 'faction' | 'ctgr' | 'rsch';
+
+const titleKeyPrefixes: Record<BinderIndex, string> = {
+    drop: 'markerType.drop',
+    tier: 'markerType.tier',
+    faction: 'markerType.faction',
+    ctgr: 'markerType.FileCtgr',
+    rsch: 'markerType.researchId',
+};
+
+const indexesByCategory: Record<string, readonly BinderIndex[]> = {
+    mob: ['drop', 'tier', 'faction'],
+    archives: ['ctgr', 'rsch'],
+};
+
 export interface BinderGroup {
     id: string;
     dropKey: string;
     dropName: string;
     types: IMarkerType[];
-    sharedKey: string;
-    titleKeyPrefix?: string;
+    sharedKey: BinderIndex;
 }
 
-export interface BinderData {
-    sharedKey: string;
+interface BinderData {
+    sharedKey: BinderIndex;
     groups: BinderGroup[];
     remaining: IMarkerType[];
 }
 
-interface BinderKeyConfig {
-    sharedKey: string;
-    titleKeyPrefix?: string;
+export function binderIndexKey(value: string): string {
+    const key = value.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    // Preserve the spelling used in the game catalogs.
+    return key === 'fungal_kings_dust' ? 'fungal_king_s_dust' : key;
 }
 
-const BINDER_KEY_CONFIG: Record<string, BinderKeyConfig[]> = {
-    mob: [{ sharedKey: 'drop' }],
-    archives: [
-        { sharedKey: 'rsch', titleKeyPrefix: 'markerType.researchId' },
-        { sharedKey: 'ctgr', titleKeyPrefix: 'markerType.FileCtgr' },
-    ],
-};
-
-function nameToKey(name: string): string {
-    return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/(^_|_$)/g, '');
+export function binderTitleKey(index: BinderIndex, key: string): string {
+    return `${titleKeyPrefixes[index]}.${key}`;
 }
 
-function computeBinderGroups(types: IMarkerType[], sharedKey: string, titleKeyPrefix?: string): BinderGroup[] {
-    const grouped = new Map<string, { dropName: string; types: IMarkerType[] }>();
+function computeBinderData(types: IMarkerType[], sharedKey: BinderIndex): BinderData {
+    const grouped = new Map<string, BinderGroup>();
+    const remaining: IMarkerType[] = [];
 
-    for (const t of types) {
-        const val = (t as unknown as Record<string, unknown>)[sharedKey];
-        if (typeof val === 'string' && val) {
-            const key = nameToKey(val);
-            if (!grouped.has(key)) {
-                grouped.set(key, { dropName: val, types: [] });
-            }
-            const group = grouped.get(key);
-            if (group) {
-                group.types.push(t);
-            }
+    for (const type of types) {
+        const dropName = type[sharedKey]?.trim() ?? '';
+        const dropKey = binderIndexKey(dropName);
+        if (!dropKey) {
+            remaining.push(type);
+            continue;
+        }
+        const group = grouped.get(dropKey);
+        if (group) {
+            group.types.push(type);
+        } else {
+            grouped.set(dropKey, { id: `${sharedKey}:${dropKey}`, dropKey, dropName, types: [type], sharedKey });
         }
     }
 
-    return Array.from(grouped.entries())
-        .map(([dropKey, { dropName, types }]) => ({
-            id: `${sharedKey}:${dropKey}`,
-            dropKey,
-            dropName,
-            types,
-            sharedKey,
-            titleKeyPrefix,
-        }))
-        // Non-1:1 (multi-type) groups first so masonry tall cards lead; 1:1 groups fill trailing space
-        .sort((a, b) => {
-            const aMulti = a.types.length > 1 ? 0 : 1;
-            const bMulti = b.types.length > 1 ? 0 : 1;
-            return aMulti - bMulti;
-        });
-}
-
-function computeBinderData(_subCategory: string, types: IMarkerType[], configs: BinderKeyConfig[]): BinderData {
-    const groups = configs.flatMap((config) =>
-        computeBinderGroups(types, config.sharedKey, config.titleKeyPrefix),
-    );
-
-    const coveredTypeKeys = new Set(
-        groups.flatMap((group) => group.types.map((typeInfo) => typeInfo.key)),
-    );
-    const remaining = types.filter((typeInfo) => !coveredTypeKeys.has(typeInfo.key));
-
-    const sharedKey = configs.map((config) => config.sharedKey).join('|');
+    // Keep groups with multiple types before singleton groups.
+    const groups = [...grouped.values()].sort((a, b) => Number(b.types.length > 1) - Number(a.types.length > 1));
     return { sharedKey, groups, remaining };
 }
 
-export const BINDER_GROUPS_BY_SUB: Record<string, BinderData> = Object.entries(BINDER_KEY_CONFIG).reduce(
-    (acc, [sub, configs]) => {
-        const types = MARKER_TYPE_TREE[sub];
-        if (types) {
-            acc[sub] = computeBinderData(sub, types, configs);
-        }
-        return acc;
-    },
-    {} as Record<string, BinderData>,
+export const BINDER_INDEXES_BY_SUB = new Map<string, readonly BinderData[]>(
+    Object.entries(indexesByCategory).map(([category, indexes]) => [
+        category, indexes.map(index => computeBinderData(MARKER_TYPE_TREE[category] ?? [], index)),
+    ]),
 );
+
+export const BINDER_GROUPS = [...BINDER_INDEXES_BY_SUB.values()].flatMap(indexes => indexes.flatMap(index => index.groups));

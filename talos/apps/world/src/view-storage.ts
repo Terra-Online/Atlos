@@ -1,9 +1,11 @@
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { record, vector } from '@/services/noclip/types';
+import { savedPath } from './route';
 
 type Options = Viewer['options'];
 export interface SavedView {
     version: 1;
+    graphics?: true;
     route: string;
     release: string;
     scene: string;
@@ -15,6 +17,7 @@ export interface SavedView {
     pitch: number;
     fovY: number;
     speed: number;
+    shipSpeed?: number;
     options: Partial<Options>;
 }
 const KEY = 'world-view';
@@ -23,12 +26,14 @@ const ranges: Record<string, readonly [number, number]> = {
     aperture: [1.4, 32],
     focusDistance: [0.1, 10000],
     renderScale: [0.5, 1],
-    maxSse: [1, 64],
+    detailDistance: [64, 1024],
+    foliageDensity: [0, 1],
     terrainPixels: [0.5, 16],
     minBoxPixels: [0, 16],
     outlineMetres: [10, 1000],
     budgetMiB: [64, 2048],
     textureBias: [0, 2],
+    maxTexels: [0, 2048],
 };
 const bounded = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' &&
@@ -72,6 +77,8 @@ export function displayOptions(
                     'roughness',
                     'ambient',
                     'clouds',
+                    'gaps',
+                    'depth',
                 ].includes(String(item))
             )
                 return [[key, item]];
@@ -91,7 +98,7 @@ export function readView(defaults: Partial<Options>): SavedView | null {
                 (k) => typeof value[k] === 'string',
             ) ||
             typeof value.route !== 'string' ||
-            !/^\/(?:[A-Za-z0-9]+)?(?:\?region=[A-Za-z0-9_]+)?$/.test(
+            !/^\/(?:world\/)?(?:[A-Za-z0-9]{7}|r[A-Za-z0-9]{7})?(?:\?region=[A-Za-z0-9_]+)?$/.test(
                 value.route,
             ) ||
             !vector(value.position) ||
@@ -108,11 +115,22 @@ export function readView(defaults: Partial<Options>): SavedView | null {
             return null;
         return {
             ...value,
+            graphics: value.graphics === true ? true : undefined,
+            shipSpeed: bounded(value.shipSpeed, 0.5, 5000)
+                ? value.shipSpeed
+                : undefined,
             options: displayOptions(value.options, defaults),
         } as SavedView;
     } catch {
         return null;
     }
+}
+
+/** A saved camera can be far away from the point's default position. */
+export function restoringView(release: string): boolean {
+    const saved = readView({});
+    return saved?.release === release &&
+        savedPath(saved.route) === savedPath(location.pathname + location.search);
 }
 
 export function writeView(value: SavedView): void {

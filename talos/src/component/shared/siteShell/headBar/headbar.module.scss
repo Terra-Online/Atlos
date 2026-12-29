@@ -5,6 +5,7 @@
     --headbar-icon-fill: #{$white-1};
     --headbar-icon-active-fill: #{$primary-accent-4};
     --headbar-bg: #{rgba($white-0, 0.1)};
+    --headbar-icon-shadow: #{rgba($black-0, 0.6)};
     --darkmode-rotate: rotate3d(0, 0, 0, 0deg);
 
     --badge-bg: #{$primary-accent-6};
@@ -65,10 +66,16 @@
         cursor: not-allowed;
         pointer-events: none;
     }
+}
 
-    &[data-guide='dark-mode']>.headbarIcon {
-        transition: transform 0.45s $moderato-curve;
-        transform: var(--darkmode-rotate);
+// The app-wide color transition uses !important and would otherwise replace
+// the icon's transform transition for the duration of the theme switch.
+:is(.headbar, .headbarMobile) .headbarItem[data-guide='dark-mode'] > .headbarIcon {
+    transition: transform 0.45s $moderato-curve !important;
+    transform: var(--darkmode-rotate);
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none !important;
     }
 }
 
@@ -115,6 +122,14 @@
     }
 }
 
+@mixin highlighted-icon {
+    filter: drop-shadow(0 0 1.75px var(--headbar-icon-shadow));
+
+    svg {
+        fill: var(--headbar-icon-active-fill);
+    }
+}
+
 // noinspection Stylelint
 .headbarIcon,
 .toggleIcon {
@@ -126,7 +141,7 @@
     background: transparent;
     width: 100%;
     height: 100%;
-    filter: drop-shadow(0 0 2.5px rgba(0, 0, 0, 0.6));
+    filter: drop-shadow(0 0 2.5px var(--headbar-icon-shadow));
     --headbar-icon-scale: 1;
 
     svg {
@@ -137,11 +152,14 @@
         transform: scale(var(--headbar-icon-scale));
     }
 
-    &:hover {
-        filter: drop-shadow(0 0 1.75px rgba(0, 0, 0, 0.6));
+    .headbarItem.active & {
+        @include highlighted-icon;
+    }
 
-        svg {
-            fill: var(--headbar-icon-active-fill);
+    // Touch browsers can leave :hover matched after the second tap closes a panel.
+    @media (hover: hover) {
+        &:hover {
+            @include highlighted-icon;
         }
     }
 }
@@ -207,6 +225,15 @@
         width: 152px; // 3 * 48px + 2 * 4px gap
         height: 152px; // 3 * 48px + 2 * 4px gap
 
+        // The toggle and up to two actions fill one row.
+        &:not(:has(.headbarItem:nth-of-type(4))) {
+            height: 48px;
+
+            .headbarGrid {
+                grid-template-rows: 48px;
+            }
+        }
+
         .toggleIcon {
             grid-column: 3;
             grid-row: 1;
@@ -270,12 +297,6 @@
             transition: opacity 0.2s ease-out;
         }
     }
-
-
-    .headbarItem[data-guide='dark-mode']>.headbarIcon {
-        transform: var(--darkmode-rotate);
-        transition: transform 0.45s $moderato-curve;
-    }
 }
 .headbarGrid {
     display: grid;
@@ -287,6 +308,9 @@
     align-items: center;
 }
 .headbarFallback {
+    position: fixed;
+    top: max(1rem, env(safe-area-inset-top, 0px));
+    right: 1rem;
     background: var(--headbar-bg);
     backdrop-filter: blur(4px);
     border-radius: 36px;
@@ -309,14 +333,16 @@
 }
 
 .glassShell {
+    $layer-transform: transform 0.12s ease-out;
+
     // A positioned wrapper prevents the library's filtered backdrop from
     // sampling the page in Chromium. Keep its fixed layers in the parent box.
     display: contents;
 
     // ResizeObserver supplies the rim dimensions. Apply those immediately,
-    // while all optical layers share the same transform-only transition.
+    // while all optical layers share the same transform timing.
     > * {
-        transition: transform 0.12s ease-out !important;
+        transition: $layer-transform !important;
         transform-origin: center;
     }
 
@@ -325,9 +351,12 @@
         pointer-events: none;
     }
 
-    .glassMaterial {
+    > .glassMaterial {
         display: inline-flex;
-        background: var(--headbar-bg);
+        background-color: var(--headbar-bg);
+        transition:
+            $layer-transform,
+            background-color var(--theme-transition-duration, 350ms) var(--theme-transition-ease, #{$moderato-curve}) !important;
     }
 
     :global(.glass) {
@@ -339,6 +368,7 @@
             transform: none !important;
         }
 
+        > .glassMaterial,
         *, *::before, *::after {
             transition: none !important;
         }

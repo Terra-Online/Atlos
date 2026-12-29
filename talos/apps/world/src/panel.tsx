@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import type { PanelProps } from '@endfield-noclip/viewer/host';
+import type { PanelProps } from '@endfield/noclip-viewer/host';
 import type { TextRun } from '@/locale/fontShards';
 import { registerFontRegion } from '@/locale/fontLoader';
 import './panel.scss';
@@ -11,7 +11,8 @@ export function Panel({
     className = '',
     actions,
     children,
-}: PanelProps) {
+    collapsible = true,
+}: PanelProps & { collapsible?: boolean }) {
     const [expanded, setExpanded] = useState(true);
     const [visible, setVisible] = useState(true);
     const animation = useRef<Animation | null>(null);
@@ -100,25 +101,29 @@ export function Panel({
         >
             <header className='world-panel-header'>
                 <h2>
-                    <button
-                        type='button'
-                        className='world-panel-heading'
-                        aria-expanded={expanded}
-                        aria-controls={bodyId}
-                        onClick={() => {
-                            startHeight.current =
-                                root.current!.getBoundingClientRect().height;
-                            animation.current?.cancel();
-                            setVisible(true);
-                            setExpanded((value) => !value);
-                        }}
-                    >
-                        <span
-                            className='world-panel-disclosure'
-                            aria-hidden='true'
-                        />
-                        <span>{title}</span>
-                    </button>
+                    {collapsible ? (
+                        <button
+                            type='button'
+                            className='world-panel-heading'
+                            aria-expanded={expanded}
+                            aria-controls={bodyId}
+                            onClick={() => {
+                                startHeight.current =
+                                    root.current!.getBoundingClientRect().height;
+                                animation.current?.cancel();
+                                setVisible(true);
+                                setExpanded((value) => !value);
+                            }}
+                        >
+                            <span
+                                className='world-panel-disclosure'
+                                aria-hidden='true'
+                            />
+                            <span>{title}</span>
+                        </button>
+                    ) : (
+                        title
+                    )}
                 </h2>
                 {actions && (
                     <div className='world-panel-actions'>{actions}</div>

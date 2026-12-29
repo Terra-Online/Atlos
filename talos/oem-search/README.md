@@ -54,8 +54,8 @@ OEM_SEARCH_R2_BASE="https://<your-cdn-base>" pnpm data search-index
 
 2. Configure `wrangler.toml`
 
-- `INDEX_DOCS_URL`: public URL template to prebuilt locale docs (recommended: `/search/docs/{locale}.json` uploaded to CDN).
-- Legacy compatibility: if `INDEX_DOCS_URL` points to a single `.json` file, worker will run single-index mode.
+- `INDEX_DOCS_URL` is the public URL template for prebuilt v2 columnar search shards, such as `/search/docs/v2/{locale}.json` on the CDN.
+- A URL pointing to one v2 `.json` file without a `{locale}` placeholder uses single-index mode.
 - `ALLOW_ORIGIN`: allowed CORS origin (or `*`).
 
 3. Local dev

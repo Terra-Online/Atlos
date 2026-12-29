@@ -37,6 +37,9 @@ body,
 }
 
 html {
+    background-color: var(--hub-background);
+    transition: background-color 0.35s $moderato-curve;
+
     @media (min-width: $desktoper-bp) {
         font-size: 18px;
     }
@@ -46,8 +49,6 @@ html {
     @media (min-width: $desktopissimo-bp) {
         font-size: 22px;
     }
-    background-color: var(--hub-background);
-    transition: background-color 0.35s $moderato-curve;
 }
 
 body {

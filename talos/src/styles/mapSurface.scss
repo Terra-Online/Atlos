@@ -3,6 +3,7 @@
 
 :root, :root[data-theme='light'] {
     --map-bg: #{$light-1};
+    --map-ink: #{$grey-1};
     --map-pattern-opacity: 1;
     --map-pattern-bg: #{$white-3};
     --map-pattern-error-bg: #{$secondary-accent-4};
@@ -11,6 +12,7 @@
 }
 :root[data-theme='dark'] {
     --map-bg: #111;
+    --map-ink: #{$white-2};
     --map-pattern-opacity: 1;
     --map-pattern-bg: #{$grey-1};
     --map-pattern-error-bg: #{$primary-accent-4};
@@ -43,6 +45,15 @@
             opacity 0.35s ease,
             background-color 0.3s $moderato-curve ;
     }
+
+    // Keep the map pattern as a low-contrast surface when CSS masking is not
+    // available. A solid translucent layer is preferable to an opaque block.
+    @supports not (mask-image: url('')) {
+        &::before {
+            opacity: calc(var(--map-pattern-opacity) * .12);
+        }
+    }
+
     &.overdrag::before {
         background-color: var(--map-pattern-error-bg);
     }

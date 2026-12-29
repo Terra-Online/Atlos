@@ -1,5 +1,3 @@
-import { useRetryImport } from '@/lib/dom/useRetryImport';
-import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { usePresence } from '@/lib/dom/usePresence';
 import { useOverlayLayer } from '@/lib/dom/useOverlayLayer';
 import { useAppDocument } from '@/platform/pictureInPicture';
@@ -25,12 +23,12 @@ import {
     type UGCCommentNode,
     type UGCCommentVoteValue,
 } from '@/services/ugc/client';
-import ActionBar, { type ActionBarItem } from '@/component/actionBar/ActionBar';
+import { FloatingActionBar, type ActionBarItem } from '@/component/actionBar/ActionBar';
 import TranslateIcon from '@/assets/logos/translater.svg?react';
 import LikeIcon from '@/assets/images/UI/like.svg?react';
 import FlagIcon from '@/assets/images/UI/flag.svg?react';
 import RecallIcon from '@/assets/images/UI/recall.svg?react';
-import SubmitIcon from '@/assets/logos/submit.svg?react';
+import CommentComposer from '@/component/shared/comments/CommentComposer';
 import EmojiIcon from '@/assets/logos/emoji.svg?react';
 import ReplyIcon from '@/assets/logos/reply.svg?react';
 import EditIcon from '@/assets/images/UI/edit.svg?react';
@@ -70,10 +68,8 @@ import { useReplyQuote } from '@/pages/detail/comment/useReplyQuote';
 import { useTrans } from '@/pages/detail/comment/useTrans';
 import { useAutoTrans } from '@/pages/detail/comment/useAutoTrans';
 import { CommentContent } from '@/component/shared/comments/CommentContent';
-import type { CommentEditorHandle } from '@/pages/detail/comment/commentEditor';
+import type { CommentEditorHandle } from '@/component/shared/comments/commentEditor';
 import { COMMENT_EMOJI_IDS, commentEmojiToken, getCommentEmojiUrl } from '@/component/shared/comments/emojiData';
-
-const loadCommentEditor = () => import('@/pages/detail/comment/commentEditor');
 
 type Props = {
     point: IMarkerData;
@@ -98,6 +94,7 @@ type CommentExcerptProps = {
     comment: UGCComment;
     displayDepth?: number;
     actions?: React.ReactNode;
+    bubbleRef?: React.RefObject<HTMLElement | null>;
     highlighted?: boolean;
 };
 
@@ -105,6 +102,7 @@ export const CommentExcerpt = memo(({
     comment,
     displayDepth = 0,
     actions,
+    bubbleRef,
     highlighted,
 }: CommentExcerptProps) => {
     const tUI = useTranslateUI();
@@ -121,6 +119,10 @@ export const CommentExcerpt = memo(({
         { faces: ['r', 'h'], text: `${authorName || ''}${commentText(comment)}` },
         { faces: ['r'], text: note || '', localized: 'ui' },
     ], { scope: 'background' });
+    const setBubble = useCallback((element: HTMLElement | null) => {
+        if (bubbleRef) bubbleRef.current = element;
+        fontRef(element);
+    }, [bubbleRef, fontRef]);
 
     return (
         <div
@@ -130,9 +132,8 @@ export const CommentExcerpt = memo(({
             style={{ '--comment-display-depth': displayDepth } as React.CSSProperties}
         >
             <article
-                ref={fontRef}
+                ref={setBubble}
                 className={styles.commentBubble}
-                data-short-actions-root={actions ? 'true' : undefined}
             >
                 {actions}
                 <div
@@ -194,6 +195,7 @@ const CommentItem = memo(({
     onToolbarDismiss,
 }: CommentItemProps) => {
     const tUI = useTranslateUI();
+    const bubbleRef = useRef<HTMLElement>(null);
     const canModerate = isVisible(comment.status);
     const canEdit = Boolean(comment.snapshotId) && (comment.status === 'active' || comment.status === 'flagged');
     const translationVisible = isTransShown(comment);
@@ -306,14 +308,14 @@ const CommentItem = memo(({
             highlighted={highlighted}
             comment={comment}
             displayDepth={displayDepth}
+            bubbleRef={bubbleRef}
             actions={(
-                <ActionBar
+                <FloatingActionBar
                     className={styles.commentActions}
-                    anchorClassName={styles.commentActionsAnchor}
+                    targetRef={bubbleRef}
                     items={actions}
                     ariaLabel={tUI('detail.comments.actions')}
-                    variant="floating"
-                    onFloatingDismiss={onToolbarDismiss}
+                    onDismiss={onToolbarDismiss}
                 />
             )}
         />
@@ -321,7 +323,6 @@ const CommentItem = memo(({
 });
 
 const CommentsPanel = ({ point, pointName, active = true }: Props) => {
-    const CommentEditor = useRetryImport(loadCommentEditor, active)?.default;
     const ownerDocument = useAppDocument();
     const tUI = useTranslateUI();
     const locale = useLocale();
@@ -850,108 +851,83 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                     [styles.commentBottomBlurVisible]: blurVisible,
                 })}
             />
-            <div
-                className={styles.commentInputBar}
-                data-comment-input="true"
-                data-replying={replyQuoteShown ? 'true' : 'false'}
+            <CommentComposer
                 ref={inputBarRef}
-            >
-                <div className={styles.commentInputStack}>
-                    <div
-                        className={styles.commentReplyQuoteShell}
-                        data-visible={replyQuoteShown ? 'true' : 'false'}
-                        aria-hidden={!replyQuoteShown}
-                    >
-                        <div className={styles.commentReplyQuote}>
-                            <CommentContent content={replyQuoteText} />
-                        </div>
+                className={styles.commentInputBar}
+                active={active}
+                editorRef={inputRef}
+                editorElementRef={inputSurfaceRef}
+                value={inputValue}
+                maxLength={COMMENT_MAX_LENGTH}
+                placeholder={tUI('detail.comments.placeholder')}
+                disabled={inputDisabled}
+                onEditorReady={updateBlur}
+                onChange={setInputValue}
+                onSubmit={() => void handleSubmit()}
+                onKeyDown={handleKeyDown}
+                submitLabel={tUI(editTarget ? 'detail.comments.submitEdit' : 'detail.comments.submit')}
+                replying={replyQuoteShown}
+                replyPreview={(
+                    <div className={styles.commentReplyQuote}>
+                        <CommentContent content={replyQuoteText} />
                     </div>
-                    <div className={styles.commentInputRow}>
-                        {CommentEditor ? <ErrorBoundary>
-                            <CommentEditor
-                                ref={inputRef}
-                                editorElementRef={inputSurfaceRef}
-                                value={inputValue}
-                                maxLength={COMMENT_MAX_LENGTH}
-                                placeholder={tUI('detail.comments.placeholder')}
-                                disabled={inputDisabled}
-                                onEditorReady={updateBlur}
-                                onChange={setInputValue}
-                                onSubmit={() => void handleSubmit()}
-                                onKeyDown={handleKeyDown}
-                            />
-                        </ErrorBoundary> : (
-                            <div className={styles.commentEditorLoading} aria-hidden="true">
-                                <span className={styles.commentInputPlaceholder}>
-                                    {tUI('detail.comments.placeholder')}
-                                </span>
-                            </div>
-                        )}
-                        <div
-                            ref={emojiPickerRef}
-                            className={styles.commentEmojiPickerRoot}
-                            onPointerEnter={() => openEmojiPicker()}
-                            onPointerLeave={scheduleEmojiClose}
-                            onFocusCapture={() => openEmojiPicker(true)}
-                            onBlurCapture={scheduleEmojiClose}
-                        >
-                            <button
-                                type="button"
-                                className={styles.commentEmojiButton}
-                                disabled={inputDisabled}
-                                aria-label={tUI('detail.comments.emojiPicker')}
-                                aria-expanded={emojiPickerOpen}
-                                aria-haspopup="grid"
-                                onPointerDown={(event) => event.preventDefault()}
-                                onClick={() => {
-                                    openEmojiPicker(true);
-                                }}
-                            >
-                                <EmojiIcon aria-hidden="true" />
-                            </button>
-                            {emojiPickerMounted && (
-                                <div
-                                    ref={emojiLayerRef}
-                                    className={styles.commentEmojiPicker}
-                                    data-open={emojiPickerVisible ? 'true' : 'false'}
-                                    aria-hidden={!emojiPickerOpen}
-                                    role="grid"
-                                    aria-label={tUI('detail.comments.emojiPicker')}
-                                >
-                                    {COMMENT_EMOJI_IDS.map((id) => (
-                                        <button
-                                            key={id}
-                                            type="button"
-                                            className={styles.commentEmojiOption}
-                                            role="gridcell"
-                                            aria-label={commentEmojiToken(id)}
-                                            title={commentEmojiToken(id)}
-                                            tabIndex={emojiPickerOpen ? 0 : -1}
-                                            onPointerDown={(event) => event.preventDefault()}
-                                            onClick={() => handleEmojiSelect(id)}
-                                        >
-                                            <img
-                                                src={getCommentEmojiUrl(id)}
-                                                alt=""
-                                                draggable={false}
-                                            />
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
+                )}
+                sideAction={(
+                    <div
+                        ref={emojiPickerRef}
+                        className={styles.commentEmojiPickerRoot}
+                        onPointerEnter={() => openEmojiPicker()}
+                        onPointerLeave={scheduleEmojiClose}
+                        onFocusCapture={() => openEmojiPicker(true)}
+                        onBlurCapture={scheduleEmojiClose}
+                    >
                         <button
                             type="button"
-                            className={styles.commentSubmit}
-                            disabled={inputDisabled || inputValue.trim().length === 0 || getCommentLength(inputValue) > COMMENT_MAX_LENGTH}
-                            onClick={() => void handleSubmit()}
-                            aria-label={tUI(editTarget ? 'detail.comments.submitEdit' : 'detail.comments.submit')}
+                            className={styles.commentEmojiButton}
+                            disabled={inputDisabled}
+                            aria-label={tUI('detail.comments.emojiPicker')}
+                            aria-expanded={emojiPickerOpen}
+                            aria-haspopup="grid"
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                                openEmojiPicker(true);
+                            }}
                         >
-                            <SubmitIcon />
+                            <EmojiIcon aria-hidden="true" />
                         </button>
+                        {emojiPickerMounted && (
+                            <div
+                                ref={emojiLayerRef}
+                                className={styles.commentEmojiPicker}
+                                data-open={emojiPickerVisible ? 'true' : 'false'}
+                                aria-hidden={!emojiPickerOpen}
+                                role="grid"
+                                aria-label={tUI('detail.comments.emojiPicker')}
+                            >
+                                {COMMENT_EMOJI_IDS.map((id) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        className={styles.commentEmojiOption}
+                                        role="gridcell"
+                                        aria-label={commentEmojiToken(id)}
+                                        title={commentEmojiToken(id)}
+                                        tabIndex={emojiPickerOpen ? 0 : -1}
+                                        onPointerDown={(event) => event.preventDefault()}
+                                        onClick={() => handleEmojiSelect(id)}
+                                    >
+                                        <img
+                                            src={getCommentEmojiUrl(id)}
+                                            alt=""
+                                            draggable={false}
+                                        />
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
-                </div>
-            </div>
+                )}
+            />
         </section>
     );
 };

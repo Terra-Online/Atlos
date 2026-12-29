@@ -1,14 +1,18 @@
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flush } from '../../testSetup';
 import type { Contribution } from '../../types';
 import List from './list';
 import { formatDate } from '../../config';
+import { deferred } from '../../../../../test-support/pages';
+import { installPopover } from '../../../../../test-support/browser';
 
+const api = vi.hoisted(() => ({ subregion: vi.fn<(id: string) => Promise<string | null>>(), all: vi.fn() }));
 vi.mock('@main/data/marker', () => ({
-    loadAllMarkers: () =>
-        Promise.resolve([{ id: '42', type: 'sample', subregId: 'WL_12' }]),
+    loadAllMarkers: api.all,
+    getMarkerSubregion: api.subregion,
     MARKER_TYPE_DICT: { sample: { category: { main: 'nature' } } },
 }));
 vi.mock('@main/services/map/subregionLabel', () => ({
@@ -60,7 +64,10 @@ const item: Contribution = {
 };
 let node: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+let popover: ReturnType<typeof installPopover> | undefined;
 beforeEach(() => {
+    api.subregion.mockReset().mockResolvedValue('WL_12');
+    api.all.mockReset().mockResolvedValue([{ id: '42', type: 'sample', subregId: 'WL_12' }]);
     locale.value = 'zh-CN';
     node = document.createElement('div');
     document.body.append(node);
@@ -69,6 +76,8 @@ beforeEach(() => {
 afterEach(async () => {
     await flush(() => root.unmount());
     node.remove();
+    popover?.restore();
+    popover = undefined;
     vi.useRealTimers();
 });
 const render = (overrides: Partial<Contribution> = {}) =>
@@ -81,6 +90,53 @@ const render = (overrides: Partial<Contribution> = {}) =>
         ),
     );
 const stages = () => [...node.querySelectorAll('ol li')];
+const hoverStage = async (stage: Element) => {
+    const trigger = stage.querySelector('span[aria-label]')!;
+    await flush(() => { fireEvent.pointerEnter(trigger); });
+    const tooltip = stage.querySelector('[role="tooltip"]');
+    expect(tooltip).not.toBeNull();
+    expect(trigger.getAttribute('aria-describedby')).toBe(tooltip?.id);
+    return { trigger, tooltip };
+};
+
+it('looks up each comment point once without loading point rows and preserves missing-point links', async () => {
+    api.subregion.mockImplementation((id: string) => Promise.resolve(id === '42' ? 'WL_12' : null));
+    await flush(() => root.render(createElement(List, { kind: 'comment', items: [
+        item, { ...item, id: 'reply' }, { ...item, id: 'missing', markerId: '99' },
+    ] })));
+    expect(api.subregion.mock.calls.map(([id]) => id)).toEqual(['42', '99']);
+    expect(api.all).not.toHaveBeenCalled();
+    const links = [...node.querySelectorAll<HTMLAnchorElement>('a')];
+    expect(links.map((link) => link.textContent)).toEqual(['醚质・应龙关', '醚质・应龙关', '醚质']);
+    expect(new URL(links[2].href).searchParams.get('commentId')).toBe('missing');
+});
+
+it('keeps the current point region when an earlier lookup finishes late', async () => {
+    const old = deferred<string | null>();
+    const current = deferred<string | null>();
+    api.subregion.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    await render();
+    await render({ markerId: '99' });
+    await flush(() => current.resolve('WL_12'));
+    expect(node.querySelector('a')?.textContent).toBe('醚质・应龙关');
+    await flush(() => old.resolve(null));
+    expect(node.querySelector('a')?.textContent).toBe('醚质・应龙关');
+});
+
+it('retains comment content and its link when the region index is unavailable', async () => {
+    api.subregion.mockRejectedValue(new Error('index unavailable'));
+    await render();
+    expect(node.querySelector('p')?.textContent).toBe(item.content);
+    expect(node.querySelector('a')?.textContent).toBe('醚质');
+    expect(new URL(node.querySelector<HTMLAnchorElement>('a')!.href).searchParams.get('commentId')).toBe(item.id);
+});
+
+it('does not resolve point regions for image or empty lists', async () => {
+    await flush(() => root.render(createElement(List, { kind: 'image', items: [{ ...item, kind: 'image' }] })));
+    await flush(() => root.render(createElement(List, { kind: 'comment', items: [] })));
+    expect(api.subregion).not.toHaveBeenCalled();
+    expect(api.all).not.toHaveBeenCalled();
+});
 
 it('shows the comment before its dated point label and the default three stages', async () => {
     await render();
@@ -151,6 +207,7 @@ it('does not mark publication as completed when an author deletes before approva
 });
 
 it('shows the exact and relative node time without inventing missing timestamps', async () => {
+    popover = installPopover();
     vi.setSystemTime(new Date('2026-05-21T03:30:31Z'));
     await render({
         status: 'active',
@@ -173,12 +230,7 @@ it('shows the exact and relative node time without inventing missing timestamps'
             },
         },
     });
-    const trigger = stages()[1].querySelector('[aria-describedby]');
-    expect(trigger).not.toBeNull();
-    const tooltip = node.querySelector(
-        `[id="${trigger?.getAttribute('aria-describedby')}"]`,
-    );
-    expect(tooltip?.getAttribute('role')).toBe('tooltip');
+    const { trigger, tooltip } = await hoverStage(stages()[1]);
     expect(tooltip?.textContent).toMatch(
         /^userHub\.steps\.ai\.complete - 2026-05-21 \d{2}:28:31 \(2分钟前\)$/,
     );
@@ -190,6 +242,7 @@ it('shows the exact and relative node time without inventing missing timestamps'
         '2026-05-21T03:28:31.000Z',
     );
     expect(stages()[1].hasAttribute('title')).toBe(false);
+    await flush(() => { fireEvent.pointerLeave(trigger); });
     await render({
         status: 'active',
         review: {
@@ -201,9 +254,8 @@ it('shows the exact and relative node time without inventing missing timestamps'
             })),
         },
     });
-    expect(stages()[2].querySelector('[role="tooltip"]')?.textContent).toBe(
-        'userHub.steps.public.complete',
-    );
+    const { tooltip: publishedTooltip } = await hoverStage(stages()[2]);
+    expect(publishedTooltip?.textContent).toBe('userHub.steps.public.complete');
     expect(stages()[2].querySelector('time')).toBeNull();
 });
 
@@ -219,6 +271,7 @@ const paths: Key[][] = [
 it.each(paths.map((keys) => ({ keys })))(
     'shows only the recorded path without grey intermediate nodes: %j',
     async ({ keys }) => {
+        popover = installPopover();
         await render({
             status: keys.at(-1) === 'public' ? 'active' : 'stale',
             review: {
@@ -239,9 +292,9 @@ it.each(paths.map((keys) => ({ keys })))(
                     : `userHub.steps.${key}.complete`,
             ),
         );
-        expect(node.querySelector('[role="tooltip"]')?.textContent).toBe(
-            'userHub.steps.uploaded',
-        );
+        expect(node.querySelector('[role="tooltip"]')).toBeNull();
+        const { tooltip } = await hoverStage(stages()[0]);
+        expect(tooltip?.textContent).toBe('userHub.steps.uploaded');
         expect(node.querySelector('ol time')).toBeNull();
     },
 );

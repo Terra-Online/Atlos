@@ -1,30 +1,25 @@
-import { scenes, sceneReference } from './services/scene';
+import { sceneReference, type SceneRequest, type Scenes } from './services/scene';
 import type { RouteRequest } from './services/routing';
-import { installWorkload } from "./services/workload";
 import { useLayerStore } from '@/store/layer';
-import { getCurrentLocale, setLocale } from '@/locale';
-import {
-    isNavigation,
-    matchesNavigation,
-    type Navigation,
-} from '@endfield-noclip/package-format/navigation';
+import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
+import { getCurrentLocale } from '@/locale';
+import { setWorldLocale } from './locale';
+import type { Navigation } from '@endfield/noclip-format/navigation';
 import {
     Crossing,
     destinationAt,
     destinationKey,
     rebasePosition,
-    type Destination,
 } from './navigation';
-import { pointPath } from '@/services/noclip/route';
+import { pointPath, worldRoot } from '@/services/noclip/route';
+import { areaPath, savedPath } from './route';
 import {
-    isCatalog,
-    isCompanion,
     type Catalog,
     type Companion,
     type Point,
     type PointView,
-} from '@endfield-noclip/package-format/oem';
-import { openTraversalPicks } from '@endfield-noclip/package-format/story';
+} from '@endfield/noclip-format/oem';
+import { openTraversalPicks } from '@endfield/noclip-format/story';
 
 import {
     lazy,
@@ -35,51 +30,69 @@ import {
     useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard } from 'lucide-react';
-import type { StudioHandle } from './trajectory/studio';
 
-import { type Viewer } from '@endfield-noclip/viewer/host';
+import { type GraphicsInfo, type Viewer } from '@endfield/noclip-viewer/host';
+import { Failure } from './failure';
 
-import { createMinimap, type Sample } from './minimap';
+import type { Sample } from './minimap';
+import { useMinimap } from './use-minimap';
 import { Regions } from './regions';
 import { REGION_DICT } from '@/data/map';
 import { connectWorld } from './bridge';
-import type { Launch } from './route';
 import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
+import { CameraBar } from './camera-bar';
+import { WorldHeadBar } from './headbar';
+import type { StudioHandle } from './trajectory/studio';
+import guideIds from './guides/data/points.json';
+import { createBetaWatermark } from './beta-watermark';
+
+const guided = new Set(guideIds);
+const PointGuide = lazy(() =>
+    import('./guides/point-guide').catch((error) => {
+        // A missing optional overlay chunk must not take down the viewer.
+        console.warn('Could not load point guide renderer', error);
+        return { default: () => null };
+    }),
+);
 
 const Studio = lazy(() => import('./trajectory/studio'));
 const NearestRoute = import.meta.env.DEV
     ? lazy(() => import('./nearest-route'))
     : null;
+const planRoute =
+    import.meta.env.DEV &&
+    new URL(location.href).searchParams.get('planRoute') === 'nearest';
 
-type Request =
-    | { point: string }
-    | { region: string; subregion: string }
-    | { stream: Destination };
+const SHIP_SPEED = 10;
+
 /** existing viewer with an OEM launch bridge and a passive, OEM-owned minimap */
 export const Preview = ({
     viewer,
-    launch,
+    graphics,
+    scenes,
     panelRoot,
-    onSettings,
+    showCamera,
 }: {
     viewer: Viewer;
-    launch: Launch;
+    graphics?: GraphicsInfo;
+    scenes: Scenes;
     panelRoot: HTMLElement | null;
-    onSettings?: (shown: boolean) => void;
+    showCamera: boolean;
 }) => {
+    const [bar, setBar] = useState<HTMLElement | null>(null);
     const [studioOpen, setStudioOpen] = useState(false);
     const studio = useRef<StudioHandle>(null);
-    const planRoute = useRef(
-        import.meta.env.DEV &&
-            new URL(location.href).searchParams.get('planRoute') === 'nearest',
-    );
-    const minimapRef = useRef<ReturnType<typeof createMinimap> | null>(null);
-    const mapRoot = useRef<HTMLDivElement>(null);
-    const navigate = useRef<(request: Request) => void>(() => {});
-    const [area, setArea] = useState({ region: 'Valley_4', subregion: '' });
+    const { uiVisible, toggleUI, showUI } = useUIVisibility();
+    const visible = !showCamera || uiVisible;
+    const { element: mapRoot, present, phase, enabled, change, setReveal, setRoute, update } =
+        useMinimap('point' in scenes.initial, visible);
+    const navigate = useRef<(request: SceneRequest) => void>(() => {});
+    const [area, setArea] = useState<{
+        region: string;
+        subregion: string;
+    } | null>(null);
     const channel = useRef<ReturnType<typeof connectWorld> | null>(null);
     const [view, setView] = useState<PointView | null>(null);
     const [point, setPoint] = useState<Point | null>(null);
@@ -88,13 +101,21 @@ export const Preview = ({
     const [preset, setPreset] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Opening OEM preview…');
+    const [failure, setFailure] = useState<{ reason: string; request: SceneRequest } | null>(null);
+
+    useEffect(() => {
+        const watermark = createBetaWatermark(bar);
+        const remove = viewer.setDisplayOverlay(watermark.encode);
+        return () => {
+            remove();
+            watermark.destroy();
+        };
+    }, [viewer, bar]);
     const applyRoute = useCallback(
         (points: [number, number, number][] | null) => {
-            minimapRef.current?.setRoute(
-                points && point ? { point, points } : null,
-            );
+            setRoute(points && point ? { point, points } : null);
         },
-        [point],
+        [point, setRoute],
     );
     const reply = useCallback((type: string, payload: object = {}) => {
         channel.current?.send(type, payload);
@@ -129,14 +150,26 @@ export const Preview = ({
 
     useEffect(() => {
         const abort = new AbortController();
-        const map = mapRoot.current ? createMinimap(mapRoot.current) : null;
-        minimapRef.current = map;
         let framing: AbortController | null = null;
         const saved = readView(viewer.options);
+        // Keep the ship's indoor speed independent of the outdoor speed trim.
+        const speeds = {
+            speed: saved?.speed ?? viewer.controls.speed,
+            shipSpeed: saved?.shipSpeed ?? SHIP_SPEED,
+        };
+        let speedKey: keyof typeof speeds = 'speed';
         let resume =
-            saved?.route === location.pathname + location.search ? saved : null;
+            saved && savedPath(saved.route) === savedPath(location.pathname + location.search)
+                ? saved
+                : null;
         if (saved) {
-            viewer.setOptions(saved.options);
+            // Only records written with the graphics picker can opt into lower resolution.
+            viewer.setOptions({
+                ...saved.options,
+                renderScale: saved.graphics ? saved.options.renderScale ?? 1 : 1,
+                textureBias: 0,
+                maxTexels: saved.graphics ? saved.options.maxTexels ?? 0 : 0,
+            });
             viewer.camera.fovY = saved.fovY;
             viewer.controls.speed = saved.speed;
         }
@@ -144,12 +177,9 @@ export const Preview = ({
         let catalog: Catalog | null = null,
             selected: Point | null = null,
             preparing: Point | null = null;
-        let desired: Request | null = launch.point
-                ? { point: launch.point }
-                : { region: launch.region, subregion: launch.subregion },
+        let desired: ReturnType<Scenes['start']> | null = scenes.start(scenes.initial),
             busy = false,
             loaded = '';
-        const companions = new Map<string, Companion>();
         let pointTarget = true;
         let goal: Point | null = null;
         let navigation: Navigation | null = null;
@@ -206,93 +236,28 @@ export const Preview = ({
             };
             return sample;
         };
-        const minimap = () => map?.update(readMinimap);
-        const read = async (path: string): Promise<unknown> => {
-            return scenes.json(new URL(path,launch.catalog),abort.signal);
-        };
+        const minimap = () => update(readMinimap);
         const drain = async () => {
             if (busy) {
                 return;
             }
             busy = true;
             setLoading(true);
+            setFailure(null);
             loadError=null;
             try {
                 while (desired && !abort.signal.aborted) {
-                    const request = desired;
+                    const { request, ready } = desired;
                     desired = null;
                     const before = selected;
                     try {
-                        if (!catalog) {
-                            const value = await read(launch.catalog);
-                            if (!isCatalog(value)) {
-                                throw new Error('OEM release mismatch');
-                            }
-                            catalog = value;
-                            if (catalog.navigation) {
-                                const data = await read(catalog.navigation);
-                                if (
-                                    !isNavigation(data) ||
-                                    !matchesNavigation(data, catalog)
-                                )
-                                    throw new Error(
-                                        'navigation does not match OEM release',
-                                    );
-                                navigation = data;
-                            }
-                        }
-                        const partition =
-                                'point' in request
-                                    ? catalog.pointIndex[request.point]
-                                    : 'stream' in request
-                                      ? request.stream.route.subregion
-                                      : request.subregion,
-                            file = catalog.files[partition];
-                        if (!file) {
-                            throw new Error('point is not in this OEM release');
-                        }
-                        let companion = companions.get(partition);
-                        if (!companion) {
-                            const value = await read(file);
-                            if (
-                                !isCompanion(value) ||
-                                value.release !== catalog.release
-                            ) {
-                                throw new Error('OEM companion mismatch');
-                            }
-                            companion = value;
-                            companions.set(partition, companion);
-                        }
-                        if (desired || abort.signal.aborted) {
+                        const selection = await ready;
+                        if (!selection || desired || abort.signal.aborted) {
                             continue;
                         }
-                        const target =
-                                ('stream' in request
-                                    ? companion.points.find(
-                                          (p) =>
-                                              p.scene ===
-                                                  request.stream.route.scene &&
-                                              p.level ===
-                                                  request.stream.route.level &&
-                                              p.tier === request.stream.tier,
-                                      )
-                                    : undefined) ??
-                                companion.points.find((p) =>
-                                    'point' in request
-                                        ? p.id === request.point
-                                        : 'stream' in request
-                                          ? p.scene ===
-                                                request.stream.route.scene &&
-                                            p.level ===
-                                                request.stream.route.level
-                                          : p.subregion === request.subregion &&
-                                            (!request.region ||
-                                                p.region === request.region),
-                                ),
-                            pack = target && catalog.packages[target.scene];
-                        if (!target || !pack) {
-                            throw new Error('point has no scene package');
-                        }
+                        const { target, pack, companion, source } = selection;
+                        catalog = selection.catalog;
+                        navigation = selection.navigation;
                         const animate =
                             selected !== null &&
                             viewer.scene?.pkg.manifest.scene.id ===
@@ -302,6 +267,12 @@ export const Preview = ({
                         const previous = selected;
                         const streaming = 'stream' in request;
                         if (!streaming) {
+                            // Wait for the accepted destination so a cancelled jump
+                            // cannot reveal or fetch tiles for the previous point.
+                            if (request !== scenes.initial) {
+                                setReveal('point' in request);
+                                if ('point' in request) showUI();
+                            }
                             setRouteRequest(null);
                             selected = null;
                             goal = 'point' in request ? target : null;
@@ -323,9 +294,7 @@ export const Preview = ({
                                 pack.generation
                         ) {
                             await viewer.load(
-                                scenes.package(
-                                    new URL(pack.path, launch.catalog).href,
-                                ),
+                                source,
                                 target.level,
                                 setStatus,
                                 { preserveCamera: streaming },
@@ -413,9 +382,11 @@ export const Preview = ({
                             viewer.camera.yaw = resume.yaw;
                             viewer.camera.pitch = resume.pitch;
                             viewer.camera.fovY = resume.fovY;
-                            viewer.controls.speed = resume.speed;
                             viewer.setOptions({});
-                        } else if (!streaming && pointTarget) {
+                        } else if (
+                            !streaming &&
+                            (pointTarget || selection.entrance)
+                        ) {
                             setStatus('Finding a clear view…');
                             framing = new AbortController();
                             const framed = await viewer.framePoint(
@@ -426,6 +397,9 @@ export const Preview = ({
                             if (!desired && !abort.signal.aborted)
                                 setView(framed);
                         } else if (!streaming) {
+                            // Re-entering another area can reuse the live package, skipping core loading.
+                            if (selection.focus && viewer.scene)
+                                viewer.scene.stream.startView(selection.focus, viewer.scene.textures, true);
                             viewer.flyToLevel(target.level);
                         }
                         if (desired || abort.signal.aborted) {
@@ -434,6 +408,10 @@ export const Preview = ({
                         selected = streaming
                             ? { ...target, tier: request.stream.tier }
                             : target;
+                        speeds[speedKey] = viewer.controls.speed;
+                        speedKey =
+                            target.region === 'Dijiang' ? 'shipSpeed' : 'speed';
+                        viewer.controls.speed = speeds[speedKey];
                         preparing = null;
                         if (restoring && resume) {
                             selected = {
@@ -452,16 +430,16 @@ export const Preview = ({
                                     r.subregion === resume.subregion,
                             );
                             if (route)
-                                desired = {
+                                desired = scenes.start({
                                     stream: { route, tier: resume.tier },
-                                };
+                                });
                             else resume = null;
                         }
                         if (!streaming) {
                             setPoint(goal);
                             setMetadata(companion);
                             // A roaming camera must not rebind the destination's query.
-                            if (planRoute.current && goal) {
+                            if (planRoute && goal) {
                                 setRouteRequest({
                                     ...sceneReference(viewer),
                                     scene: goal.scene,
@@ -475,22 +453,32 @@ export const Preview = ({
                             }
                         }
                         const url = new URL(location.href);
-                        url.pathname = goal ? pointPath(goal.id) : '/';
-                        url.search = goal
-                            ? ''
-                            : new URLSearchParams({
-                                  region: target.subregion,
-                              }).toString();
-                        if(import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark'))url.searchParams.set('benchmark','1');
-                        if (planRoute.current)
+                        const singleArea =
+                            (scenes.subregions?.length ?? Object.keys(catalog.files).length) === 1;
+                        url.pathname = goal
+                            ? pointPath(goal.id, url.pathname)
+                            : singleArea
+                              ? worldRoot(url.pathname)
+                              : areaPath(target.subregion, url.pathname);
+                        url.search = '';
+                        if (
+                            import.meta.env.DEV &&
+                            new URL(location.href).searchParams.has('benchmark')
+                        )
+                            url.searchParams.set('benchmark', '1');
+                        if (planRoute)
                             url.searchParams.set('planRoute', 'nearest');
                         url.hash = '';
                         history.replaceState(null, '', url);
                         setStatus('');
-                        setArea({
-                            region: selected.region,
-                            subregion: selected.subregion,
-                        });
+                        setArea(
+                            singleArea
+                                ? null
+                                : {
+                                      region: selected.region,
+                                      subregion: selected.subregion,
+                                  },
+                        );
                         minimap();
                     } catch (error) {
                         if (!abort.signal.aborted && !desired) {
@@ -499,7 +487,12 @@ export const Preview = ({
                                     ? error.message
                                     : String(error);
                             loadError=message;
-                            setStatus(message);
+                            if (!viewer.scene && !('stream' in request)) {
+                                setFailure({ reason: message, request });
+                                setStatus('');
+                            } else {
+                                setStatus(message);
+                            }
                             if ('stream' in request) {
                                 failedCrossing = destinationKey(request.stream);
                                 selected =
@@ -528,11 +521,12 @@ export const Preview = ({
                 setLoading(false);
             }
         };
-        const request = (next: Request) => {
+        const request = (next: SceneRequest) => {
             if (studio.current && !studio.current.close()) return;
+            setStudioOpen(false);
             resume = null;
             framing?.abort();
-            desired = next;
+            desired = scenes.start(next);
             void drain();
         };
         navigate.current = request;
@@ -543,12 +537,12 @@ export const Preview = ({
                 useLayerStore.getState().setSatellite(preferences.satellite);
                 const revision = ++localeRevision;
                 if (preferences.locale !== getCurrentLocale())
-                    void setLocale(
+                    void setWorldLocale(
                         preferences.locale,
                         () =>
                             !abort.signal.aborted &&
                             revision === localeRevision,
-                    );
+                    ).catch((error: unknown) => console.warn('World language switch failed', error));
             },
         );
         let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -563,8 +557,10 @@ export const Preview = ({
                 viewer.controls.flying
             )
                 return;
+            speeds[speedKey] = viewer.controls.speed;
             writeView({
                 version: 1,
+                graphics: true,
                 route: location.pathname + location.search,
                 release: catalog.release,
                 scene: selected.scene,
@@ -575,8 +571,13 @@ export const Preview = ({
                 yaw: viewer.camera.yaw,
                 pitch: viewer.camera.pitch,
                 fovY: viewer.camera.fovY,
-                speed: viewer.controls.speed,
-                options: displayOptions(viewer.options, viewer.options),
+                speed: speeds.speed,
+                shipSpeed:
+                    speeds.shipSpeed === SHIP_SPEED ? undefined : speeds.shipSpeed,
+                // Keep temporary GPU limits out of the next unrestricted session.
+                options: viewer.guarded
+                    ? saved?.options ?? {}
+                    : displayOptions(viewer.options, viewer.options),
             });
         };
         const scheduleSave = () => {
@@ -608,6 +609,17 @@ export const Preview = ({
                 scheduleSave();
             }
         });
+        // A baked pose can be stationary before the first terrain page
+        // arrives. Reuse the renderer's sampled height on streaming updates
+        // so the minimap can leave its provisional zoom without a camera move.
+        const stopTerrain = viewer.subscribe('stats', () => {
+            if (!selected || !groundSample || document.hidden) return;
+            const height = viewer.controls.groundHeight;
+            if (height !== groundSample.height) {
+                groundSample = { ...groundSample, at: performance.now(), height };
+                minimap();
+            }
+        });
         const auto = window.setInterval(() => {
             if (
                 studio.current ||
@@ -617,7 +629,7 @@ export const Preview = ({
                 desired ||
                 viewer.controls.flying
             ) {
-                if (viewer.controls.flying || studio.current) anchor = null;
+                if (viewer.controls.flying) anchor = null;
                 crossing.reset();
                 return;
             }
@@ -639,61 +651,57 @@ export const Preview = ({
             );
             if (destination) request({ stream: destination });
         }, 150);
-        const stopWorkload = import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')
-            ? installWorkload(viewer,{select:id=>request({point:id}),current:()=>selected,pending:()=>busy||!!desired,failure:()=>loadError,release:()=>catalog?.release}) : ()=>{};
+        let stopWorkload: (() => void) | undefined;
+        if (
+            import.meta.env.DEV &&
+            new URL(location.href).searchParams.has('benchmark')
+        ) {
+            void import('./services/workload').then(({ installWorkload }) => {
+                if (abort.signal.aborted) return;
+                stopWorkload = installWorkload(viewer, {
+                    select: (id) => request({ point: id }),
+                    current: () => selected,
+                    pending: () => busy || !!desired,
+                    failure: () => loadError,
+                    release: () => catalog?.release,
+                });
+            });
+        }
         void drain();
         return () => {
-            stopWorkload();
+            stopWorkload?.();
             save();
             stopSettings();
             clearInterval(auto);
             abort.abort();
+            scenes.stop();
             framing?.abort();
             stop();
+            stopTerrain();
             channel.current?.close();
             channel.current = null;
-            if (minimapRef.current === map) minimapRef.current = null;
-            map?.destroy();
+            update(null);
             viewer.controls.groundHeight = null;
             navigate.current = () => {};
         };
-    }, [viewer, launch, reply, apply]);
+    }, [viewer, scenes, reply, apply, update, setReveal, showUI]);
     return (
         <>
-            {onSettings && panelRoot && !planRoute.current && !loading &&
-                viewer.scene && !(import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')) && (
-                studioOpen ? (
-                    <Suspense fallback={null}>
-                        <Studio
-                            ref={studio}
-                            viewer={viewer}
-                            scene={viewer.scene.pkg.manifest.scene.id}
-                            panelRoot={panelRoot}
-                            onClose={() => setStudioOpen(false)}
-                            onSettings={onSettings}
-                        />
-                    </Suspense>
-                ) : (
-                    <button
-                        className='trajectory-launch'
-                        onClick={() => setStudioOpen(true)}
-                    >
-                        <Clapperboard size={17} /> 相机轨迹
-                    </button>
-                )
+            {visible && area && (
+                <Regions
+                    {...area}
+                    available={scenes.subregions}
+                    preparing={loading ? area.region : null}
+                    onSelect={(region, subregion) =>
+                        navigate.current({
+                            region,
+                            subregion:
+                                subregion ?? REGION_DICT[region].subregions[0],
+                        })
+                    }
+                />
             )}
-            <Regions
-                {...area}
-                preparing={loading ? area.region : null}
-                onSelect={(region, subregion) =>
-                    navigate.current({
-                        region,
-                        subregion:
-                            subregion ?? REGION_DICT[region].subregions[0],
-                    })
-                }
-            />
-            {panelRoot &&
+            {visible && panelRoot &&
                 point &&
                 metadata &&
                 createPortal(
@@ -723,11 +731,55 @@ export const Preview = ({
                     />
                 </Suspense>
             )}
-            <div ref={mapRoot} className='oem-minimap' aria-label='Minimap' />
+            {present && (
+                <div
+                    ref={mapRoot}
+                    className='oem-minimap'
+                    data-state={phase}
+                    aria-hidden='true'
+                />
+            )}
             {status && <output className='panel oem-status'>{status}</output>}
-            {point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
+            {failure && (
+                <Failure scene reason={failure.reason} graphics={graphics}
+                    retry={() => navigate.current(failure.request)} />
+            )}
+            {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
+            {showCamera && (
+                <WorldHeadBar
+                    viewer={viewer}
+                    visible={visible}
+                    onToggle={toggleUI}
+                    minimap={enabled}
+                    onMinimapChange={change}
+                    studioOpen={studioOpen}
+                    onStudio={!loading && viewer.scene ? () => {
+                        if (studio.current) studio.current.close();
+                        else setStudioOpen(!studioOpen);
+                    } : undefined}
+                />
+            )}
+            {studioOpen && viewer.scene && (
+                <Suspense fallback={null}>
+                    <div hidden={!visible}>
+                        <Studio
+                            ref={studio}
+                            viewer={viewer}
+                            scene={viewer.scene.pkg.manifest.scene.id}
+                            onClose={() => setStudioOpen(false)}
+                        />
+                    </div>
+                </Suspense>
+            )}
+            {visible && point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}
+            {visible && showCamera && !loading && point && guided.has(point.id) &&
+                point.level === viewer.level && viewer.scene?.pkg.manifest.scene.id === point.scene && (
+                    <Suspense fallback={null}>
+                        <PointGuide key={point.id} viewer={viewer} point={point} />
+                    </Suspense>
+                )}
         </>
     );
 };

@@ -3,13 +3,14 @@ import styles from '@/pages/storage/storage.module.scss';
 import { useTranslateUI } from '@/locale';
 import parse from 'html-react-parser';
 import TreeMap from '@/pages/storage/treeMap/treeMap';
-import Button from '@/component/button/button';
+import { SquareButton } from '@/component/button/button';
 import { clearAllStorage, clearStorageItem } from '@/services/storageInspector';
-import { exportMarkerData, importMarkerData } from '@/services/markerDataTransfer';
+import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
 import { useDevice } from '@/platform/device';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
 import { useMarkerStore } from '@/store/marker';
+import { useUiPrefsStore } from '@/store/uiPrefs';
 
 export const StorageSection: React.FC = () => {
   const t = useTranslateUI();
@@ -120,38 +121,30 @@ export const StorageSection: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = useCallback(() => {
-    const activePoints = useUserRecordStore.getState().activePoints;
+    const { activePoints, activeArchives } = useUserRecordStore.getState();
     const markerState = useMarkerStore.getState();
-    exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints);
+    void exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints, activeArchives);
   }, []);
 
   const handleImport = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
 
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      const success = importMarkerData(content, {
-        replacePoints: replacePointProgressFromExternal,
-        setFilter: (filter: string[]) => useMarkerStore.getState().setFilter(filter),
-        setSelected: (id: string, value: boolean) => useMarkerStore.getState().setSelected(id, value),
-        getActivePoints: () => useUserRecordStore.getState().activePoints,
-        getFilter: () => useMarkerStore.getState().filter,
-      });
-
-      if (success && typeof window !== 'undefined') {
-        window.location.reload();
-      }
-    };
-    reader.readAsText(file);
-
     // Reset input to allow importing the same file again
     e.target.value = '';
+    const success = await importMarkerData(file, {
+      replacePoints: replacePointProgressFromExternal,
+      setFilter: useMarkerStore.getState().setFilter,
+      setSelected: useMarkerStore.getState().setSelected,
+      getActivePoints: () => useUserRecordStore.getState().activePoints,
+      getFilter: () => useMarkerStore.getState().filter,
+    });
+    if (success && useUiPrefsStore.getState().prefsMarkerProgressEnabled) {
+      window.location.reload();
+    }
   }, []);
 
   return (
@@ -165,28 +158,19 @@ export const StorageSection: React.FC = () => {
         </div>
         <div className={styles.controls} ref={controlsRef}>
           <div className={styles.clearActions}>
-            <Button
-              text={`${t('common.clear')} ${selectedName || t('common.selected')}`}
+            <SquareButton
+              fullWidth
               onClick={(e) => handleActionClick(e, 'selected')}
-              buttonStyle="square"
-              schema="light"
-              width="100%"
               disabled={!selectedPath}
-            />
-            <Button 
-              text={t('common.clear') + ' ' + t('storage.filtersAndMarkers')}
-              onClick={(e) => handleActionClick(e, 'markers-filters')} 
-              buttonStyle="square"
-              schema="light"
-              width="100%"
-            />
-            <Button 
-              text={t('common.clear') + ' ' + t('common.all')} 
-              onClick={(e) => handleActionClick(e, 'all')} 
-              buttonStyle="square"
-              schema="light"
-              width="100%"
-            />
+            >
+              {`${t('common.clear')} ${selectedName || t('common.selected')}`}
+            </SquareButton>
+            <SquareButton fullWidth onClick={(e) => handleActionClick(e, 'markers-filters')}>
+              {t('common.clear') + ' ' + t('storage.filtersAndMarkers')}
+            </SquareButton>
+            <SquareButton fullWidth onClick={(e) => handleActionClick(e, 'all')}>
+              {t('common.clear') + ' ' + t('common.all')}
+            </SquareButton>
           </div>
           <div className={`${styles.warning} ${pendingAction ? styles.visible : ''}`}>
             <div className={styles.warningInner}>
@@ -196,25 +180,17 @@ export const StorageSection: React.FC = () => {
         </div>
       </div>
       <div className={styles.dataTransfer} data-device={deviceType}>
-        <Button
-          text={t('storage.export')}
-          onClick={handleExport}
-          buttonStyle="square"
-          schema="light"
-          width="100%"
-        />
-        <Button
-          text={t('storage.import')}
-          onClick={handleImport}
-          buttonStyle="square"
-          schema="light"
-          width="100%"
-        />
+        <SquareButton fullWidth onClick={handleExport}>
+          {t('storage.export')}
+        </SquareButton>
+        <SquareButton fullWidth onClick={handleImport}>
+          {t('storage.import')}
+        </SquareButton>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json"
-          onChange={handleFileChange}
+          accept={markerFileAccept}
+          onChange={(e) => void handleFileChange(e)}
           style={{ display: 'none' }}
         />
       </div>

@@ -1,6 +1,6 @@
 import type { Candidate, RoutePreview } from './services/routing';
 import { useEffect, useRef, useState } from 'react';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { Panel } from './panel';
 import { createPortal } from 'react-dom';
 import { sampleJourney, type Vec3 } from '@opendfieldmap/ganglia';

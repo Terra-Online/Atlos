@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import 'leaflet/dist/leaflet.css';
 import styles from '@/pages/map/Map.module.scss';
 import { useMap } from '@/pages/map/useMap';
-import L from 'leaflet';
+import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
+import type L from 'leaflet';
 import { useLabel } from '@/pages/map/useLabel';
 import { useLink } from '@/pages/map/useLink';
 import { UsePreview } from '@/pages/map/usePreview';
@@ -12,15 +13,16 @@ import { useBehaviorOverlay } from '@/pages/map/behaviorOverlay/useBehaviorOverl
 import MapContextMenu from '@/pages/map/MapContextMenu';
 import SupplementTooltip from '@/pages/map/behaviorOverlay/SupplementTooltip';
 import { useMapSupplements } from '@/pages/map/behaviorOverlay/useMapSupplements';
+import { usePlanarHeatmap, type PlanarHeatmap } from '@/pages/map/usePlanarHeatmap';
 
 interface MapProps {
     onMapReady?: (mapInstance: L.Map) => void;
+    heatmap?: PlanarHeatmap;
 }
 
-const Map: React.FC<MapProps> = ({ onMapReady }) => {
+const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
     const mapElementRef = useRef<HTMLDivElement>(null);
-    const { map, currentRegion } = useMap(mapElementRef.current);
-    const [isOverdrag, setIsOverdrag] = useState(false);
+    const { map, currentRegion } = useMap(mapElementRef);
 
     const isOverdragRef = useRef(false);
     const rafIdRef = useRef<number | null>(null);
@@ -34,19 +36,22 @@ const Map: React.FC<MapProps> = ({ onMapReady }) => {
     const coordZoom =
         (currentRegion ? REGION_DICT[currentRegion]?.coordZoom : undefined) ??
         REGION_DICT[DEFAULT_REGION].coordZoom;
+    useMapMultiSelect(map ?? undefined);
     useLabel(map, currentRegion, coordZoom);
     const { linkTooltipElement } = useLink(map, currentRegion, coordZoom);
     const { PreviewElement } = UsePreview(map);
     useBehaviorOverlay(map);
+    usePlanarHeatmap(map, currentRegion, heatmap);
     const supplementHover = useMapSupplements(map);
 
     useEffect(() => {
         if (!map) return;
+        const mapElement = mapElementRef.current;
 
         const setOverdrag = (over: boolean) => {
             if (over === isOverdragRef.current) return;
             isOverdragRef.current = over;
-            setIsOverdrag(over);
+            mapElement?.classList.toggle(styles.overdrag, over);
         };
 
         const update = () => {
@@ -85,6 +90,8 @@ const Map: React.FC<MapProps> = ({ onMapReady }) => {
                 cancelAnimationFrame(rafIdRef.current);
                 rafIdRef.current = null;
             }
+            isOverdragRef.current = false;
+            mapElement?.classList.remove(styles.overdrag);
         };
     }, [map]);
 
@@ -92,7 +99,7 @@ const Map: React.FC<MapProps> = ({ onMapReady }) => {
         <>
             <div
                 ref={mapElementRef}
-                className={`${styles.mapContainer} ${isOverdrag ? styles.overdrag : ''}`}
+                className={styles.mapContainer}
                 id='map'
             ></div>
             {linkTooltipElement}

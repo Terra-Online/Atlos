@@ -1,7 +1,7 @@
 import React, { createElement, createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import CommentEditor, { type CommentEditorHandle } from '@/pages/detail/comment/commentEditor';
+import CommentEditor, { type CommentEditorHandle } from '@/component/shared/comments/commentEditor';
 
 afterEach(cleanup);
 

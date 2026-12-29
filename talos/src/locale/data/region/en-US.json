@@ -308,6 +308,25 @@
           "physical_training_field": "Physical Training Field",
           "blight_monitoring_zone": "Blight Monitoring Zone"
         }
+      },
+      "OD": {
+        "name": "Old Dam",
+        "short": "OD",
+        "site": {
+          "control_room": "Control Room",
+          "dam_exterior": "Dam Exterior",
+          "old_offices": "Old Offices",
+          "construction_floor": "Construction Floor",
+          "testing_floor": "Testing Floor",
+          "spillway_floor": "Spillway Floor",
+          "hyphae_trail": "Hyphae Trail",
+          "abandoned_work_shacks": "Abandoned Work Shacks",
+          "factory_area": "Factory Area",
+          "maintenance_corridor": "Maintenance Corridor",
+          "dam_hollow": "Dam Hollow",
+          "turbine_room": "Turbine Room",
+          "giant_hyphal_system": "Giant Hyphal System"
+        }
       }
     }
   },
@@ -322,6 +341,20 @@
         "central_ring": "Central Ring",
         "working_sector": "Working Sector",
         "living_sector": "Living Sector"
+      }
+    }
+  },
+  "ES": {
+    "main": "Etchspace Salvage",
+    "sub": {
+      "name": "Valley's Aberrants",
+      "site": {
+        "area_1": "Aberrant Zone 1",
+        "area_2": "Aberrant Zone 2",
+        "area_3": "Aberrant Zone 3",
+        "area_4": "Aberrant Zone 4",
+        "area_5": "Aberrant Zone 5",
+        "area_6": "Aberrant Zone 6"
       }
     }
   }

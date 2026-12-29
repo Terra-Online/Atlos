@@ -1,0 +1,417 @@
+diff --git a/apps/noclip/packer/src/game/materials/effects/vfx-base.ts b/apps/noclip/packer/src/game/materials/effects/vfx-base.ts
+index ba8a6c66..99545660 100644
+--- a/apps/noclip/packer/src/game/materials/effects/vfx-base.ts
++++ b/apps/noclip/packer/src/game/materials/effects/vfx-base.ts
+@@ -13,7 +13,7 @@ import type {
+ 
+ import { pastUvSets, undrawnKeywords } from '../describe-steps.ts';
+ import { BlendFactor } from '../material-classify.ts';
+-import { isUnsupported, type MaterialReader, unsupported } from '../material-values.ts';
++import { isUnsupported, type MaterialReader, readerOf, unsupported } from '../material-values.ts';
+ import { VAT_KEYWORDS, vatOf } from '../surfaces/vat-animation.ts';
+ 
+ import {
+@@ -181,7 +181,8 @@ const baseRigidBodyOf = (reader: MaterialReader): UnsupportedSurface | null => {
+ 	if (reader.has(VAT_KEYWORDS.soft)) {
+ 		return unsupported('a rigid-body animation combined with a soft-body animation');
+ 	}
+-	const animation = vatOf(reader);
++	// read past `sampledSlots`: the mesh is baked with these textures, so the surface doesn't sample them
++	const animation = vatOf(readerOf(reader.material, reader.shader));
+ 	return animation !== null && isUnsupported(animation) ? animation : null;
+ };
+ 
+diff --git a/apps/noclip/packer/src/game/materials/material-describe.test.ts b/apps/noclip/packer/src/game/materials/material-describe.test.ts
+index 9774c35b..05c12077 100644
+--- a/apps/noclip/packer/src/game/materials/material-describe.test.ts
++++ b/apps/noclip/packer/src/game/materials/material-describe.test.ts
+@@ -1,7 +1,7 @@
+ import assert from 'node:assert/strict';
+ import { describe, it } from 'node:test';
+ 
+-import { describeMaterial } from './material-describe.ts';
++import { describeMaterial, sampledSlots } from './material-describe.ts';
+ import type { MaterialValues, ShaderEntry, ShaderFamily } from './material-values.ts';
+ 
+ /** a shader without declared properties */
+@@ -80,3 +80,60 @@ describe('describeMaterial', () => {
+ 		);
+ 	});
+ });
++
++describe('sampledSlots', () => {
++	const slot = (texture: number) => ({
++		texture,
++		uv: 0,
++		scale: [1, 1] as [number, number],
++		offset: [0, 0] as [number, number],
++	});
++	const slots = {
++		_BaseColorMap: slot(0),
++		_NormalMap: slot(1),
++		_EmissiveMap: slot(2),
++		_CommonVATMap: slot(3),
++	};
++
++	it('leaves out bound maps the keywords leave off, which only conversion reads', () => {
++		const lit = shaderEntry('HGRP/Lit', 'lit');
++		assert.deepEqual(sampledSlots(materialValues({ slots }), lit), new Set(['_BaseColorMap', '_NormalMap']));
++		assert.deepEqual(
++			sampledSlots(materialValues({ slots, keywords: ['_EMISSIVE_MAP'] }), lit),
++			new Set(['_BaseColorMap', '_NormalMap', '_EmissiveMap']),
++		);
++	});
++
++	it('leaves out HLOD normal maps', () => {
++		const hlod = shaderEntry('HGRP/LitHLOD', 'hlod');
++		assert.deepEqual(sampledSlots(materialValues({ slots }), hlod), new Set(['_BaseColorMap']));
++	});
++
++	it('leaves out the vertex animation VFXBaseV2’s meshes are baked with', () => {
++		const base = shaderEntry('HGRP/Effect/VFXBaseV2', 'vfxBase');
++		const vat = { _MainTex: slot(0), _PositionTexture: slot(1), _RotationTexture: slot(2) };
++		const material = materialValues({
++			slots: vat,
++			keywords: ['_VAT_RIGIDBODY'],
++			floats: {
++				_TextureFormat: 1,
++				_B_autoPlayback: 1,
++				_frameCount: 128,
++				_houdiniFPS: 24,
++				_playbackSpeed: 1,
++				_boundMaxX: 1,
++				_boundMaxY: 1,
++				_boundMaxZ: 1,
++			},
++			renderQueue: 3000,
++			blend: 'premultiplied',
++		});
++		assert.deepEqual(sampledSlots(material, base), new Set(['_MainTex']));
++	});
++
++	it('is empty for undrawn and unsupported materials', () => {
++		const proxy = shaderEntry('HGRP/WaterProxy', 'waterProxy');
++		assert.equal(sampledSlots(materialValues({ slots }), proxy).size, 0);
++		assert.equal(sampledSlots(materialValues({ slots }), shaderEntry('X', 'unknown')).size, 0);
++	});
++});
+diff --git a/apps/noclip/packer/src/game/materials/material-describe.ts b/apps/noclip/packer/src/game/materials/material-describe.ts
+index 523b7a59..142f00b3 100644
+--- a/apps/noclip/packer/src/game/materials/material-describe.ts
++++ b/apps/noclip/packer/src/game/materials/material-describe.ts
+@@ -195,12 +195,9 @@ export const materialVertexOffset = (material: MaterialValues, shader: ShaderEnt
+ 		? vertexOffsetOf(readerOf(material, shader))
+ 		: null;
+ 
+-/**
+- * @param material a converted material
+- * @param shader its shader's entry
+- * @returns its surface description
+- */
+-export const describeMaterial = (material: MaterialValues, shader: ShaderEntry): MaterialSurface => {
++/** describes the material a reader resolves; see {@link describeMaterial} */
++const describe = (reader: MaterialReader): MaterialSurface => {
++	const { material, shader } = reader;
+ 	// the water pipeline's proxy meshes, which the water pass stands in for
+ 	if (shader.family === 'waterProxy') {
+ 		return { kind: 'undrawn', reason: 'a water proxy, which feeds the water pass' };
+@@ -218,5 +215,40 @@ export const describeMaterial = (material: MaterialValues, shader: ShaderEntry):
+ 	}
+ 	const describers = DESCRIBERS[shader.family];
+ 	const describer = describers instanceof Map ? describers.get(shader.name) : describers;
+-	return describer === undefined ? noLook : describer(readerOf(material, shader));
++	return describer === undefined ? noLook : describer(reader);
++};
++
++/**
++ * @param material a converted material
++ * @param shader its shader's entry
++ * @returns its surface description
++ */
++export const describeMaterial = (material: MaterialValues, shader: ShaderEntry): MaterialSurface =>
++	describe(readerOf(material, shader));
++
++/**
++ * the bound slots a material's surface can sample, for packing only those textures. a material often binds
++ * more: HLOD normal maps, the maps of layers its keywords leave off, vertex animations its meshes are baked
++ * with
++ *
++ * @param material a converted material
++ * @param shader its shader's entry
++ * @returns the property names of the bound slots {@link describeMaterial} reads, none for a material that
++ *   isn't drawn
++ */
++export const sampledSlots = (material: MaterialValues, shader: ShaderEntry): ReadonlySet<string> => {
++	const read = new Set<string>();
++	const reader = readerOf(material, shader);
++	const surface = describe({
++		...reader,
++		slot: (name) => {
++			const slot = reader.slot(name);
++			if (slot !== undefined) {
++				read.add(name);
++			}
++			return slot;
++		},
++	});
++	// a material can bail out after reading some slots
++	return surface.kind === 'unsupported' || surface.kind === 'undrawn' ? new Set() : read;
+ };
+diff --git a/apps/noclip/packer/src/pipeline/compile/assets.ts b/apps/noclip/packer/src/pipeline/compile/assets.ts
+index 1275fd66..bd8f7c90 100644
+--- a/apps/noclip/packer/src/pipeline/compile/assets.ts
++++ b/apps/noclip/packer/src/pipeline/compile/assets.ts
+@@ -25,6 +25,7 @@ import {
+ 	materialVat,
+ 	materialSway,
+ 	materialVertexOffset,
++	sampledSlots,
+ } from '../../game/materials/material-describe.ts';
+ import { type LocatedMaterial, locateMaterial } from '../../game/materials/material-load.ts';
+ import { type MaterialValues as ConvertedMaterial, readerOf } from '../../game/materials/material-values.ts';
+@@ -173,8 +174,8 @@ export interface AssetConversion {
+ 		geometries: (AssetDebug & { tangentUvs?: number[]; unanimated?: string })[];
+ 		materials: MaterialDebug[];
+ 		/**
+-		 * by texture object, in first-use order; `id` is its texture-table entry, `approximations` the settings
+-		 * WebGPU can't express (absent when there are none)
++		 * by packed texture object, in first-use order; `id` is its texture-table entry, `approximations` the
++		 * settings WebGPU can't express (absent when there are none)
+ 		 */
+ 		textures: (AssetDebug & { id: number; approximations?: string[] })[];
+ 	};
+@@ -224,9 +225,11 @@ export const convertAssets = async (input: AssetConversionInput): Promise<AssetC
+ 	const textureUses = new TextureUses();
+ 	const materials = await loadMaterials(input, jobs, textureUses);
+ 	const extraIndices = input.extraTextures.map((group) =>
+-		group.map(({ ref, place, arrayLayers }) =>
+-			textureUses.use('locator' in ref ? ref : locatedObject(ref), place, arrayLayers),
+-		),
++		group.map(({ ref, place, arrayLayers }) => {
++			const id = textureUses.intern('locator' in ref ? ref : locatedObject(ref));
++			textureUses.pack(id, place, arrayLayers);
++			return id;
++		}),
+ 	);
+ 	timer.end('materials');
+ 	// textures don't depend on geometry, so both share the worker pool; start geometry first so its initial
+@@ -569,28 +572,43 @@ class ConvertJobs {
+ 	}
+ }
+ 
++/** a texture object a material binds or a table references */
++interface TextureUse {
++	key: string;
++	locator: ObjectLocator;
++	/** whether a surface or a table samples it; the rest only feed conversion (vertex animations) or nothing */
++	packed: boolean;
++	/** where its blobs go, once packed */
++	place: Place;
++	arrayLayers?: number;
++}
++
+ /** texture objects in first-use order, each with a provisional id and the places of its uses */
+ class TextureUses {
+-	readonly objects: { key: string; locator: ObjectLocator; place: Place; arrayLayers: number | undefined }[] =
+-		[];
++	readonly objects: TextureUse[] = [];
+ 	readonly #index = new Map<string, number>();
+ 
+-	/** @returns the texture's provisional id */
+-	use({ key, locator }: LocatedObject, place: Place, arrayLayers?: number): number {
+-		let index = this.#index.get(key);
+-		if (index === undefined) {
+-			index = this.objects.length;
+-			this.#index.set(key, index);
+-			this.objects.push({ key, locator, place, arrayLayers });
+-		} else {
+-			const object = this.objects[index];
+-			object.place = mergePlaces(object.place, place);
+-			object.arrayLayers =
+-				object.arrayLayers === undefined || arrayLayers === undefined
+-					? undefined
+-					: Math.max(object.arrayLayers, arrayLayers);
++	/** @returns the texture's provisional id. it isn't packed until {@link pack} */
++	intern({ key, locator }: LocatedObject): number {
++		return this.#index.getOrInsertComputed(
++			key,
++			() => this.objects.push({ key, locator, packed: false, place: undefined }) - 1,
++		);
++	}
++
++	/** packs a texture, noting a place it's sampled from */
++	pack(id: number, place: Place, arrayLayers?: number): void {
++		const object = this.objects[id];
++		// Only actual samples participate. An unrestricted use of the same
++		// texture overrides a water surface's leading-layer limit.
++		if (object.packed && object.arrayLayers !== undefined && arrayLayers !== undefined) {
++			arrayLayers = Math.max(object.arrayLayers, arrayLayers);
++		} else if (object.packed) {
++			arrayLayers = undefined;
+ 		}
+-		return index;
++		object.arrayLayers = arrayLayers;
++		object.packed = true;
++		object.place = mergePlaces(object.place, place);
+ 	}
+ }
+ 
+@@ -703,7 +721,7 @@ const loadMaterials = async (
+ 					if (resolved?.texture == null) {
+ 						return undefined;
+ 					}
+-					return textures.use(resolved.texture, place);
++					return textures.intern(resolved.texture);
+ 				},
+ 			);
+ 			const heightmap = loaded.textures[SLUDGE_HEIGHTMAP_SLOT];
+@@ -713,13 +731,16 @@ const loadMaterials = async (
+ 					jobs.fail('texture slot', new Error(heightmap.error));
+ 				} else if (heightmap.texture !== null) {
+ 					converted.material.slots[SLUDGE_HEIGHTMAP_SLOT] = {
+-						texture: textures.use(heightmap.texture, place),
++						texture: textures.intern(heightmap.texture),
+ 						uv: 0,
+ 						scale: [1, 1],
+ 						offset: [0, 0],
+ 					};
+ 				}
+ 			}
++			for (const slot of sampledSlots(converted.material, shader.entry)) {
++				textures.pack(converted.material.slots[slot].texture, place);
++			}
+ 			const notDrawn = keywordsNotDrawn(loaded.shader.name, converted.material.keywords);
+ 			for (const keyword of notDrawn) {
+ 				const key = `${loaded.shader.name} ${keyword}`;
+@@ -1040,12 +1061,15 @@ const convertGeometries = async (
+ 
+ // #region textures
+ 
++/** the id slots get for a texture nothing samples; it never reaches a table, since no surface reads the slot */
++const UNPACKED_TEXTURE = -1;
++
+ /** the converted textures */
+ interface ConvertedTextures {
+ 	entries: TextureEntry[];
+ 	samplers: TextureSampler[];
+ 	debug: AssetConversion['debug']['textures'];
+-	/** by provisional id (per object), its texture-table id */
++	/** by provisional id (per object), its texture-table id; {@link UNPACKED_TEXTURE} for one that isn't packed */
+ 	ids: number[];
+ 	pieces: Record<string, BlobTally>;
+ 	formats: Record<string, number>;
+@@ -1053,16 +1077,21 @@ interface ConvertedTextures {
+ 	approximations: Record<string, number>;
+ }
+ 
+-/** converts every texture object on the worker pool while geometry runs, collecting small results in order */
++type TextureResults = ReadonlyMap<
++	TextureUse,
++	ConvertResultOf<Extract<ConvertJob, { kind: 'texture' }>> | Error
++>;
++
++/** converts every packed texture object on the worker pool while geometry runs, collecting small results */
+ const startTextureJobs = (
+ 	input: AssetConversionInput,
+ 	jobs: ConvertJobs,
+-	objects: TextureUses['objects'],
+-): Promise<(ConvertResultOf<Extract<ConvertJob, { kind: 'texture' }>> | Error)[]> => {
+-	const results: (ConvertResultOf<Extract<ConvertJob, { kind: 'texture' }>> | Error)[] = [];
++	objects: readonly TextureUse[],
++): Promise<TextureResults> => {
++	const results = new Map<TextureUse, ConvertResultOf<Extract<ConvertJob, { kind: 'texture' }>> | Error>();
+ 	const inFlight = Math.max(CONVERSIONS_IN_FLIGHT, input.pool.size * 8);
+ 	return orderedPool(
+-		objects,
++		objects.filter(({ packed }) => packed),
+ 		inFlight,
+ 		(object) =>
+ 			jobs.run(
+@@ -1074,18 +1103,18 @@ const startTextureJobs = (
+ 				},
+ 				object.locator.bundleIndex,
+ 			),
+-		(result) => {
+-			results.push(result);
++		(result, object) => {
++			results.set(object, result);
+ 		},
+ 	).then(() => results);
+ };
+ 
+-/** commits every converted texture object in id order, storing equal contents once and their pieces together */
++/** commits every packed texture object in id order, storing equal contents once and their pieces together */
+ const finishTextures = async (
+ 	input: AssetConversionInput,
+ 	jobs: ConvertJobs,
+-	objects: TextureUses['objects'],
+-	pending: Promise<(ConvertResultOf<Extract<ConvertJob, { kind: 'texture' }>> | Error)[]>,
++	objects: readonly TextureUse[],
++	pending: Promise<TextureResults>,
+ ): Promise<ConvertedTextures> => {
+ 	const results = await pending;
+ 	const out: ConvertedTextures = {
+@@ -1100,8 +1129,12 @@ const finishTextures = async (
+ 	};
+ 	const samplerIds = new Map<string, number>();
+ 	const byContent = new Map<string, number>();
+-	for (const [index, result] of results.entries()) {
+-		const object = objects[index];
++	for (const object of objects) {
++		const result = results.get(object);
++		if (result === undefined) {
++			out.ids.push(UNPACKED_TEXTURE);
++			continue;
++		}
+ 		if (result instanceof Error) {
+ 			out.ids.push(out.entries.length);
+ 			out.debug.push({
+diff --git a/apps/noclip/packer/src/pipeline/compile/materials.test.ts b/apps/noclip/packer/src/pipeline/compile/materials.test.ts
+index 01b683d4..d132dcb3 100644
+--- a/apps/noclip/packer/src/pipeline/compile/materials.test.ts
++++ b/apps/noclip/packer/src/pipeline/compile/materials.test.ts
+@@ -136,6 +136,18 @@ describe('convertMaterial', () => {
+ 		assert.equal(normalMapUv, 0);
+ 	});
+ 
++	it('wants no tangents for an HLOD’s normal map', () => {
++		const interned = new ShaderTable().intern({ ...shader, name: 'HGRP/LitHLOD' }, 'hlod');
++		const { material, normalMapUv } = convertMaterial(
++			record,
++			classifyHgrpMaterial(record, shader),
++			interned,
++			() => 7,
++		);
++		assert.ok('_NormalMap' in material.slots);
++		assert.equal(normalMapUv, null);
++	});
++
+ 	it('drops slots whose texture couldn’t be located', () => {
+ 		const interned = new ShaderTable().intern(shader, 'lit');
+ 		const { material, normalMapUv } = convertMaterial(
+diff --git a/apps/noclip/packer/src/pipeline/compile/materials.ts b/apps/noclip/packer/src/pipeline/compile/materials.ts
+index f9aad243..1c79ebb7 100644
+--- a/apps/noclip/packer/src/pipeline/compile/materials.ts
++++ b/apps/noclip/packer/src/pipeline/compile/materials.ts
+@@ -115,7 +115,10 @@ const LIT_UV_SET_FAMILIES: ReadonlySet<ShaderFamily> = new Set([
+ /** a material converted for the table */
+ export interface ConvertedMaterial {
+ 	material: MaterialValues;
+-	/** the lowest UV set a bound normal map samples, or `null` without one; meshes drawn with it get tangents */
++	/**
++	 * the lowest UV set a bound normal map samples, or `null` without one or for an HLOD; meshes drawn with it
++	 * get tangents
++	 */
+ 	normalMapUv: number | null;
+ }
+ 
+@@ -191,7 +194,8 @@ export const convertMaterial = (
+ 			}
+ 		}
+ 		slots[name] = { texture, uv, scale: slot.scale, offset: slot.offset };
+-		if (defaults.normalMaps.includes(name) || NORMAL_SLOT.test(name)) {
++		// HLOD normal maps aren't sampled (`describeLit`), so their meshes need no tangents
++		if (defaults.family !== 'hlod' && (defaults.normalMaps.includes(name) || NORMAL_SLOT.test(name))) {
+ 			normalMapUv = normalMapUv === null ? uv : Math.min(normalMapUv, uv);
+ 		}
+ 	}

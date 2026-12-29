@@ -13,19 +13,22 @@ const prefs = useUiPrefsStore.getState();
 const head = document.head.innerHTML;
 beforeEach(() => {
     vi.useFakeTimers(); vi.clearAllMocks(); vi.stubGlobal('fetch', state.fetch); state.locale = 'en-US'; state.title = 'Map title'; state.description = 'Map description';
+    vi.stubGlobal('requestIdleCallback', undefined);
     useUiPrefsStore.setState({ isUserGuideOpen: false, isAnnouncementOpen: false, announcementFlowReady: true });
     localStorage.removeItem('domain-prefs'); window.history.replaceState(null, '', '/?domain=org');
     state.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ country_code: 'CN' }) });
 });
 afterEach(() => { cleanup(); document.head.innerHTML = head; useUiPrefsStore.setState(prefs, true); localStorage.removeItem('domain-prefs'); window.history.replaceState(null, '', '/'); document.documentElement.removeAttribute('data-theme'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-const flush = async () => act(async () => { await Promise.resolve(); });
+const runGeoIpTimer = () => act(() => vi.advanceTimersByTimeAsync(1500));
 
 it('waits for the guide and announcements, recommends the alternate domain and persists only a completed dismissal', async () => {
     useUiPrefsStore.setState({ isUserGuideOpen: true, announcementFlowReady: false }); render(<DomainBanner />);
     expect(state.fetch).not.toHaveBeenCalled();
     act(() => { useUiPrefsStore.setState({ isUserGuideOpen: false, announcementFlowReady: true, isAnnouncementOpen: true }); });
     expect(state.fetch).not.toHaveBeenCalled();
-    act(() => { useUiPrefsStore.setState({ isAnnouncementOpen: false }); }); await flush();
+    act(() => { useUiPrefsStore.setState({ isAnnouncementOpen: false }); });
+    expect(state.fetch).not.toHaveBeenCalled();
+    await runGeoIpTimer();
     expect(screen.getByText('domain.cn')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
     expect(localStorage.getItem('domain-prefs')).toBeNull();
@@ -39,15 +42,39 @@ it.each(['dismissed', 'matched', 'unavailable', 'unknown'] as const)('does not s
     if (mode === 'matched') state.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ country_code: 'US' }) });
     if (mode === 'unavailable') { state.fetch.mockRejectedValue(new Error('offline')); vi.spyOn(console, 'warn').mockImplementation(() => {}); }
     if (mode === 'unknown') window.history.replaceState(null, '', '/');
-    render(<DomainBanner />); await flush();
+    render(<DomainBanner />); await runGeoIpTimer();
     expect(screen.queryByRole('button')).toBeNull();
-    if (mode === 'dismissed' || mode === 'unknown') expect(state.fetch).not.toHaveBeenCalled();
+    expect(state.fetch).toHaveBeenCalledTimes(mode === 'dismissed' || mode === 'unknown' ? 0 : 1);
 });
 
 it('expires an old dismissal and recommends the international domain for a non-China visitor on cn', async () => {
     window.history.replaceState(null, '', '/?domain=cn'); localStorage.setItem('domain-prefs', JSON.stringify({ dismissed: true, expiresAt: Date.now() - 1 }));
-    state.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ country_code: 'US' }) }); render(<DomainBanner />); await flush();
+    state.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ country_code: 'US' }) }); render(<DomainBanner />); await runGeoIpTimer();
     expect(localStorage.getItem('domain-prefs')).toBeNull(); expect(screen.getByText('domain.org')).toBeTruthy();
+});
+
+it('waits for idle and cancels scheduled or in-flight work when the banner becomes ineligible', () => {
+    const idle = vi.fn<(callback: IdleRequestCallback) => number>().mockReturnValueOnce(10).mockReturnValueOnce(20);
+    const cancelIdle = vi.fn();
+    vi.stubGlobal('requestIdleCallback', idle);
+    vi.stubGlobal('cancelIdleCallback', cancelIdle);
+    state.fetch.mockReturnValue(new Promise(() => {}));
+    const view = render(<DomainBanner />);
+    expect(state.fetch).not.toHaveBeenCalled();
+
+    act(() => useUiPrefsStore.setState({ isUserGuideOpen: true }));
+    expect(cancelIdle).toHaveBeenCalledWith(10);
+    const deadline: IdleDeadline = { didTimeout: false, timeRemaining: () => 10 };
+    idle.mock.calls[0][0](deadline);
+    expect(state.fetch).not.toHaveBeenCalled();
+
+    act(() => useUiPrefsStore.setState({ isUserGuideOpen: false }));
+    idle.mock.calls[1][0](deadline);
+    const init = state.fetch.mock.calls[0]?.[1] as RequestInit | undefined;
+    const signal = init?.signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    view.unmount();
+    expect(signal.aborted).toBe(true);
 });
 
 it('updates locale metadata without duplicating name tags and preserves unrelated head elements', () => {
@@ -60,4 +87,24 @@ it('updates locale metadata without duplicating name tags and preserves unrelate
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1);
     expect(document.head.querySelector<HTMLMetaElement>('meta[name="description"]')?.content).toBe('说明');
     expect(unrelated.content).toBe('#fff'); expect(view.container.children).toHaveLength(0);
+});
+
+it('keeps prerendered region metadata while applying the viewer locale to the map', () => {
+    const pageLanguage = document.documentElement.lang;
+    document.documentElement.lang = 'en-US';
+    document.head.innerHTML = '<title data-region-meta>Wuling Map</title><meta name="description" content="Wuling area guide">';
+    state.locale = 'zh-CN';
+    const app = document.createElement('div');
+    app.id = 'root';
+    document.body.append(app);
+    try {
+        render(<MetaHelper />, { container: app });
+        expect(document.title).toBe('Wuling Map');
+        expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe('Wuling area guide');
+        expect(document.documentElement.lang).toBe('en-US');
+        expect(app.lang).toBe('zh-CN');
+    } finally {
+        app.remove();
+        document.documentElement.lang = pageLanguage;
+    }
 });

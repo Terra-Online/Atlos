@@ -1,0 +1,168 @@
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index dbd8ce9e..55ca0dce 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -468,3 +468,40 @@ it('shares FIFO permits across whole files, single ranges and negotiated multipa
+ 		else Reflect.deleteProperty(globalThis, 'location');
+ 	}
+ });
++
++it('bounds parallel CDN probes, honors guard downgrades, and releases cancelled consumers', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	try {
++		for (const guarded of [false, true]) {
++			const ranges = [0, 32].map((offset) => ({ offset, length: 1, fileSize: 33 }));
++			const ready = Promise.withResolvers<void>();
++			let attempts = 0;
++			const source = httpSource('/release/', async (_url, init) => {
++				const range = new Headers(init.headers).get('range')!;
++				if (range.includes(',')) {
++					attempts++;
++					await ready.promise;
++					return new Response(null, { status: 416 });
++				}
++				const at = Number(range.split('=')[1].split('-')[0]);
++				return new Response(Uint8Array.of(at), {
++					status: 206, headers: { 'content-range': 'bytes ' + at + '-' + at + '/33' },
++				});
++			}, undefined, 48, { parallelProbe: true });
++			if (guarded) source.limitRequests?.(8);
++			const work = Promise.all(Array.from({ length: 9 }, () => source.readRanges('assets.czar', ranges)));
++			const cancel = new AbortController();
++			const late = source.readRanges('assets.czar', ranges, cancel.signal);
++			cancel.abort();
++			await assert.rejects(late, { name: 'AbortError' });
++			assert.equal(attempts, guarded ? 1 : 4);
++			ready.resolve();
++			for (const pair of await work) assert.deepEqual(pair.map((p) => p[0]), [0, 32]);
++			assert.equal(attempts, guarded ? 1 : 4);
++		}
++	} finally {
++		if (previous) Object.defineProperty(globalThis, 'location', previous);
++		else Reflect.deleteProperty(globalThis, 'location');
++	}
++});
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 9dac1247..592149f7 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -365,7 +365,7 @@ export const preloadPackage = async (source: PackageSource, signal: AbortSignal)
+  * @param fetcher host transport for both whole files and byte ranges
+  * @param release identity from a trusted immutable catalog, allowing public CDN range reuse
+  * @param limit simultaneous response bodies allowed by the delivery host
+- * @param options allow interrupted CDN shard reads to resume when a strong ETag is available
++ * @param options opt in to strong-ETag resume or a bounded first wave on a known multipart host
+  * @returns a source issuing one HTTP range request per read, or per several where the server answers
+  *   multi-range requests
+  */
+@@ -374,7 +374,7 @@ export const httpSource = (
+ 	fetcher: (url: URL, init: RequestInit, range?: Pick<ByteRange, 'content'>) => Promise<Response> = fetch,
+ 	release?: { generation: string; coreSha256?: string; bootSha256?: string },
+ 	limit: 4 | 8 | 32 | 48 | 96 = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8,
+-	options: { resumeByETag?: boolean } = {},
++	options: { resumeByETag?: boolean; parallelProbe?: boolean } = {},
+ ): PackageSource => {
+ 	const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+ 	const pinned = release && /^[a-f0-9]{32}$/.test(release.generation);
+@@ -408,11 +408,12 @@ export const httpSource = (
+ 	/**
+ 	 * whether the server answers a request for several ranges with one part each. some hosts answer with the
+ 	 * whole file, one range or an error instead, and a cross-origin one that doesn't allow the header fails the
+-	 * request: let one probe settle it, then periodically recheck a refusal
++	 * request. Probe once on unknown hosts. A known multipart CDN can overlap its first four real reads,
++	 * without extra capability requests or bypassing the body limit. Periodically recheck a refusal.
+ 	 */
+ 	let multiRange: 'untried' | 'answered' | 'refused' = 'untried';
+ 	let refresh = 0;
+-	let probe: Promise<void> | undefined;
++	let probe: (PromiseWithResolvers<void> & { pending: number }) | undefined;
+ 	// Reserve one FIFO slot per response body, including the capability probe.
+ 	// A resume keeps its slot. A refused batch must release it before single reads.
+ 	const waiting: (() => void)[] = [];
+@@ -536,9 +537,9 @@ export const httpSource = (
+ 			if (ranges.length < 2) {
+ 				return single();
+ 			}
+-			while (probe) {
++			while (probe && probe.pending >= (options.parallelProbe && capacity > 8 ? 4 : 1)) {
+ 				// oxlint-disable-next-line no-await-in-loop -- a cancelled probe can be replaced
+-				await waitForProbe(probe, signal);
++				await waitForProbe(probe.promise, signal);
+ 				signal?.throwIfAborted();
+ 			}
+ 			if (multiRange === 'refused') {
+@@ -547,15 +548,16 @@ export const httpSource = (
+ 				}
+ 				multiRange = 'untried';
+ 			}
+-			const checking = multiRange === 'untried' ? Promise.withResolvers<void>() : null;
+-			if (checking) {
+-				probe = checking.promise;
+-			}
++			const checking = multiRange === 'untried'
++				? (probe ??= { ...Promise.withResolvers<void>(), pending: 0 }) : null;
++			if (checking) checking.pending++;
+ 			const releaseProbe = () => {
+-				if (checking && probe === checking.promise) {
+-					probe = undefined;
+-					checking.resolve();
+-				}
++				if (!checking || probe !== checking) return;
++				// A cancellation must not release the entire queue while
++				// another response can still settle the capability check.
++				if (--checking.pending > 0 && multiRange === 'untried') return;
++				probe = undefined;
++				checking.resolve();
+ 			};
+ 			const multipart = async () => {
+ 				const response = await fetcher(
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 04edb3e4..55385372 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -570,10 +570,16 @@ export class StreamManager {
+ 	 */
+ 	update(textures: Pick<TextureStore, 'coarseAnchor'>): void {
+ 		if (this.visibility.cruising) this.#openingRequests = 0;
+-		if (this.#openingRequests && this.#rangeWindow && this.visibility.pending &&
+-			this.stats.downloadedBytes >= this.#rangeWindow.foreground && this.#deliveryRate >= 16 * 2 ** 20 &&
+-			this.#fetched.size < 64 && this.#uploadingBytes < this.options.uploadBytesPerFrame) {
+-			this.visibility.refineEarly();
++		if (this.#openingRequests && this.#rangeWindow && this.visibility.pending) {
++			// Interiors often exhaust the first wave before reaching even one
++			// full byte window. Only advance with little work still upstream.
++			if (!this.#queued.size && this.stats.downloadedBytes >= 2 ** 21 && this.#fetching < 12 &&
++				this.#decodingBytes < 2 ** 21 && this.#uploadingBytes < 2 ** 21 && this.#fetched.size < 12) {
++				this.visibility.refineEarly(true);
++			} else if (this.stats.downloadedBytes >= this.#rangeWindow.foreground && this.#deliveryRate >= 16 * 2 ** 20 &&
++				this.#fetched.size < 64 && this.#uploadingBytes < this.options.uploadBytesPerFrame) {
++				this.visibility.refineEarly(false);
++			}
+ 		}
+ 		this.#cancelStale();
+ 		if (this.#refill !== undefined) {
+@@ -781,7 +787,7 @@ export class StreamManager {
+ 		const minimum = window?.detail ?? REQUEST_BYTES * 3;
+ 		if (!this.#openingRequests) return minimum;
+ 		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
+-		const target = Math.max(1.3 * this.stats.downloadedBytes / seconds, this.#deliveryRate * 0.5);
++		const target = Math.max(1.3 * this.stats.downloadedBytes / seconds, this.#deliveryRate * 0.9);
+ 		const ceiling = window?.burst ?? this.#openingRequests * 384 * 1024;
+ 		return Math.max(minimum, Math.min(ceiling, target));
+ 	}
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 6e656daf..531fe735 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -53,8 +53,8 @@ export class StreamVisibility {
+ 	#foregroundTimeout: number;
+ 
+ 	/** Stop deferring detail when a fast link and the decoders have cleared the first wave. */
+-	refineEarly(): void {
+-		this.#foregroundTimeout = Math.min(this.#foregroundTimeout, 680);
++	refineEarly(drained: boolean): void {
++		this.#foregroundTimeout = Math.min(this.#foregroundTimeout, drained ? 400 : 680);
+ 	}
+ 	#farthest = Infinity;
+ 	#firstOpening = 0;

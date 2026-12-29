@@ -1,8 +1,8 @@
-diff --git a/packages/extractor/src/commands/player-ground.ts b/packages/extractor/src/commands/player-ground.ts
+diff --git a/apps/noclip/packer/src/commands/player-ground.ts b/apps/noclip/packer/src/commands/player-ground.ts
 new file mode 100644
-index 00000000..37f30e85
+index 0000000..0037e6f
 --- /dev/null
-+++ b/packages/extractor/src/commands/player-ground.ts
++++ b/apps/noclip/packer/src/commands/player-ground.ts
 @@ -0,0 +1,403 @@
 +import { createHash } from 'node:crypto';
 +/* oxlint-disable no-await-in-loop -- retain one selected collision export at a time */
@@ -11,13 +11,13 @@ index 00000000..37f30e85
 +import { parseArgs, isDeepStrictEqual } from 'node:util';
 +import { serialize } from 'node:v8';
 +
-+import { isObject, numberField, objectField, stringField } from '@endfield-noclip/formats/unity/values';
++import { isObject, numberField, objectField, stringField } from '@endfield/formats/unity/values';
 +
 +import { buildGroundTiles, type TileBuildResult } from '@opendfieldmap/ganglia/build';
 +import type { CollisionExport, Header } from '@opendfieldmap/ganglia/scene-pack';
 +
-+import { parseInteger } from '../cli/helpers.ts';
-+import { withContext } from '../context.ts';
++import { parseInteger } from '@endfield/cli/helpers';
++import { withContext } from '@endfield/install/context';
 +import {
 +	collisionGeometry,
 +	walkableCollisionIndices,
@@ -407,11 +407,11 @@ index 00000000..37f30e85
 +};
 +
 +export const run = (args: string[]) => buildPlayerGround(args);
-diff --git a/packages/extractor/src/commands/player-scene.ts b/packages/extractor/src/commands/player-scene.ts
+diff --git a/apps/noclip/packer/src/commands/player-scene.ts b/apps/noclip/packer/src/commands/player-scene.ts
 new file mode 100644
-index 00000000..fefefd30
+index 0000000..fefefd3
 --- /dev/null
-+++ b/packages/extractor/src/commands/player-scene.ts
++++ b/apps/noclip/packer/src/commands/player-scene.ts
 @@ -0,0 +1,77 @@
 +import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 +import { dirname, join, resolve } from 'node:path';

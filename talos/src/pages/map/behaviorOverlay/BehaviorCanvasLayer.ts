@@ -2,6 +2,10 @@ import { ensureMapPane } from '@/services/map/panes';
 import L from 'leaflet';
 import styles from './BehaviorCanvasLayer.module.scss';
 import {
+    behaviorFlow,
+    behaviorHighlightRatio,
+    behaviorRevealProgress,
+    behaviorTimelineScale,
     emptyBehaviorScene,
     wallStroke,
     wallScreenSegment,
@@ -10,7 +14,7 @@ import {
     type BehaviorScene,
     type BehaviorColorRole,
     type MapPoint,
-} from '@/pages/map/behaviorOverlay/behaviorScene';
+} from '@/services/map/behaviorScene';
 import {
     buildProjectedCurves,
     cubicBetween,
@@ -18,18 +22,8 @@ import {
     type ProjectedCubic,
 } from '@/pages/map/behaviorOverlay/cubicSpline';
 
-/** Maximum total duration of a serial reveal timeline, in milliseconds. */
-const MAX_ANIMATION_DURATION = 9000;
-/** Duration of one directional highlight loop, in milliseconds. */
-const FLOW_CYCLE_DURATION = 1550;
 /** Target length of each independently shaded flow segment, in CSS pixels. */
 const FLOW_PIECE_LENGTH = 12;
-/** Minimum directional-highlight length in root `rem` units. */
-const FLOW_HIGHLIGHT_MIN_REM = 1;
-/** Maximum directional-highlight length in root `rem` units. */
-const FLOW_HIGHLIGHT_MAX_REM = 2.5;
-/** Maximum fraction of the complete route occupied by the highlight. */
-const FLOW_HIGHLIGHT_MAX_RATIO = 0.15;
 /** Number of color stops between the endpoints of each flow segment. */
 const FLOW_GRADIENT_SAMPLE_COUNT = 5;
 /** Canvas padding around each viewport edge as a fraction of viewport size. */
@@ -38,10 +32,6 @@ const CANVAS_VIEW_PADDING_RATIO = 0.2;
 const MIN_DRAWABLE_LENGTH = 1e-4;
 /** Denominator floor used for stable segment interpolation. */
 const LENGTH_DIVISOR_EPSILON = 1e-6;
-/** Fraction of highlight length used for the full-intensity center. */
-const FLOW_HIGHLIGHT_CORE_RATIO = 0.15;
-/** Fraction of highlight length used for each smooth transition shoulder. */
-const FLOW_HIGHLIGHT_SHOULDER_RATIO = 0.35;
 
 export type BehaviorCanvasLayer = L.Layer & {
     /** Replace the rendered scene and configure reveal/flow animation state. */
@@ -228,8 +218,8 @@ export const createBehaviorCanvasLayer = (
     ): string => {
         const wrapped = ((routePercent - phase + 1.5) % 1) - 0.5;
         const distanceFromCenter = Math.abs(wrapped);
-        const shoulder = highlightRatio * FLOW_HIGHLIGHT_SHOULDER_RATIO;
-        const core = highlightRatio * FLOW_HIGHLIGHT_CORE_RATIO;
+        const shoulder = highlightRatio * behaviorFlow.shoulder;
+        const core = highlightRatio * behaviorFlow.core;
         const intensity =
             distanceFromCenter <= core
                 ? 1
@@ -289,19 +279,9 @@ export const createBehaviorCanvasLayer = (
         const activeContext = context;
         const base = parseColor(baseColor);
         const highlight = parseColor(palette.flow);
-        const highlightLength = Math.min(
-            projection.totalLength,
-            Math.max(
-                remInPixels * FLOW_HIGHLIGHT_MIN_REM,
-                Math.min(
-                    remInPixels * FLOW_HIGHLIGHT_MAX_REM,
-                    projection.totalLength * FLOW_HIGHLIGHT_MAX_RATIO,
-                ),
-            ),
-        );
-        const highlightRatio = highlightLength / projection.totalLength;
+        const highlightRatio = behaviorHighlightRatio(projection.totalLength, remInPixels);
         const phase =
-            ((((now - flowStartedAt) / FLOW_CYCLE_DURATION) % 1) + 1) % 1;
+            ((((now - flowStartedAt) / behaviorFlow.cycle) % 1) + 1) % 1;
         projection.flowPieces?.forEach(({ curve, start: localStart, end, path }) => {
             const localEnd = Math.min(end, target - curve.startLength);
             if (localEnd <= localStart + MIN_DRAWABLE_LENGTH) return;
@@ -525,20 +505,7 @@ export const createBehaviorCanvasLayer = (
             ? (now - startedAt) / timelineScale
             : Number.POSITIVE_INFINITY;
         scene.lines.forEach((line, index) => {
-            const lineProgress = animationActive
-                ? 1 -
-                  Math.pow(
-                      1 -
-                          Math.max(
-                              0,
-                              Math.min(
-                                  1,
-                                  (elapsed - line.delay) / line.duration,
-                              ),
-                          ),
-                      3,
-                  )
-                : 1;
+            const lineProgress = behaviorRevealProgress(elapsed, line.delay, line.duration);
             const projection = projectedLines[index];
             if (projection) drawLine(line, projection, lineProgress, now);
         });
@@ -841,11 +808,7 @@ export const createBehaviorCanvasLayer = (
         animationActive = animate && nextScene.lines.length > 0;
         flowActive =
             showFlow && nextScene.lines.some((line) => line.flow === true);
-        timelineScale =
-            animationActive &&
-            nextScene.timelineDuration > MAX_ANIMATION_DURATION
-                ? MAX_ANIMATION_DURATION / nextScene.timelineDuration
-                : 1;
+        timelineScale = behaviorTimelineScale(nextScene.timelineDuration);
         startedAt = performance.now();
         flowStartedAt = startedAt;
         animationEndAt = animationActive

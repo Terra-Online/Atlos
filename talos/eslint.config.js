@@ -6,7 +6,10 @@ import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
 
 const tsFiles = ['**/*.{ts,tsx,mts,cts}'];
-const browserFiles = ['src/**/*.{js,jsx,mjs,ts,tsx}', 'apps/*/src/**/*.{js,jsx,mjs,ts,tsx}', 'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}'];
+const browserFiles = [
+  'src/**/*.{js,jsx,mjs,ts,tsx}', 'apps/*/src/**/*.{js,jsx,mjs,ts,tsx}',
+  'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}',
+];
 
 export default [
   {
@@ -17,6 +20,7 @@ export default [
       // Ganglia owns its stricter native TypeScript lint configuration.
       'packages/ganglia/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
+      'apps/layers/.dial-runtime/**', '.local/**',
     ],
   },
   {
@@ -48,7 +52,7 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.{js,mjs,cjs}', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
+    files: ['scripts/**/*.{js,mjs,cjs}', 'apps/layers/scripts/**/*.mjs', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
     languageOptions: {
       globals: globals.node,
     },
@@ -99,10 +103,19 @@ export default [
       }],
     },
   },
+  // Espree in ESLint 9.22 lacks explicit resource management syntax.
+  { files: ['apps/layers/scripts/{extract,region}/*.mjs'], languageOptions: { parser: tseslint.parser } },
   ...['intel', 'user-hub', 'world'].map((app) => ({
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
     languageOptions: { parserOptions: { project: [`./apps/${app}/tsconfig.json`, ...(app === 'world' ? ['./apps/world/tsconfig.worker.json'] : [])] } },
   })),
+  { files: ['apps/layers/src/**/*.{ts,tsx}', 'apps/layers/vite.config.ts'], languageOptions: { parserOptions: { project: ['./apps/layers/tsconfig.json'] } } },
+  // The Node harness loads browser modules through runtime stubs outside the app's TS project.
+  { ...tseslint.configs.disableTypeChecked, files: ['apps/layers/test/**/*.ts'], languageOptions: {
+    ...tseslint.configs.disableTypeChecked.languageOptions, globals: globals.node,
+  } },
+  { ...tseslint.configs.disableTypeChecked, files: ['functions/**/*.ts'] },
+  { files: ['functions/**/*.ts'], languageOptions: { globals: { ...globals.worker, HTMLRewriter: 'readonly' } } },
   ...['oem-relink', 'oem-search'].map((worker) => ({
     files: [`${worker}/src/**/*.{ts,tsx}`],
     languageOptions: {

@@ -1,0 +1,113 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index e7097b51..e448f6a8 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -429,3 +429,29 @@ it('only postpones departing meshes, expires a bad prediction and ignores a came
+ 	tick(310, -2);
+ 	assert.equal(v.departing(9, -25, 0, 80, 2), false);
+ });
++it('keeps the skydome out of the first cabin transfer when no surface has arrived yet', () => {
++	const camera = new Camera();
++	const visibility = new StreamVisibility('base01_lv001', 1050);
++	const gap = (time: number) => {
++		const frame = sample(camera, time);
++		frame.depth.fill(0);
++		return frame;
++	};
++	const tick = (now: number, depth: DepthSample | null, textured: boolean) =>
++		visibility.update(camera, depth, true, now, undefined, undefined, 1, textured);
++	tick(0, null, false);
++	tick(2300, null, false);
++	assert.equal(visibility.pending, false);
++	assert.equal(visibility.skyVisible, false);
++	tick(2800, gap(2790), false);
++	tick(3120, gap(3110), false);
++	assert.equal(visibility.skyVisible, false);
++	tick(5040, gap(5030), true);
++	assert.equal(visibility.skyVisible, false);
++	tick(5320, sample(camera, 5310), true);
++	assert.equal(visibility.skyVisible, false);
++	// A genuine window becomes eligible even if the detail queue is still full.
++	tick(6700, gap(6690), true);
++	tick(7000, gap(6990), true);
++	assert.equal(visibility.skyVisible, true);
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index c8287921..ba42792e 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -48,6 +48,7 @@ export class StreamVisibility {
+ 	/** A turn invalidated the last test of the skydome against uncovered pixels. */
+ 	skyDiscPending = false;
+ 	#firstSky = -1;
++	#firstSurface = Infinity;
+ 	#lastSky = -Infinity;
+ 	#sample: DepthSample | null = null;
+ 	#receivedAt = -Infinity;
+@@ -145,6 +146,7 @@ export class StreamVisibility {
+ 	 * @param shadows light-space basis and fitted layer spheres when directional shadows are enabled
+ 	 * @param revision content revision when using asynchronous feedback
+ 	 * @param aspect output aspect for predicting the overlap of consecutive views
++	 * @param textured whether a previous draw had any textured geometry
+ 	 */
+ 	update(
+ 		camera: Camera,
+@@ -154,6 +156,7 @@ export class StreamVisibility {
+ 		shadows?: ShadowLayerVolumes,
+ 		revision?: number,
+ 		aspect?: number,
++		textured = true,
+ 	): void {
+ 		if (camera.fovY !== this.#fovY) {
+ 			this.lastZoom = camera.fovY < this.#fovY && camera.detailZoom > 1 ? now : -Infinity;
+@@ -233,13 +236,19 @@ export class StreamVisibility {
+ 		this.skyDiscPending = this.flyby && depth !== undefined &&
+ 			now - this.#lastValid < MAX_AGE_MS + SKY_CONFIRM_MS;
+ 		const age = now - this.#start;
++		// The network can take longer to deliver the first cabin wall than
++		// the entire sky confirmation window. Start that grace period on
++		// actual geometry, without stalling the rest of the stream.
++		if (textured && this.#firstSurface === Infinity) this.#firstSurface = now;
++		const cabinLoading = this.#ship && busy && !this.cruising && !this.#settled &&
++			this.#lastSky === -Infinity && depth !== undefined && now - this.#firstSurface < FOREGROUND_MS;
+ 		const waiting = !this.#settled && (age < FIRST_SAMPLE_MS || (busy && age < FOREGROUND_MS));
+ 		if (!depth || depth.time < this.#depthAfter || now - depth.time > MAX_AGE_MS) {
+ 			this.#sample = null;
+ 			this.pending = depth !== undefined && waiting;
+ 			this.#firstSky = -1;
+ 			this.skyVisible =
+-				!this.pending && (depth === undefined || now - this.#lastValid > SKY_CONFIRM_MS || this.skyVisible);
++				!cabinLoading && !this.pending && (depth === undefined || now - this.#lastValid > SKY_CONFIRM_MS || this.skyVisible);
+ 			return;
+ 		}
+ 		const matrix = depth.matrix;
+@@ -260,7 +269,7 @@ export class StreamVisibility {
+ 			this.#firstSky = -1;
+ 			// A turn makes occlusion inconclusive, but very short gaps should
+ 			// not immediately fetch the sky when turning inside a building.
+-			if (now - this.#lastValid > SKY_CONFIRM_MS) {
++			if (!cabinLoading && now - this.#lastValid > SKY_CONFIRM_MS) {
+ 				this.skyVisible = true;
+ 			}
+ 			return;
+@@ -313,7 +322,7 @@ export class StreamVisibility {
+ 			}
+ 			// Traversals can reuse a depth readback for several frames. Count
+ 			// actual sky coverage, with a fallback if the readback stops advancing.
+-			if (!this.pending && (depth.time - this.#firstSky >= SKY_CONFIRM_MS ||
++			if (!cabinLoading && !this.pending && (depth.time - this.#firstSky >= SKY_CONFIRM_MS ||
+ 				now - this.#receivedAt >= SKY_CONFIRM_MS)) {
+ 				// A missing cabin roof can expose most of the frame. Outdoors
+ 				// only suppress narrow gaps behind a still-loading wall. Never
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index c5a3d367..4fe7fb8e 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -127,6 +127,7 @@ export class Traversal {
+ 			settings.shadows ? renderer.shadows.volumes : undefined,
+ 			mips !== null || depth !== undefined ? stream.version : undefined,
+ 			targets.outputWidth / targets.outputHeight,
++			meshes.texturedDraws > 0,
+ 		);
+ 		if (opening && !stream.visibility.pending && !stream.visibility.cruising && mips && !input.showBounds) {
+ 			// Do not refine distant surfaces that only showed through a missing wall.

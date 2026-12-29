@@ -35,6 +35,19 @@ export const docsLink = (locale: string | undefined, key: DocsKey): string => (
     `${DOCS_BASE}/${docsLocale(locale)}/docs/${DOCS[key]}`
 );
 
+const HEATMAP_PRIVACY_ANCHORS: Record<DocsLocale, string> = {
+    en: 'community-heatmap',
+    'zh-cn': '社区热力图',
+    'zh-hk': '社群熱力圖',
+    ja: 'コミュニティヒートマップ',
+    ko: '커뮤니티-히트맵',
+    ru: 'тепловая-карта-сообщества',
+};
+
+export function heatmapDocsLink(locale?: string): string {
+    return `${docsLink(locale, 'privacy')}#${HEATMAP_PRIVACY_ANCHORS[docsLocale(locale)]}`;
+}
+
 export const docsLinks = (locale?: string): Record<DocsKey, string> => (
     Object.fromEntries(
         Object.keys(DOCS).map((key) => [key, docsLink(locale, key as DocsKey)]),

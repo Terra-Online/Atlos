@@ -1,0 +1,351 @@
+diff --git a/apps/noclip/packer/src/commands/oem-web.ts b/apps/noclip/packer/src/commands/oem-web.ts
+index 00b86c80..09e3ba6f 100644
+--- a/apps/noclip/packer/src/commands/oem-web.ts
++++ b/apps/noclip/packer/src/commands/oem-web.ts
+@@ -24,7 +24,9 @@ import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
+ 
+ import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
++import { externalTextures } from '../external-textures.ts';
+ import { checkBoot, writeBoot } from './oem-boot.ts';
+ import { viewState, writeJson } from './oem-release.ts';
+ import { writeSharedAssets } from './shared-assets.ts';
++import { limitMaterialMips, opaqueMaps } from './valley-materials.ts';
+ 
+ /* oxlint-disable no-await-in-loop -- bounded memory and sequential staging of immutable scene data */
+@@ -34,5 +36,5 @@ export const summary = 'pool matching scene assets and flatten optional texture
+ export const usage = 'usage: oem-web <preview-release> -o <releases>';
+ 
+-const loadScene = async (root: string, catalog: Catalog, scene: string) => {
++const loadScene = async (root: string, catalog: Catalog, scene: string, compactMaterials: boolean) => {
+ 	const entry = catalog.packages[scene];
+ 	if (!entry.coreSha256 || !entry.bootSha256 || entry.path !== 'packages/' + scene + '/' ||
+@@ -58,5 +60,6 @@ const loadScene = async (root: string, catalog: Catalog, scene: string) => {
+ 	const blobs = decodeBlobTable(members.get(CORE_PATHS.blobs)!);
+ 	manifest.requiredFeatures = [SHARED_ASSETS];
+-	if (layerKinds.some(kind => info[kind])) {
++	const hasLayers = layerKinds.some(kind => info[kind]);
++	if (hasLayers || compactMaterials) {
+ 		const table = decodeTextureTable(zstdDecompressSync(members.get(CORE_PATHS.textures)!));
+ 		for (const kind of layerKinds) {
+@@ -69,5 +72,16 @@ const loadScene = async (root: string, catalog: Catalog, scene: string) => {
+ 			manifest.archives.push({ role: 'assets', tile: null, name, dataOffset, size });
+ 		}
+-		manifest.requiredFeatures.push(AUTHORED_AVIF);
++		if (hasLayers) manifest.requiredFeatures.push(AUTHORED_AVIF);
++		if (compactMaterials) {
++			if (scene !== 'map01') throw new Error('Compact material edition requires map01');
++			const unpack = (key: string) => zstdDecompressSync(members.get(key)!);
++			const protectedIds = externalTextures(
++				JSON.parse(unpack(CORE_PATHS.environment).toString()),
++				members.has(CORE_PATHS.water) ? JSON.parse(unpack(CORE_PATHS.water).toString()) : undefined,
++				members.has(CORE_PATHS.cloth) ? unpack(CORE_PATHS.cloth) : undefined,
++			);
++			const maps = opaqueMaps(JSON.parse(unpack(CORE_PATHS.materials).toString()), protectedIds);
++			limitMaterialMips(table, blobs, maps);
++		}
+ 		const entries = Array.from({ length: table.count }, (_, id) => table.entry(id)!);
+ 		members.set(CORE_PATHS.textures, zstdCompressSync(encodeTextureTable(table.samplers, entries)));
+@@ -189,4 +203,5 @@ export const packWeb = async (
+ 	read: (path: string) => Promise<unknown>,
+ 	recompress = false,
++	compactMaterials = false,
+ ) => {
+ 	if (!isCatalog(catalog) || catalog.framing?.version !== 7 || !Object.keys(catalog.packages).length) {
+@@ -195,5 +210,5 @@ export const packWeb = async (
+ 	const scenes = new Map<string, Scene>();
+ 	for (const name of Object.keys(catalog.packages)) {
+-		scenes.set(name, await loadScene(root, catalog, name));
++		scenes.set(name, await loadScene(root, catalog, name, compactMaterials));
+ 	}
+ 	await mkdir(output, { recursive: true });
+diff --git a/apps/noclip/packer/src/commands/shared-assets.test.ts b/apps/noclip/packer/src/commands/shared-assets.test.ts
+index 63917f46..e2469c7e 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.test.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.test.ts
+@@ -134,6 +134,7 @@ it('retains every sampled BC7 mip in a legacy Dijiang wave array, including the
+ 		depthOrArrayLayers: 2, mipCount: 3, sampler: 0, pieces: [{ blob: 0, firstLevel: 0, levelCount: 3 }],
+ 	};
+-	const testCase = async (name: string, large: number, shared = false, recompress = true) => {
++	const testCase = async (name: string, large: number, shared = false, recompress = true, id = 'base01_lv001') => {
+ 		const a = structuredClone(input);
++		a.manifest.scene.id = id;
+ 		const config = (layer: number) => ({ values: { smallWaveNormalType: 0, largeWaveNormalType: layer } });
+ 		const water = { global: { normalMaps: 0, sectors: [] }, configs: [config(0), config(large)] };
+@@ -161,4 +162,6 @@ it('retains every sampled BC7 mip in a legacy Dijiang wave array, including the
+ 	};
+ 	assert.deepEqual(await testCase('one', 0), Buffer.concat([block(64, 1), block(16, 3), block(16, 5)]));
++	assert.deepEqual(await testCase('valley', 0, false, true, 'map01'), Buffer.concat([block(64, 1), block(16, 3), block(16, 5)]));
++	assert.deepEqual(await testCase('river', 1, false, true, 'map01'), raw);
+ 	assert.deepEqual(await testCase('hidden', 1), raw);
+ 	assert.deepEqual(await testCase('shared', 0, true), raw);
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+index 2f3abd6b..1a0c673f 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -43,8 +43,8 @@ interface SourceBlob extends BlobRecord {
+ 
+ // The extractor already limits new water arrays to their referenced layers.
+-// An older Dijiang export predates that rule. Its -5 bias can require the
++// Older ship and Valley exports predate that rule. A -5 bias can require the
+ // finest mip, so keep every authored block of the sampled layer instead.
+ const trimWaveArray = (scene: Scene, blobs: SourceBlob[]): Buffer | undefined => {
+-	if (scene.manifest.scene.id !== 'base01_lv001') return;
++	if (scene.manifest.scene.id !== 'base01_lv001' && scene.manifest.scene.id !== 'map01') return;
+ 	const water = scene.members?.get(CORE_PATHS.water);
+ 	const textures = scene.members?.get(CORE_PATHS.textures);
+@@ -257,5 +257,5 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+  * @param root fresh staging directory, with no existing shared directory
+  * @param scenes source directories and owned tables with delivery layers already applied
+- * @param recompress try denser Zstd texture frames and trim provably unused Dijiang wave layers
++ * @param recompress try denser Zstd texture frames and trim provably unused wave layers
+  * @throws {Error} on missing or inconsistent input, a changed member or an output collision
+  */
+diff --git a/apps/noclip/packer/src/commands/valley-materials.test.ts b/apps/noclip/packer/src/commands/valley-materials.test.ts
+new file mode 100644
+index 00000000..0ed621ca
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/valley-materials.test.ts
+@@ -0,0 +1,50 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++import type { BlobRecord } from '@endfield/noclip-format/blob-table';
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
++import type { ReadyTexture } from '@endfield/noclip-format/textures';
++import { limitMaterialMips } from './valley-materials.ts';
++
++const image: ReadyTexture = {
++	status: 'ready', kind: '2d', format: 'bc7-rgba-unorm-srgb', width: 4096, height: 2048,
++	depthOrArrayLayers: 1, mipCount: 13, sampler: 0,
++	pieces: [
++		{ blob: 0, firstLevel: 3, levelCount: 10 },
++		{ blob: 1, firstLevel: 2, levelCount: 1 },
++		{ blob: 2, firstLevel: 1, levelCount: 1 },
++		{ blob: 3, firstLevel: 0, levelCount: 1 },
++	],
++};
++const fixture = (entries: ReadyTexture[]) => {
++	const table = decodeTextureTable(encodeTextureTable([{
++		addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
++		magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 1, mipBias: 0,
++	}], entries));
++	const blobs: BlobRecord[] = image.pieces.map(({ blob }) => ({
++		kind: BlobKind.Texture, codec: BlobCodec.Zstd, archive: 1, offset: blob * 128,
++		length: 64 + blob, rawLength: 2 ** (18 + 2 * blob),
++	}));
++	return { table, blobs };
++};
++
++it('keeps authored Valley mip payloads, rebases the tail, and retains ids for boot offsets', () => {
++	const { table, blobs } = fixture([image]);
++	const [tail, top] = structuredClone(blobs);
++	limitMaterialMips(table, blobs, new Set([0]));
++	assert.deepEqual(table.entry(0), {
++		...image, width: 1024, height: 512, mipCount: 11, droppedMips: 2,
++		pieces: [{ blob: 0, firstLevel: 1, levelCount: 10 }, { blob: 1, firstLevel: 0, levelCount: 1 }],
++	});
++	assert.deepEqual(blobs, [tail, top, top, top]);
++});
++
++it('does not reassign a shared mip or remove an entire packed tail', () => {
++	for (const input of [[image, image], [{ ...image, pieces: [{ blob: 0, firstLevel: 0, levelCount: 13 }] }]]) {
++		const { table, blobs } = fixture(input);
++		const before = structuredClone(blobs);
++		limitMaterialMips(table, blobs, new Set([0]));
++		assert.deepEqual(table.entry(0), input[0]);
++		assert.deepEqual(blobs, before);
++	}
++});
+diff --git a/apps/noclip/packer/src/commands/valley-materials.ts b/apps/noclip/packer/src/commands/valley-materials.ts
+new file mode 100644
+index 00000000..5cea8e76
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/valley-materials.ts
+@@ -0,0 +1,62 @@
++import type { BlobRecord } from '@endfield/noclip-format/blob-table';
++import { BlobKind } from '@endfield/noclip-format/blobs';
++import { CORE_ARCHIVE_INDEX } from '@endfield/noclip-format/manifest';
++import type { MaterialTable } from '@endfield/noclip-format/materials';
++import type { TextureTable } from '@endfield/noclip-format/texture-table';
++
++import { Slot } from '../../../viewer/src/looks/look.ts';
++import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
++
++/** A shared input stays full size if even one draw uses it for a special surface or alpha test. */
++export function opaqueMaps(materials: MaterialTable, excluded: Set<number>): Set<number> {
++	const allowed = new Set<number>();
++	for (const [index, look] of materialLooks(materials).entries()) {
++		if (look.volumeTexture !== null) excluded.add(look.volumeTexture);
++		const m = materials.entries[index];
++		const plain = m.status === 'ready' && m.motion === null && m.surface.kind === 'lit' &&
++			m.surface.alphaClip === null && m.surface.blend === 'opaque' && look.queue === 'opaque' &&
++			!m.surface.emission && !m.surface.foliage && !m.surface.vertexOffset;
++		for (const [slot, id] of look.textures.entries()) {
++			if (id === null) continue;
++			const eligible = plain && (slot === Slot.Base || slot === Slot.Normal || slot === Slot.Mask || slot === Slot.TriMask);
++			(eligible ? allowed : excluded).add(id);
++		}
++	}
++	return allowed.difference(excluded);
++}
++
++/**
++ * Rebase the Valley edition's ordinary material maps onto their own 1K mip. This changes
++ * resolution, never the encoding or channel data in a retained mip. Do not split a packed tail.
++ * The scene and its blob table are private copies made by the web packer.
++ */
++export function limitMaterialMips(table: TextureTable, blobs: BlobRecord[], allowed: Set<number>): void {
++	const uses = new Uint32Array(blobs.length);
++	for (let id = 0; id < table.count; id++) {
++		for (let i = 0; i < table.pieceCount(id); i++) uses[table.pieceBlob(id, i)]++;
++	}
++	for (const id of allowed) {
++		const entry = table.entry(id);
++		if (entry?.status !== 'ready' || entry.kind !== '2d') continue;
++		const side = Math.max(entry.width, entry.height);
++		if (side <= 1024) continue;
++		const skip = Math.ceil(Math.log2(side / 1024));
++		const cut = entry.pieces.findIndex(p => p.firstLevel < skip);
++		if (cut <= 0) continue;
++		const replacement = entry.pieces[cut - 1];
++		if (replacement.firstLevel !== skip || blobs[replacement.blob].archive === CORE_ARCHIVE_INDEX) continue;
++		const removed = entry.pieces.slice(cut);
++		if (removed.length !== skip || removed.some(({ blob, levelCount }) => levelCount !== 1 ||
++			uses[blob] !== 1 || blobs[blob].kind !== BlobKind.Texture || blobs[blob].archive === CORE_ARCHIVE_INDEX)) continue;
++
++		// Keep numeric ids stable across geometry and boot tables. Unused ids share the
++		// retained member's physical rank, so the packer omits the original bytes entirely.
++		for (const { blob } of removed) blobs[blob] = { ...blobs[replacement.blob] };
++		entry.pieces.length = cut;
++		for (const piece of entry.pieces) piece.firstLevel -= skip;
++		entry.width = Math.max(1, entry.width >> skip);
++		entry.height = Math.max(1, entry.height >> skip);
++		entry.mipCount -= skip;
++		entry.droppedMips = (entry.droppedMips ?? 0) + skip;
++	}
++}
+diff --git a/apps/noclip/packer/src/external-textures.ts b/apps/noclip/packer/src/external-textures.ts
+new file mode 100644
+index 00000000..e1c12aba
+--- /dev/null
++++ b/apps/noclip/packer/src/external-textures.ts
+@@ -0,0 +1,45 @@
++import { decodeClothTable } from '@endfield/noclip-format/cloth';
++import type { EnvironmentTable } from '@endfield/noclip-format/environment';
++import type { WaterTable } from '@endfield/noclip-format/water';
++
++/** Keep all levels and channels of texture inputs also used outside ordinary materials. */
++export const externalTextures = (env: EnvironmentTable, water?: WaterTable, cloth?: Uint8Array): Set<number> => {
++	const excluded = new Set<number>();
++	const protect = (...refs: (number | null | undefined)[]) => {
++		for (const id of refs) {
++			if (id != null) excluded.add(id);
++		}
++	};
++	if (cloth) protect(decodeClothTable(cloth).windNoiseTexture);
++	const rain = env.weather?.rain;
++	protect(env.flowNoise, env.weather?.snow?.snowflakeTex, rain?.sceneEffectRainTex,
++		rain?.rainWaveTex, rain?.verticalFlowTexture, rain?.rippleTexture,
++		rain?.rainSplashTexture, rain?.rainOcclusionSampleNoise);
++	const sections = env.sections;
++	for (const sky of sections.sky) protect(sky.reflectionMap, sky.skyboxCubeMap);
++	for (const fog of sections.volumetricFog) protect(fog.flowVLNoise3DTexture, fog.flowVLNoisePerturb3DTexture);
++	for (const cloud of sections.cloud) {
++		protect(cloud.cloudTexture, cloud.cloudFlowMap, cloud.lightShaftCloudMaskTexture, cloud.cloudShadowConfig.cloudShadowTexture);
++	}
++	for (const config of sections.celestial) {
++		protect(config.moonConfig.ring.planetRingMap);
++		for (const planet of [config.planetConfig, config.talosAlphaConfig]) {
++			const mat = planet.skydomeDrawer.drawMaterial;
++			protect(planet.ring.planetRingMap, mat?.mainTexture, mat?.emissiveTexture, mat?.ringTexture);
++		}
++		const advanced = config.advancedPlanetConfig.advancedPlanetMat;
++		if (advanced) protect(...Object.values(advanced.textures));
++	}
++	for (const stars of sections.star) protect(stars.skyBoxStarRangeMap, stars.nebulaMap);
++	for (const shadow of sections.shadow) protect(shadow.csmRampTexture);
++	for (const lut of sections.colorGrading) protect(lut.colorLookupTexture);
++	for (const flare of sections.lensFlare) {
++		for (const item of flare.lensFlareData?.elements ?? []) protect(item.lensFlareTexture);
++	}
++	const global = water?.global;
++	if (global) {
++		protect(global.normalMaps, global.flowMap, global.causticMap, global.rainMap);
++		for (const sector of global.sectors) protect(sector.texture);
++	}
++	return excluded;
++};
+diff --git a/apps/noclip/packer/src/prepare-colours.ts b/apps/noclip/packer/src/prepare-colours.ts
+index b41d0bd3..4ec8299a 100644
+--- a/apps/noclip/packer/src/prepare-colours.ts
++++ b/apps/noclip/packer/src/prepare-colours.ts
+@@ -11,7 +11,6 @@ import { encodeArchiveStream, fromUint8Array, openArchive, planArchive } from '@
+ import { decodeBlobTable } from '@endfield/noclip-format/blob-table';
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
+-import { decodeClothTable } from '@endfield/noclip-format/cloth';
++import { externalTextures } from './external-textures.ts';
+ import { terrainNormals } from '@endfield/noclip-format/colour-layer';
+-import type { WaterTable } from '@endfield/noclip-format/water';
+ import type { EnvironmentTable } from '@endfield/noclip-format/environment';
+ import {
+@@ -51,55 +50,12 @@ const materials: MaterialTable = JSON.parse((await unpack(CORE_PATHS.materials))
+ const looks = materialLooks(materials);
+ const allowed = new Set<number>();
+-const excluded = new Set<number>();
++const excluded = surfaces ? externalTextures(
++	JSON.parse((await unpack(CORE_PATHS.environment)).toString()),
++	archive.get(CORE_PATHS.water) ? JSON.parse((await unpack(CORE_PATHS.water)).toString()) : undefined,
++	archive.get(CORE_PATHS.cloth) ? await unpack(CORE_PATHS.cloth) : undefined,
++) : new Set<number>();
+ // Union channel requirements over every material reference. A layer
+ // coverage mask only reads red, but world-space parallax also reads GB.
+ const channels = new Map<number, number>();
+-if (surfaces) {
+-	// These consumers are absent from the material look table. A shared
+-	// texture must retain all of its original channels for them.
+-	const protect = (...refs: (number | null | undefined)[]) => {
+-		for (const id of refs) {
+-			if (id != null) excluded.add(id);
+-		}
+-	};
+-	if (archive.get(CORE_PATHS.cloth)) {
+-		protect(decodeClothTable(await unpack(CORE_PATHS.cloth)).windNoiseTexture);
+-	}
+-	const env: EnvironmentTable = JSON.parse((await unpack(CORE_PATHS.environment)).toString());
+-	const rain = env.weather?.rain;
+-	protect(env.flowNoise, env.weather?.snow?.snowflakeTex, rain?.sceneEffectRainTex,
+-		rain?.rainWaveTex, rain?.verticalFlowTexture, rain?.rippleTexture,
+-		rain?.rainSplashTexture, rain?.rainOcclusionSampleNoise);
+-	const sections = env.sections;
+-	for (const sky of sections.sky) protect(sky.reflectionMap, sky.skyboxCubeMap);
+-	for (const fog of sections.volumetricFog) protect(fog.flowVLNoise3DTexture, fog.flowVLNoisePerturb3DTexture);
+-	for (const cloud of sections.cloud) {
+-		protect(cloud.cloudTexture, cloud.cloudFlowMap, cloud.lightShaftCloudMaskTexture, cloud.cloudShadowConfig.cloudShadowTexture);
+-	}
+-	for (const config of sections.celestial) {
+-		protect(config.moonConfig.ring.planetRingMap);
+-		for (const planet of [config.planetConfig, config.talosAlphaConfig]) {
+-			const mat = planet.skydomeDrawer.drawMaterial;
+-			protect(planet.ring.planetRingMap, mat?.mainTexture, mat?.emissiveTexture, mat?.ringTexture);
+-		}
+-		const advanced = config.advancedPlanetConfig.advancedPlanetMat;
+-		if (advanced) protect(...Object.values(advanced.textures));
+-	}
+-	for (const stars of sections.star) protect(stars.skyBoxStarRangeMap, stars.nebulaMap);
+-	for (const shadow of sections.shadow) protect(shadow.csmRampTexture);
+-	for (const lut of sections.colorGrading) protect(lut.colorLookupTexture);
+-	for (const flare of sections.lensFlare) {
+-		for (const item of flare.lensFlareData?.elements ?? []) protect(item.lensFlareTexture);
+-	}
+-}
+-if (surfaces && archive.get(CORE_PATHS.water)) {
+-	const { global }: WaterTable = JSON.parse((await unpack(CORE_PATHS.water)).toString());
+-	if (global) {
+-		for (const id of [global.normalMaps, global.flowMap, global.causticMap, global.rainMap,
+-			...global.sectors.map(sector => sector.texture)]) {
+-			if (id !== null) excluded.add(id);
+-		}
+-	}
+-}
+ const sky = new Set<number>();
+ if (compact) {

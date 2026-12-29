@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { ViewportMarker } from '@/services/map/core/canvas/markerViewport';
 import { canvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
 import { SpatialClusterCache } from '@/services/map/core/canvas/spatialClusters';
+import { getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
 
 export interface CanvasClusterOptions extends L.LayerOptions {
   expandOnClick?: boolean;
@@ -11,10 +12,31 @@ export interface CanvasClusterOptions extends L.LayerOptions {
 }
 
 export class CanvasClusterMarker extends ViewportMarker {
+  private collectedCount: number;
+  get collected(): number { return this.collectedCount; }
+
   constructor(readonly group: CanvasClusterGroup, readonly children: readonly L.Marker[], position: L.LatLng, readonly key: string) {
     super(position, { keyboard: true, bubblingMouseEvents: false });
+    this.collectedCount = this.countCollected();
     this.options.icon = group.options.iconCreateFunction(this);
     this.on('click', () => group.expand(this));
+  }
+  override onAdd(map: L.Map): this {
+    // A cached zoom layout can return after its members' progress has changed.
+    this.syncCompletion();
+    return super.onAdd(map);
+  }
+  syncCompletion(): void {
+    const collected = this.countCollected();
+    if (this.collectedCount !== collected) {
+      this.collectedCount = collected;
+      this.setIcon(this.group.options.iconCreateFunction(this));
+    }
+    const completed = collected === this.children.length;
+    setMarkerState(this, { checked: completed, completed });
+  }
+  private countCollected(): number {
+    return this.children.reduce((sum, child) => sum + Number(getMarkerState(child).completed), 0);
   }
   getChildCount(): number { return this.children.length; }
   getAllChildMarkers(): L.Marker[] { return [...this.children]; }
@@ -136,17 +158,20 @@ export class CanvasClusterGroup extends L.Layer {
       for (const child of childrenOf(marker)) origins.set(child, position);
     }
     const layout = this.layout(Math.round(map.getZoom())); this.displayed = layout;
-    const desired = new Set<L.Marker>(); this.parents.clear();
+    const desired = new Set<L.Marker>(), expanded = new Set<L.Marker>(); this.parents.clear();
     for (const marker of layout.markers) {
       const members = childrenOf(marker);
       if (marker instanceof CanvasClusterMarker && members.some(child => this.expanded.has(child))) {
-        for (const child of members) { desired.add(child); this.parents.set(child, child); }
+        for (const child of members) { desired.add(child); expanded.add(child); this.parents.set(child, child); }
       } else { desired.add(marker); for (const child of members) this.parents.set(child, marker); }
     }
     if (animate) surface.beginClusterTransition();
     try {
       for (const marker of before) if (!desired.has(marker)) this.display.removeLayer(marker);
-      for (const marker of desired) if (!this.display.hasLayer(marker)) this.display.addLayer(marker);
+      for (const marker of desired) {
+        if (!this.display.hasLayer(marker)) this.display.addLayer(marker);
+        surface.setExpanded(marker, expanded.has(marker));
+      }
       if (animate) {
         for (const marker of desired) {
           let lat = 0, lng = 0, count = 0;

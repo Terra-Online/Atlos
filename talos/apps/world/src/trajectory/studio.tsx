@@ -2,11 +2,18 @@ import {
     useEffect,
     useImperativeHandle,
     useMemo,
+    useRef,
     useState,
     type Ref,
 } from 'react';
-import { createPortal } from 'react-dom';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import {
+    PhotoFiltersPanel,
+    PhotographyPanel,
+    SceneControls,
+    SettingsPanel,
+    StatsPanel,
+    type Viewer,
+} from '@endfield/noclip-viewer/host';
 import {
     Circle,
     DiamondPlus,
@@ -58,18 +65,15 @@ export type StudioHandle = { close: () => boolean };
 export default function Studio({
     viewer,
     scene,
-    panelRoot,
-    onSettings,
     onClose,
     ref,
 }: {
     viewer: Viewer;
     scene: string;
-    panelRoot: HTMLElement;
-    onSettings: (shown: boolean) => void;
     onClose: () => void;
     ref: Ref<StudioHandle>;
 }) {
+    const panelRoot = useRef<HTMLDivElement>(null);
     const [track, setTrack] = useState(() => draft(scene));
     const [saved, setSaved] = useState<Track | null>(null);
     const [mode, setMode] = useState<Mode>('录制');
@@ -93,7 +97,6 @@ export default function Studio({
         if (unsaved && !confirm('退出将放弃未保存的轨迹更改，确定退出？'))
             return false;
         viewer.cameraFrame = null;
-        onSettings(false);
         onClose();
         return true;
     };
@@ -120,7 +123,7 @@ export default function Studio({
                 viewer,
                 next.anchors,
                 compile(next.anchors, next.tolerance),
-                panelRoot,
+                panelRoot.current!,
             );
     }
 
@@ -177,7 +180,7 @@ export default function Studio({
         return () => window.removeEventListener('keydown', shortcut, true);
     });
 
-    const frameAll = () => overview(viewer, anchors, motion, panelRoot);
+    const frameAll = () => overview(viewer, anchors, motion, panelRoot.current!);
     const label = playing ? '暂停' : mode === '预览' ? '播放预览' : '播放';
     const controls = (
         <Panel
@@ -195,10 +198,7 @@ export default function Studio({
                         label='滤镜与场景设置'
                         title='滤镜与场景设置'
                         pressed={settings}
-                        onClick={() => {
-                            setSettings(!settings);
-                            onSettings(!settings);
-                        }}
+                        onClick={() => setSettings(!settings)}
                     >
                         <SlidersHorizontal />
                     </IconButton>
@@ -416,7 +416,6 @@ export default function Studio({
     );
     return (
         <>
-            {createPortal(controls, panelRoot)}
             {preview && anchors.length > 0 && (
                 <TrajectoryOverlay
                     viewer={viewer}
@@ -432,6 +431,21 @@ export default function Studio({
                     }}
                 />
             )}
+            <div className='dock right trajectory-dock'>
+                <div ref={panelRoot} className='host-panel'>{controls}</div>
+                {settings && (
+                    <>
+                        <SceneControls viewer={viewer} />
+                        <PhotographyPanel viewer={viewer} />
+                        <PhotoFiltersPanel
+                            viewer={viewer}
+                            source={import.meta.env.VITE_WORLD_FILTERS_URL as string | undefined}
+                        />
+                        <SettingsPanel viewer={viewer} />
+                        <StatsPanel viewer={viewer} />
+                    </>
+                )}
+            </div>
         </>
     );
 }

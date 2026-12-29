@@ -25,6 +25,9 @@
     /* Path mapping */
     "baseUrl": ".",
     "paths": {
+      "@dial-runtime": [
+        "apps/layers/src/dial/dialRuntimeStub.ts"
+      ],
       "@/*": [
         "src/*"
       ],

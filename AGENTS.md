@@ -34,6 +34,13 @@ Use comments to explain design decisions, important constraints, non-obvious beh
 
 Update related comments and documentation when changing an implementation, and remove obsolete descriptions. Prefer clear names and straightforward structure when the code can communicate the intent itself. Avoid boilerplate commentary, TODOs without context, and claims that are no longer supported by the implementation.
 
+## CSS, Theming, and Typography
+
+- **Global theme tokens.** Declare day/night colors, borders, backgrounds, shadows, and opacities at the top of the stylesheet in `:root, :root[data-theme='light']` and `:root[data-theme='dark']` blocks using `@/styles/palette.scss` tokens. Use the pure grayscale tokens from that palette for non-accent UI text (`$black-0`, `$black-1`, `$grey-1`, `$grey-1-5`, `$grey-2`, `$grey-3`, `$mid`, `$white-3`, `$white-2`, `$white-1`, `$white-0`). Do not use tinted neutrals such as `#253837`, `#e7eeea`, `#232a2c`, `#f4f7fb`, `$dim-1`, or `$dim-2` for this text or derive its colors with `color-mix(in srgb, ...)`. CSS Modules emit these selectors globally because they contain no local class or ID. Reserve local declarations for per-instance layout and geometry. Do not add component overrides using `:global([data-theme='dark'])` or `:global(:root[data-theme='dark']) &`. Use `:root[data-theme-switching]` and `.theme-transition-scope` from `@/styles/themeTransition.scss` for theme transitions.
+- **Regional font stacks.** The `atlos-region-fonts` PostCSS plugin in `scripts/fonts/vite-plugin.mjs` rewrites `HMSans` and the `UD_ShinGo Bold`, `DemiBold`, `Medium`, and `Regular` faces into `--font-*` properties bound by `useFontRegion` and `fontRegions.ts`. Spell `ShinGo` with a lowercase `o`. Use a unified fallback list such as `'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif` to keep Latin and numeric faces first and let Japanese fall through the unavailable `--font-h` face to `UD_ShinGo`. Preserve that order in Japanese and avoid replacing the stack with a `:lang(ja)` override.
+- **Japanese font weight.** `HMSans_EN` and CN/HK `HMSans` support weights `100 900`. `UD_ShinGo` faces are static and registered with `weight: 'normal'`. Exclude `font-weight` transitions and synthetic bold hover states from Japanese text matched by `:lang(ja)`.
+- **Shared component styles.** Shared components under `src/component/` own their typography, surfaces, and interaction states directly in their stylesheets. Keep caller styles and mixins limited to placement and sizing. Check `talos/stylelint.config.js` before adding a `stylelint-disable` comment.
+
 ## Documentation standards
 
 Create standalone documentation only when explicitly requested by a human.
@@ -61,6 +68,30 @@ Apply these rules to both code comments and other documentation:
   human or agent may repeat necessary implementation details. State its scope and
   freshness conditions, and update or remove it when it becomes outdated.
 
+## Route Solver Handoff
+
+Before investigating or changing Ganglia/World route solving, spatial generation,
+action discovery, caching, or solver performance, read the two canonical English
+records in the Ganglia repository:
+
+- [Current implementation and open work](../Ganglia/docs/handoff/handoff.md).
+- [Strategy history and testing standards](../Ganglia/docs/handoff/history.md).
+
+The links assume a sibling Ganglia checkout; locate that repository if the workspace
+layout differs. Check the recorded versions against current source and the user's
+latest requirements. Consult implemented, rejected, reverted, and inconclusive
+approaches before repeating work; identify the changed premise for a retry.
+
+Keep both records synchronized with completed solver optimization work, including
+Atlos integration changes. Update `handoff.md` for resulting behavior, code ownership,
+cache/model contracts, and remaining gaps. Update `history.md` for strategies tried,
+their outcomes and reasons, actual input/code bindings, measurements, checks, and
+changed testing standards. Verify an unaffected record remains accurate instead of
+making a cosmetic edit. Keep both records in English; do not add another numbered
+handoff or duplicate their status elsewhere. Historical test results do not count
+as validation of a new change. Follow the focused testing standards in `history.md`
+alongside the required checks below.
+
 ## Working on Route Solver (Ganglia)
 
 For Ganglia solver work, follow [the package rules](talos/packages/ganglia/AGENTS.md).
@@ -84,6 +115,8 @@ Periodically organize changes into local commits at coherent work milestones. Se
 
 Commit cleanup should normally be limited to local commits created for the current task. Do not rewrite the user's existing or shared history without authorization. **Do not push to a remote unless the user explicitly authorizes it.** Permission to create local commits is not permission to push, and using another tool does not bypass this restriction.
 
+Publishing and deployment must run from the original, asset-complete Atlos checkout, with its private assets, tile directories, generated fonts, and deployment configuration present. **Do not publish or deploy from isolated Git worktrees, temporary checkouts, or separate clones.** Missing local assets must never be treated as an empty dataset for reconciling or deleting remote objects.
+
 Prefer `rclone` for Cloudflare R2 file management and transfers, reusing existing configuration where available. Before operations that overwrite or delete data, verify the bucket, paths, and affected scope. Prefer the `gh` CLI for GitHub operations involving repository information, issues, pull requests, reviews, or Actions. Use `git` for local version control. Use an alternative only when the preferred tool is unavailable or cannot meet the task's requirements, and explain the reason instead of introducing redundant scripts.
 
 ## Code Review Guidelines
@@ -95,6 +128,8 @@ Check that the scope matches the task. Look for unrelated edits and avoidable in
 Pay particular attention to reinvented utilities. Check whether asset handling, device detection, and similar logic reuse `/utils` or existing shared modules; whether new helpers duplicate established capabilities; and whether multiple modules repeat the same conditions, constants, or resource rules. When recommending reuse, identify the actual existing utility and explain why it applies rather than vaguely requesting another abstraction.
 
 Inspect long type names, repeated scope, unnecessary exports, excessive wrappers, and poorly divided responsibilities. Distinguish internal names from public names that need context across modules. Judge names in their usage context rather than treating every long name as a defect or requesting unrelated renaming based on personal preference.
+
+For CSS changes, verify root-level theme tokens and shared theme transitions, exact regional font names and fallback order, and Japanese hover behavior without weight animation or synthetic bold. Verify that non-accent UI text uses the pure grayscale palette tokens specified in Global theme tokens. Check that shared components own their styles and that lint suppressions are needed under the current configuration.
 
 Check whether tests address real risks, whether expensive validation was repeatedly run before the implementation stabilized, and whether test changes conceal implementation defects. Pay close attention to removed assertions, relaxed expectations, skipped cases, snapshot updates, and expanded mocks. Confirm that the relevant implementation was investigated rather than merely adjusting tests until they passed.
 

@@ -1,0 +1,298 @@
+diff --git a/apps/noclip/docs/viewer/frame.md b/apps/noclip/docs/viewer/frame.md
+index 9548125d..20eeddc6 100644
+--- a/apps/noclip/docs/viewer/frame.md
++++ b/apps/noclip/docs/viewer/frame.md
+@@ -87,7 +87,9 @@ for pass details.
+ - **antialiasing.** temporal with upsampling (no MSAA, matching the game). Halton (2, 3) subpixel
+   jitter (8 positions/cycle, more when upsampling) offsets the main projection; post passes undo it
+   when reconstructing rays. `taa` reconstructs from a 3×3 render-size Gaussian fit to
+-  Blackman-Harris, reprojects history via depth + previous camera plus the G-buffer velocity delta
++  Blackman-Harris. During sustained heavy flight in Wuling levels 003, 004 and 011 at ≥ 1.5×
++  upscaling, it uses the closest 2×2 samples with a gentler falloff. Only level 003 uses
++  the shorter caster reach. It reprojects history via depth + previous camera plus the G-buffer velocity delta
+   for GPU cloth, cloth/pendulum sway, vertex-offset meshes, and sludge waves (skinned/VAT, spinning,
+   particles, and transparent effects still reproject as static) with Catmull-Rom, clips in YCoCg,
+   and blends 10% new frame (less when upsampling leaves no nearby sample), weighted by
+@@ -108,6 +110,10 @@ for pass details.
+   all instances share the viewer clock's frame. only the sharp layers reached by animated casters need pose updates.
+   With skinned far casters, a separate depth target retains terrain and static meshes. Copying
+   it into layer 3 before drawing each new pose restores the previous silhouette's background.
++  If animation alone overruns the frame budget after outdoor streaming settles, the light grid
++  can shade alternate rows or 2×2 cells. Scene raster, texture selection and AA remain native.
++- **exposure.** In outdoor scenes the first histogram waits for a textured draw or the end
++  of the foreground window. Manual exposure is unchanged.
+ - **post.** `composite` adds sky, atmosphere fog, height fog, volumetric fog, and drift fog over
+   `lit` (`heightFog`/`atmosphereFog` only affect `composite`; AO and SSR apply earlier in
+   `deferred lighting`). water draws over a scene copy for refraction/reflection ([water](water.md)).
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 28b275f3..90f537d8 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -34,12 +34,12 @@ function wulingBudget(id: string): number | undefined {
+ 	switch (id) {
+ 		case 'map02_lv001':
+ 		case 'map02_lv002':
++		case 'map02_lv004':
+ 		case 'map02_lv011':
+ 			return 2_120_000;
+ 		case 'map02_lv003':
+ 			// The river village looks through overlapping tree crowns throughout the flyby.
+ 			return 1_720_000;
+-		case 'map02_lv004':
+ 		case 'map02_lv007':
+ 		case 'map02_lv010':
+ 			return 2_500_000;
+@@ -142,6 +142,8 @@ export interface PostSettings {
+ 	reflections: boolean;
+ 	fastReflections: boolean;
+ 	fastAntialiasing: boolean;
++	/** Tighten the current-frame reconstruction footprint under sustained motion pressure. */
++	compactReconstruction?: boolean;
+ 	bloom: boolean;
+ 	vignette: boolean;
+ 	/** TAA contrast-adaptive sharpening strength (0 when AA is off or in debug views; 0.3 matching the game) */
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+index ea97e965..2ab8d4ed 100644
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
+@@ -376,7 +376,7 @@ export class PostProcess {
+ 		if (!settings.depthOfField) {
+ 			this.#focus?.release();
+ 		}
+-		const resolved = this.#taa.encode(encoder, camera, settings.fastAntialiasing);
++		const resolved = this.#taa.encode(encoder, camera, settings.fastAntialiasing, settings.compactReconstruction);
+ 		if (settings.autoExposure) {
+ 			this.#autoExposure.encode(
+ 				encoder,
+diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
+index 49e80863..7aa9983f 100644
+--- a/apps/noclip/viewer/src/render/post/taa-shader.ts
++++ b/apps/noclip/viewer/src/render/post/taa-shader.ts
+@@ -19,7 +19,7 @@ export const TaaSchema = d.struct({
+ 	eyeDelta: d.vec4f,
+ 	/** the main pass's size: width, height, 1 / width, 1 / height (px) */
+ 	input: d.vec4f,
+-	/** x = new frame's weight, y = 1 to bypass history, z = 1 to use bilinear history */
++	/** x = new frame's weight, y = 1 to bypass history, z = 1 to use bilinear history, w = compact motion filter */
+ 	params: d.vec4f,
+ });
+ 
+@@ -144,9 +144,15 @@ export const fsTaa = tgpu.fragmentFn({
+ 	const p = std.mul(std.add(input.uv, std.mul(d.vec2f(post.jitter.x, -post.jitter.y), 0.5)), taa.input.xy);
+ 	const size = d.vec2i(taa.input.xy);
+ 	const maxPx = std.sub(size, d.vec2i(1));
+-	const center = d.vec2i(std.floor(p));
+-	// output pixels per main-pass pixel
++	// At 1.5x upsampling the furthest source texel on either axis has at most
++	// exp(-2.29 * 1.5^2) weight. Centre the travel filter on the four closest
++	// samples. Full-size and stationary frames retain the wider neighbourhood.
+ 	const ratio = std.mul(d.vec2f(std.textureDimensions(taaLayout.$.history)), taa.input.zw);
++	const compact = taa.params.w > 0.5 && std.min(ratio.x, ratio.y) >= 1.5;
++	const center = d.vec2i(std.floor(std.sub(p, std.select(d.vec2f(0), d.vec2f(0.5), compact))));
++	const first = std.select(d.i32(-1), d.i32(0), compact);
++	// Soften the falloff over the smaller support to keep thin edges stable across jitter.
++	const filter = std.select(d.f32(FILTER), d.f32(1.45), compact);
+ 
+ 	let sum = d.vec3f(0);
+ 	let weight = d.f32(0);
+@@ -157,12 +163,12 @@ export const fsTaa = tgpu.fragmentFn({
+ 	let hi = d.vec3f(-1e9);
+ 	let nearestDepth = d.f32(0);
+ 	let nearestPx = d.vec2i(center);
+-	for (let y = -1; y <= 1; y++) {
+-		for (let x = -1; x <= 1; x++) {
++	for (let y = first; y <= 1; y++) {
++		for (let x = first; x <= 1; x++) {
+ 			const px = std.clamp(std.add(center, d.vec2i(x, y)), d.vec2i(0), maxPx);
+ 			const c = compress(std.max(std.textureLoad(taaLayout.$.current, px, 0).rgb, d.vec3f(0)));
+ 			const delta = std.mul(std.sub(std.add(d.vec2f(px), d.vec2f(0.5)), p), ratio);
+-			const w = std.exp(-FILTER * std.dot(delta, delta));
++			const w = std.exp(-filter * std.dot(delta, delta));
+ 			sum = std.add(sum, std.mul(c, w));
+ 			weight += w;
+ 			nearestWeight = std.max(nearestWeight, w);
+@@ -204,13 +210,14 @@ export const fsTaa = tgpu.fragmentFn({
+ 		return d.vec4f(expand(current), 1);
+ 	}
+ 
+-	const mean = std.div(m1, 9);
+-	const sigma = std.sqrt(std.max(std.sub(std.div(m2, 9), std.mul(mean, mean)), d.vec3f(0)));
++	const count = std.select(d.f32(9), d.f32(4), compact);
++	const mean = std.div(m1, count);
++	const sigma = std.sqrt(std.max(std.sub(std.div(m2, count), std.mul(mean, mean)), d.vec3f(0)));
+ 	const boxLo = std.max(lo, std.sub(mean, std.mul(CLIP_SIGMA, sigma)));
+ 	const boxHi = std.min(hi, std.add(mean, std.mul(CLIP_SIGMA, sigma)));
+ 	const history = fromYcocg(clipToBox(toYcocg(compress(sampleHistory(previousUv))), boxLo, boxHi));
+ 	// when upsampling, the frame counts for less where none of its samples lands near the pixel
+-	const confidence = std.saturate(nearestWeight / std.exp(-FILTER * 0.5));
++	const confidence = std.saturate(nearestWeight / std.exp(-filter * 0.5));
+ 	const blend = taa.params.x * confidence;
+ 	return d.vec4f(expand(std.mix(history, current, blend)), 1);
+ });
+diff --git a/apps/noclip/viewer/src/render/post/temporal-aa.ts b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+index 8aa20729..84491fb1 100644
+--- a/apps/noclip/viewer/src/render/post/temporal-aa.ts
++++ b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+@@ -219,15 +219,16 @@ export class TemporalAA {
+ 	 * @param encoder this frame's encoder, after the scene is composited
+ 	 * @param camera the camera (unjittered)
+ 	 * @param fast sample history with bilinear filtering
++	 * @param compact restrict the current frame's support during large motion upscales
+ 	 * @returns the index of the history written, which the passes after it read
+ 	 */
+-	encode(encoder: GPUCommandEncoder, camera: Camera, fast: boolean): number {
++	encode(encoder: GPUCommandEncoder, camera: Camera, fast: boolean, compact = false): number {
+ 		const sized = this.#ensureSized();
+ 		const written = this.#camera.index;
+ 		const f = this.#data;
+ 		this.#camera.write(f, camera, sized.width / sized.height);
+ 		f.set([sized.width, sized.height, 1 / sized.width, 1 / sized.height], CAMERA_HISTORY_FLOATS);
+-		f.set([BLEND, this.enabled ? 0 : 1, fast ? 1 : 0, 0], CAMERA_HISTORY_FLOATS + 4);
++		f.set([BLEND, this.enabled ? 0 : 1, fast ? 1 : 0, compact ? 1 : 0], CAMERA_HISTORY_FLOATS + 4);
+ 		this.#root.device.queue.writeBuffer(this.#uniforms, 0, f);
+ 		if (encodeTgpuFullscreen(encoder, sized.passes[written])) {
+ 			this.#camera.advance();
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 2ef215f1..57d0165f 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -531,6 +531,16 @@ it('applies 20 m unload hysteresis to conditional tiles and dynamic-grid hystere
+ 	assert.deepEqual(blobsAt(98, 50), [1, 2]);
+ 	assert.deepEqual(blobsAt(100, 50), [1]);
+ 	assert.deepEqual(blobsAt(98, 50), [1]);
++
++	// Within the fade-in ring but outside both views, the tile must not keep a
++	// still camera traversing. It can still fade in when it comes into view.
++	const camera = new Camera();
++	camera.position = [32, 32, -150];
++	const view = { camera, pixelFactor: 1000, casters: null, dt: 1 / 60 };
++	for (let i = 0; i < 30; i++) {
++		assert.equal(selector.run({ ...view, planes: [[0, 0, -1, 0]] }, options, null).fading, false);
++	}
++	assert.equal(selector.run({ ...view, planes: [] }, options, null).fading, true);
+ });
+ 
+ it('cross-fades HLOD and detail with complementary fade codes, reverses mid-fade, and snaps on jumps', () => {
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 7a9dfeb1..29298174 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -439,6 +439,11 @@ export class Selector {
+ 		const wasShown = this.#conditionalFrame[node.index] === this.#frame - 1;
+ 		const slack = wasShown ? UNREFINE_SLACK : 0;
+ 		const within = distance < options.detailDistance + slack;
++		if (!within && !wasShown && this.#conditionalFades.size === 0) return;
++		// A node culled from both the camera and the light never records a
++		// shown frame. Starting its fade first would restart it forever at rest.
++		const inView = this.#inView(node, view);
++		if (inView === null) return;
+ 		const hasConditional = node.conditional.length > 0;
+ 		const fade = stepFade(
+ 			this.#conditionalFades,
+@@ -458,10 +463,6 @@ export class Selector {
+ 			) {
+ 				return;
+ 			}
+-			const inView = this.#inView(node, view);
+-			if (inView === null) {
+-				return;
+-			}
+ 			const quadrants = node.quadrants;
+ 			for (let i = 0; i < quadrants.length; i++) {
+ 				const child = quadrants[i];
+@@ -471,10 +472,6 @@ export class Selector {
+ 			}
+ 			return;
+ 		}
+-		const inView = this.#inView(node, view);
+-		if (inView === null) {
+-			return;
+-		}
+ 		if (within) {
+ 			this.#conditionalFrame[node.index] = this.#frame;
+ 		}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 54e6ba9f..92a8c36b 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -311,6 +311,8 @@ export class Viewer {
+ 	/** frames still to render so the temporal antialiasing settles after the view stopped changing */
+ 	#settleFrames = 0;
+ 	readonly #motionLighting = new MotionLighting();
++	/** Independent of travel so animation pressure can never shrink a still image. */
++	readonly #animationLighting = new MotionLighting();
+ 	/** the current level's cells, whose content streams right after what's near the camera */
+ 	#focusCells: Set<string> | null = null;
+ 	/**
+@@ -1148,7 +1150,7 @@ export class Viewer {
+ 			resized ||
+ 			options.continuous ||
+ 			compiled ||
+-			(options.animate && (traversal.fadingShown || renderer.cloth.active || weatherAnimated)) ||
++			(options.animate && (traversal.fadingShown || weatherAnimated)) ||
+ 			(scene !== null && scene.stream.version !== traversal.seenVersion) ||
+ 			// a local light's shadow tile waits for its casters to be selected and drawn
+ 			renderer.lights.shadows.pending;
+@@ -1166,14 +1168,29 @@ export class Viewer {
+ 		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
+ 		// Keep the full outdoor foliage. Once the frame budget has been
+ 		// missed, spend fewer samples on lighting instead of its silhouettes.
+-		settings.post.lightStep = nativeAA ? (flight && moved ? 2 : lightStep) : 0;
++		// A spinning outdoor caster can keep a full-size view running indefinitely.
++		// Reduce only the light grid after sustained overruns, never the scene raster.
++		const animatedLight = this.#animationLighting.update(
++			nativeAA && !moved && !flight && !options.depthOfField && options.animate &&
++				settings.shadows && renderer.meshes.animatedShadowLayers !== 0 &&
++				visibility?.outdoor === true && scene?.stream.idle === true,
++			time,
++		);
++		settings.post.lightStep = nativeAA ? (flight && moved ? 2 : lightStep || animatedLight) : 0;
+ 		if (flight) {
+ 			// Spend the motion budget on material detail instead of long reflection rays.
+ 			settings.post.fastReflections = true;
+ 			// In the busiest outdoor cells use the existing reflection probes during
+ 			// sustained motion. Leave ambient occlusion, water and TAA intact.
+ 			if (pressure && visibility?.wuling && pixels <= 2_500_000) settings.post.reflections = false;
+-			if (canopy) settings.post.fastAntialiasing = true;
++			// The dam and the wharf benefit from a smaller reconstruction kernel,
++			// but still need the original caster reach and near-shadow cadence.
++			const compact = pressure && (this.level === 'map02_lv004' || this.level === 'map02_lv011') &&
++				renderer.targets.outputHeight >= renderer.targets.height * 1.5;
++			if (canopy || compact) {
++				settings.post.fastAntialiasing = true;
++				settings.post.compactReconstruction = true;
++			}
+ 			settings.post.sharpen = 0.45;
+ 		}
+ 		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
+@@ -1184,6 +1201,7 @@ export class Viewer {
+ 			adapting ||
+ 			(options.animate &&
+ 				(this.#animatedOverlays.size > 0 ||
++					renderer.cloth.active ||
+ 					renderer.post.photoEffectsActive ||
+ 					(settings.shadows && renderer.meshes.animatedShadowLayers !== 0)));
+ 		if (render && options.animate) {
+@@ -1218,7 +1236,8 @@ export class Viewer {
+ 				renderer.bindings.rebuild();
+ 				renderer.frame.shadowLayers.invalidate(true);
+ 			}
+-			const travel = reduced && render && traverse && moved && elapsed < 0.065;
++			// Stagger the middle cascades in Valley too, keeping its full-size depth map.
++			const travel = pressure && (reduced || visibility?.outdoor) && render && traverse && moved && elapsed < 0.065;
+ 			renderer.shadows.fit(this.camera, width / height, look.environment.sunDirection, travel ? this.#frame : undefined, canopy);
+ 		}
+ 		if (scene !== null && traverse) {
+@@ -1240,6 +1259,12 @@ export class Viewer {
+ 			});
+ 		}
+ 		if (render) {
++			// A blank first histogram can overexpose the next few seconds of
++			// scenery. Wait for a textured draw or the bounded foreground pass.
++			if (visibility?.outdoor && visibility.pending && look.environment.autoExposure.mode === 'auto' &&
++				renderer.meshes.texturedDraws === 0) {
++				settings.post.autoExposure = false;
++			}
+ 			this.#lastDraws = renderer.render({
+ 				camera: this.camera,
+ 				settings,

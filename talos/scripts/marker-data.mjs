@@ -19,10 +19,10 @@ const normalizeRawMarker = (raw, subregionId) => {
   };
 };
 
-export const readManualOverrides = async () =>
+const readManualOverrides = async () =>
   JSON.parse(await fs.readFile(MANUAL_OVERRIDE_FILE, 'utf8'));
 
-export const loadMarkerShards = async () => {
+const loadMarkerShards = async () => {
   const shards = [];
   for (const file of (await fs.readdir(MARKER_DIR)).filter((name) => name.endsWith('.json')).sort()) {
     const subregionId = file.replace(/\.json$/, '');
@@ -41,17 +41,19 @@ export const loadMarkerShards = async () => {
   return shards;
 };
 
-export const loadRawMarkers = async () =>
-  (await loadMarkerShards()).flatMap((shard) => shard.markers);
-
-export const loadEffectiveMarkers = async ({ typeMap, subregionIds } = {}) => {
-  const entries = await loadRawMarkers();
-  const document = await readManualOverrides();
+export const loadMarkerData = async ({ typeMap, subregionIds } = {}) => {
+  const [shards, document] = await Promise.all([loadMarkerShards(), readManualOverrides()]);
+  const entries = shards.flatMap(({ markers }) => markers);
   const effectiveTypeMap = typeMap ?? JSON.parse(await fs.readFile(path.resolve(process.cwd(), 'src/data/marker/type.json'), 'utf8'));
   const effectiveSubregionIds = subregionIds ?? new Set(
     Object.values(JSON.parse(await fs.readFile(path.resolve(process.cwd(), 'src/data/map/region.json'), 'utf8')))
       .flatMap((region) => region.subregions ?? []),
   );
   validateManualOverrides(document, entries, effectiveTypeMap, effectiveSubregionIds);
-  return applyMarkerOverrides(entries, document);
+  return {
+    shards, document, markers: applyMarkerOverrides(entries, document),
+    typeMap: effectiveTypeMap, subregionIds: effectiveSubregionIds,
+  };
 };
+
+export const loadEffectiveMarkers = async (options) => (await loadMarkerData(options)).markers;

@@ -13,9 +13,8 @@ import { useMarkerStore } from '@/store/marker';
 import { completeCurrentUserGuide } from '@/store/userGuide';
 import { getLangFromUrlCode } from '@/lib/i18n/lang';
 import { navigateToSharedLocation, navigateToSharedPoint } from '@/services/map/navigation';
-import type { MarkerContentTarget } from '@/services/map/navigation';
 import { SUBREGION_TO_REGION_MAP } from './protocol';
-import { getCurrentLocale } from './runtime';
+import { getCurrentLocale, getPointShareContent } from './runtime';
 import { decodePointIdToken } from './pointToken';
 import { buildCleanUrl } from './cleanup';
 import { parseUrlState, type ParsedUrlState, type UrlLocationLike } from './parse';
@@ -74,6 +73,8 @@ export const resolveInitialRegion = async (location: UrlLocationLike): Promise<s
         if (target) return target;
     }
     if (state.coordinate && requested) return requested;
+    // /r/{code}/ is an addressable region, including when another region is stored.
+    if (state.regionFromPath && requested) return requested;
     return requested && current === DEFAULT_REGION ? requested : current;
 };
 
@@ -84,7 +85,9 @@ const applyLanguage = async (state: ParsedUrlState): Promise<void> => {
 };
 
 const applyRegion = (state: ParsedUrlState): void => {
-    if (state.regionKey) {
+    if (state.regionFromPath && state.regionKey && REGION_DICT[state.regionKey]) {
+        useRegion.getState().setCurrentRegion(state.regionKey);
+    } else if (state.regionKey) {
         const { currentRegionKey } = useRegion.getState();
         if (!currentRegionKey || currentRegionKey === 'Valley_4') {
             useRegion.getState().setCurrentRegion(state.regionKey);
@@ -97,11 +100,7 @@ const applyRegion = (state: ParsedUrlState): void => {
 };
 
 const applyPointDestination = async (state: ParsedUrlState): Promise<boolean> => {
-    const content: MarkerContentTarget | undefined = state.imageId
-        ? { kind: 'image', id: state.imageId }
-        : state.commentId
-            ? { kind: 'comment', id: state.commentId }
-            : undefined;
+    const content = getPointShareContent(state.imageId, state.commentId);
     const pointIdFromToken = state.pointToken
         ? decodePointIdToken(state.pointToken)
         : null;

@@ -1,4 +1,6 @@
-/* global __ASSETS_HOST, __APP_VERSION__ */
+/* global __ASSETS_HOST, __TILE_VERSIONS__ */
+import { itemIconGroup } from './markerKeys.js';
+import { parseTile, tileBlock } from '@/data/map/tilePath.js';
 import { resolveFileContentLocale } from '@/lib/i18n/lang';
 
 // Access global objects or environment variables to avoid direct references to potentially undefined variables
@@ -6,9 +8,28 @@ const prefix: string = (typeof __ASSETS_HOST !== 'undefined' && __ASSETS_HOST) ?
 
 /** CDN / static path prefix (empty in local dev). Exposed for non-resource URL composition (e.g. Detail HTML). */
 export const getAssetsHostPrefix = (): string => prefix;
-const version:string = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__) ? String(__APP_VERSION__) : '';
 
-// No runtime probing/cache needed under new layout
+/** Resolve only concrete tiles. Leaflet templates don't have a block until substitution. */
+export function withTileVersion(url: string): string {
+    if (typeof __TILE_VERSIONS__ === 'undefined') {
+        // Standalone World builds can supply one release revision without a tile index.
+        return typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? `${url}?v=${__APP_VERSION__}` : url;
+    }
+    const path = url.slice(prefix.length);
+    const end = path.indexOf('/', 1);
+    const source = path.slice(1, end);
+    if (source !== 'clips' && source !== 'satellite') return url;
+    const versions = __TILE_VERSIONS__[source];
+    if (!versions) return url;
+    const tile = parseTile(path.slice(end + 1));
+    const version = tile && (versions[tileBlock(tile)] ?? versions[tile.region]);
+    return version ? `${url}?v=${version}` : url;
+}
+
+// Replaced item art needs a fresh URL because existing URLs can be cached as immutable.
+const itemIconRevisions = new Map([
+    ['boing_mushroom', '460ea91d9b2c'],
+]);
 
 /**
  * Get resource URL with shared resource fallback mechanism
@@ -18,7 +39,9 @@ const version:string = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION_
  * @returns {string} - Assembled URL
  */
 export function getResourceUrl(property: string, key: string, ext: string = 'webp'): string {
-    if (property === 'tiles') return `${prefix}${key}${version ? `?v=${version}` : ''}`;
+    if (property === 'tiles') {
+        return withTileVersion(prefix + key);
+    }
 
     // Route per new convention:
     // - marker: all spot icons (地图点位底图) → /assets/images/marker
@@ -32,7 +55,8 @@ export function getResourceUrl(property: string, key: string, ext: string = 'web
         return `${prefix}/assets/images/marker/sub/${key}.${ext}`;
     }
     if (property === 'item') {
-        return `${prefix}/assets/images/item/${key}.${ext}`;
+        const revision = itemIconRevisions.get(key);
+        return `${prefix}/assets/images/item/${key}.${ext}${revision ? `?v=${revision}` : ''}`;
     }
     return `${prefix}/assets/images/${property}/${key}.${ext}`;
 }
@@ -45,10 +69,7 @@ export const getTileResourceUrl = (path: string, source: TileSource = 'clips') =
 // remove get MarkerIconUrl - use getItemIconUrl with _spot suffix instead
 export const getItemIconUrl = (key:string, ext = 'webp') => {
     if (!key) return '';
-    if (key.endsWith('_spot')) {
-        return getResourceUrl('marker', key, ext);
-    }
-    return getResourceUrl('item', key, ext);
+    return getResourceUrl(itemIconGroup(key), key, ext);
 };
 export const getCtgrIconUrl = (key:string, ext = 'svg') =>
     getResourceUrl('category', key, ext);

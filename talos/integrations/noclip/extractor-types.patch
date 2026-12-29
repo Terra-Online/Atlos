@@ -1,12 +1,13 @@
-diff --git a/packages/extractor/package.json b/packages/extractor/package.json
-index 0ff12ee0..0272638c 100644
---- a/packages/extractor/package.json
-+++ b/packages/extractor/package.json
-@@ -15,6 +15,15 @@
+diff --git a/apps/noclip/packer/package.json b/apps/noclip/packer/package.json
+index 10d4a9b..b85a76e 100644
+--- a/apps/noclip/packer/package.json
++++ b/apps/noclip/packer/package.json
+@@ -17,7 +17,16 @@
  		"@mary-ext/ds-queue": "^0.1.0",
  		"@optique/core": "^1.4.0",
  		"@optique/run": "^1.4.0",
 +		"@opendfieldmap/ganglia": "workspace:*",
+ 		"dds-ktx-parser": "^2.0.0",
  		"meshoptimizer": "1.3.0"
 +	},
 +	"scripts": {
@@ -18,10 +19,10 @@ index 0ff12ee0..0272638c 100644
 +		"typescript": "7.0.2"
  	}
  }
-diff --git a/packages/extractor/src/pack/debug.ts b/packages/extractor/src/pack/debug.ts
-index 3db3790f..8877b16b 100644
---- a/packages/extractor/src/pack/debug.ts
-+++ b/packages/extractor/src/pack/debug.ts
+diff --git a/apps/noclip/packer/src/pipeline/debug.ts b/apps/noclip/packer/src/pipeline/debug.ts
+index 4efcce8..c836f44 100644
+--- a/apps/noclip/packer/src/pipeline/debug.ts
++++ b/apps/noclip/packer/src/pipeline/debug.ts
 @@ -104,7 +104,7 @@ export class DebugLog {
  			group.files[i],
  		]);
@@ -31,10 +32,10 @@ index 3db3790f..8877b16b 100644
  		}
  	}
  
-diff --git a/packages/extractor/tsconfig.json b/packages/extractor/tsconfig.json
-index 30e16800..654dc085 100644
---- a/packages/extractor/tsconfig.json
-+++ b/packages/extractor/tsconfig.json
+diff --git a/apps/noclip/packer/tsconfig.json b/apps/noclip/packer/tsconfig.json
+index 30e1680..654dc08 100644
+--- a/apps/noclip/packer/tsconfig.json
++++ b/apps/noclip/packer/tsconfig.json
 @@ -2,8 +2,9 @@
  	"compilerOptions": {
  		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tsbuildinfo",

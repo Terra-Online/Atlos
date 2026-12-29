@@ -185,6 +185,7 @@
     position: relative;
     border-radius: 0 0 3px 3px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     transition: grid-template-rows 0.4s $standard-curve;
     &.expanded {
@@ -247,4 +248,13 @@
     grid-column: 1 / -1;
     text-align: left;
     padding: 0 0 1rem 0;
+}
+
+.binderIndex {
+    --binder-tab-width: 5.5rem;
+
+    inline-size: calc(var(--binder-tab-width) * var(--segment-count) + 2 * var(--segment-padding) + 2px);
+    max-inline-size: 100%;
+    margin-inline: auto;
+    margin-block-end: 0.75rem;
 }

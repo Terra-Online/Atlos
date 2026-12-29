@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useUiPrefsStore } from './uiPrefs';
 import { createConditionalStorage } from '@/platform/storage';
+import { canonicalPointId } from '@/data/marker/pointId';
 
 interface IUserRecordStore {
     activePoints: string[];
@@ -22,7 +23,9 @@ const mergeProgress = (value: unknown, current: IUserRecordStore): IUserRecordSt
     if (!points && !archives) return current;
     const keepSnapshot = (next: string[] | undefined, previous: string[]) => !next
         || next.length === previous.length && next.every((id, index) => id === previous[index]) ? previous : next;
-    const activePoints = keepSnapshot(points, current.activePoints);
+    const restored = points?.some((id) => canonicalPointId(id) !== id)
+        ? [...new Set(points.map(canonicalPointId))] : points;
+    const activePoints = keepSnapshot(restored, current.activePoints);
     const activeArchives = keepSnapshot(archives, current.activeArchives);
     const updatedAt = typeof persisted.updatedAt === 'number' && Number.isFinite(persisted.updatedAt) ? persisted.updatedAt : current.updatedAt;
     return activePoints === current.activePoints && activeArchives === current.activeArchives && updatedAt === current.updatedAt

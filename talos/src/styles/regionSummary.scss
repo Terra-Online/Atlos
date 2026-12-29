@@ -1,0 +1,53 @@
+@use './palette' as *;
+@use './size' as *;
+
+:root, :root[data-theme='light'] {
+    --region-summary-bg: #{$white-1};
+    --region-summary-text: #{$grey-1};
+    --region-summary-border: #{$grey-3};
+}
+
+:root[data-theme='dark'] {
+    --region-summary-bg: #{$black-1};
+    --region-summary-text: #{$white-1};
+    --region-summary-border: #{$grey-2};
+}
+
+body[data-region-page] #root:empty,
+body:not([data-region-page]) > :is(#region-summary, .region-summary-link),
+body[data-region-page]:has(:is(#root:empty, #region-summary:target, [data-map-ui-hidden='true'])) > .region-summary-link {
+    display: none;
+}
+
+.region-summary-link {
+    position: fixed;
+    z-index: 4;
+    inset-inline-start: 50%;
+    inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+    translate: -50% 0;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--region-summary-border);
+    border-radius: 0.25rem;
+    background-color: var(--region-summary-bg);
+    color: var(--region-summary-text);
+    white-space: nowrap;
+}
+
+@media (max-width: $mobile-bp) {
+    .region-summary-link {
+        inset-block: max(0.75rem, env(safe-area-inset-top)) auto;
+    }
+}
+
+#region-summary {
+    min-height: 100vh;
+    padding: clamp(1rem, 5vw, 3rem) max(1rem, calc((100% - 42rem) / 2));
+    background-color: var(--region-summary-bg);
+    color: var(--region-summary-text);
+    line-height: 1.5;
+
+    a {
+        color: inherit;
+        text-decoration: underline;
+    }
+}

@@ -1,0 +1,382 @@
+diff --git a/apps/noclip/docs/viewer/frame.md b/apps/noclip/docs/viewer/frame.md
+index cfb37809..9548125d 100644
+--- a/apps/noclip/docs/viewer/frame.md
++++ b/apps/noclip/docs/viewer/frame.md
+@@ -14,7 +14,8 @@ transparent, screen effects → post-scene passes.
+ | 1   | `irradiance update 0–2` (compute)                                         | clipmap level re-centred or received new cells                                                                                                                                       |
+ | 1b  | `skin` (compute)                                                          | animated geometry drawn and clock moved to another frame                                                                                                                             |
+ | 1c  | `depth pyramid`, `instance cull` (compute)                                | new selection left rows to GPU ([GPU culling](streaming.md#gpu-culling)); `depth pyramid` only with `occlusionCulling` on and a previous frame                                       |
+-| 2   | `shadow layer 0–3`                                                        | `shadows` on, package loaded, `debugView` `lit`. layers 0–2: casters/fit changed or `skin` ran. layer 3: fit moved to another grid cell, or casters changed and drawn ≥ 8 frames ago |
++| 2   | `shadow layer 0–3` | lit shadows. Sharp layers update for changed casters, fit or poses. The static far layer updates on a grid or caster mode change, or after ≥ 8 frames for changed scenery. |
++| 2a  | `animated far shadow` | skinned far casters on a new pose, selection or base |
+ | 2b  | `local light shadow`                                                      | `shadows` and `localLights` on, and a [shadow tile](lighting.md#local-light-shadows) waits (1 tile/frame)                                                                            |
+ | 3   | `volumetric fog` (compute)                                                | `heightFog` on, package loaded, `lit`, environment volumetric fog on                                                                                                                 |
+ | 4   | `main` (G-buffer)                                                         | always (empty without a package)                                                                                                                                                     |
+@@ -104,7 +105,9 @@ for pass details.
+   blends the two current bone frames on the GPU, skins the bind pose, and overwrites the geometry's
+   standalone vertex streams (positions quantized to animation box; normals/tangents rotated by
+   blended matrix, matching Unity). prepass, shading, and shadow pipelines need no skinning variants;
+-  all instances share the viewer clock's frame. running `skin` redraws the sharp shadow layers.
++  all instances share the viewer clock's frame. only the sharp layers reached by animated casters need pose updates.
++  With skinned far casters, a separate depth target retains terrain and static meshes. Copying
++  it into layer 3 before drawing each new pose restores the previous silhouette's background.
+ - **post.** `composite` adds sky, atmosphere fog, height fog, volumetric fog, and drift fog over
+   `lit` (`heightFog`/`atmosphereFog` only affect `composite`; AO and SSR apply earlier in
+   `deferred lighting`). water draws over a scene copy for refraction/reflection ([water](water.md)).
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index ebc0c55b..0a480127 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -179,9 +179,12 @@ const FAR_LAYER_INTERVAL = 8;
+  * whenever either changes, as the game redraws its cascades every frame; the far layer, which keeps its fit
+  * until the camera crosses a cell of its grid, redraws when its fit moves and otherwise takes changed casters
+  * at most every {@link FAR_LAYER_INTERVAL} frames, as the game's cached far map re-renders a few tiles a
+- * frame
++ * frame. Skinned casters are drawn over a clean copy of that cached depth as their poses change.
+  */
+ export class ShadowLayerCache {
++	/** The far layer has separate static and animated passes. */
++	splitFar = false;
++	drawAnimatedFar = false;
+ 	/** the casters changed, or the sharp cascades weren't drawn last frame */
+ 	#stale = true;
+ 	/** the casters changed since the far layer was drawn, or it must be drawn */
+@@ -209,10 +212,12 @@ export class ShadowLayerCache {
+ 	 */
+ 	update(
+ 		layers: ShadowMap['layers'],
+-		frame: { shadows: boolean; skinned: boolean; compiling: boolean; reused: number },
++		frame: { shadows: boolean; skinned: boolean; animatedLayers: number; compiling: boolean; reused: number },
+ 	): readonly boolean[] {
+ 		const draw = this.#draw;
++		this.drawAnimatedFar = false;
+ 		if (!frame.shadows) {
++			this.splitFar = false;
+ 			draw.fill(false);
+ 			this.#stale = true;
+ 			this.#farStale = true;
+@@ -220,7 +225,7 @@ export class ShadowLayerCache {
+ 			return draw;
+ 		}
+ 		const far = SHADOW_LAYERS - 1;
+-		const baseSharp = this.#stale || frame.skinned;
++		const animated = frame.skinned ? frame.animatedLayers : 0;
+ 		const renders = this.#renders;
+ 		for (let i = 0; i < far; i++) {
+ 			const render = layers[i].render;
+@@ -232,10 +237,16 @@ export class ShadowLayerCache {
+ 					moved = true;
+ 				}
+ 			}
+-			draw[i] = (baseSharp || moved) && (frame.reused & (1 << i)) === 0;
++			const bit = 1 << i;
++			// A deliberately held travel cascade keeps both its fit and depth.
++			// The animated far overlay below is independent of those holds.
++			draw[i] = (this.#stale || moved || (animated & bit) !== 0) && (frame.reused & bit) === 0;
+ 		}
+ 		const fit = layers[far].fit;
+-		let farDraw = this.#farStale && this.#farAge + 1 >= FAR_LAYER_INTERVAL;
++		// Switching between combined and split depth needs a fresh base even on the same grid cell.
++		const split = (frame.animatedLayers & (1 << far)) !== 0;
++		let farDraw = split !== this.splitFar || (this.#farStale && this.#farAge + 1 >= FAR_LAYER_INTERVAL);
++		this.splitFar = split;
+ 		for (let k = 0; k < 4; k++) {
+ 			if (fit[k] !== this.#farFit[k]) {
+ 				this.#farFit[k] = fit[k];
+@@ -243,6 +254,7 @@ export class ShadowLayerCache {
+ 			}
+ 		}
+ 		draw[far] = farDraw;
++		this.drawAnimatedFar = split && (farDraw || frame.skinned || this.#stale);
+ 		// pipelines still compiling would leave casters out
+ 		this.#stale = frame.compiling || frame.reused !== 0;
+ 		if (farDraw) {
+@@ -309,6 +321,7 @@ export const encodeFrame = (
+ 		reused: systems.shadowMap.reused,
+ 		shadows: settings.shadows,
+ 		skinned,
++		animatedLayers: settings.scene ? meshes.animatedShadowLayers : 0,
+ 		compiling: context.compiling,
+ 	});
+ 	if (drawShadows.includes(true)) {
+@@ -316,13 +329,14 @@ export const encodeFrame = (
+ 			if (!drawShadows[i]) {
+ 				return;
+ 			}
++			const split = i === SHADOW_LAYERS - 1 && systems.shadowLayers.splitFar;
+ 			const pass = beginPass(
+ 				encoder,
+ 				{
+ 					label: `shadow layer ${i}`,
+ 					colorAttachments: [],
+ 					depthStencilAttachment: {
+-						view: systems.shadowMap.views[i],
++						view: split ? systems.shadowMap.farBase : systems.shadowMap.views[i],
+ 						depthClearValue: 1,
+ 						depthLoadOp: 'clear',
+ 						depthStoreOp: 'store',
+@@ -333,11 +347,31 @@ export const encodeFrame = (
+ 			if (settings.terrain) {
+ 				draws += systems.terrain.encodeShadow(pass, i);
+ 			}
+-			draws += meshes.encodeShadow(pass, i);
++			draws += meshes.encodeShadow(pass, i, split ? 'static' : 'all');
+ 			pass.end();
+ 		});
+ 	}
+ 
++	if (systems.shadowLayers.drawAnimatedFar) {
++		const far = SHADOW_LAYERS - 1;
++		systems.shadowMap.restoreFar(encoder);
++		const pass = beginPass(
++			encoder,
++			{
++				label: 'animated far shadow',
++				colorAttachments: [],
++				depthStencilAttachment: {
++					view: systems.shadowMap.views[far],
++					depthLoadOp: 'load',
++					depthStoreOp: 'store',
++				},
++			},
++			{ group: context.frameCore.group, offset: context.shadowOffsets[far] },
++		);
++		draws += meshes.encodeShadow(pass, far, 'animated');
++		pass.end();
++	}
++
+ 	// one tile of the local lights' atlas, from the casters the far layer draws: static scenery
+ 	const lightShadowOffset = context.lightShadowOffset;
+ 	if (lightShadowOffset !== null) {
+diff --git b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+new file mode 100644
+index 00000000..83192263
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+@@ -0,0 +1,47 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { ShadowLayerCache } from './frame-graph.ts';
++
++test('stationary skinned casters refresh their shadows without redrawing the far scenery', () => {
++	const cache = new ShadowLayerCache();
++	const layers = Array.from({ length: 4 }, () => ({
++		sphere: [0, 0, 0, 1] as [number, number, number, number],
++		render: new Float32Array(16),
++		sample: new Float32Array(16),
++		fit: new Float64Array([0, 0, 0, 1]),
++	}));
++	const frame = { shadows: true, skinned: true, animatedLayers: 0b1100, compiling: false, reused: 0 };
++	const step = () => cache.update(layers, frame);
++	assert.deepEqual(step(), [true, true, true, true]);
++	assert.equal(cache.drawAnimatedFar, true);
++	for (let i = 0; i < 20; i++) {
++		assert.deepEqual(step(), [false, false, true, false]);
++		assert.equal(cache.drawAnimatedFar, true);
++	}
++	frame.reused = 0b0100;
++	assert.deepEqual(step(), [false, false, false, false]);
++	assert.equal(cache.drawAnimatedFar, true);
++	frame.reused = 0;
++	assert.deepEqual(step(), [true, true, true, false]);
++	frame.skinned = false;
++	assert.deepEqual(step(), [false, false, false, false]);
++	assert.equal(cache.drawAnimatedFar, false);
++
++	// Remove the old pose immediately. Re-entry cannot use a base from a different selection.
++	frame.animatedLayers = 0;
++	assert.equal(step()[3], true);
++	assert.equal(cache.drawAnimatedFar, false);
++	frame.animatedLayers = 8;
++	assert.equal(step()[3], true);
++	assert.equal(cache.drawAnimatedFar, true);
++	frame.shadows = false;
++	assert.deepEqual(step(), [false, false, false, false]);
++	assert.equal(cache.drawAnimatedFar, false);
++	frame.shadows = true;
++	assert.equal(step()[3], true);
++	assert.equal(cache.drawAnimatedFar, true);
++	layers[3].fit[0] = 32;
++	assert.equal(step()[3], true);
++	assert.equal(cache.drawAnimatedFar, true);
++});
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index d8654671..dc8f5d68 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -77,6 +77,7 @@ export class ShadowMap {
+ 	readonly #full: ShadowTarget;
+ 	#small?: ShadowTarget;
+ 	#active: ShadowTarget;
++	#farBase?: { texture: GPUTexture; view: GPUTextureView };
+ 
+ 	get texture(): GPUTexture {
+ 		return this.#active.texture;
+@@ -141,7 +142,7 @@ export class ShadowMap {
+ 			label: 'shadow map',
+ 			size: [size, size, SHADOW_LAYERS],
+ 			format: this.format,
+-			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
++			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+ 		});
+ 		return {
+ 			texture,
+@@ -156,14 +157,42 @@ export class ShadowMap {
+ 	setTravelSize(reduced: boolean): boolean {
+ 		const next = reduced && this.#full.texture.width > 1 ? (this.#small ??= this.#allocate(SHADOW_SIZE / 2)) : this.#full;
+ 		if (next === this.#active) return false;
++		this.#farBase?.texture.destroy();
++		this.#farBase = undefined;
+ 		this.#active = next;
+ 		this.#lastTravel = -2;
+ 		return true;
+ 	}
+ 
++	/** Keep static depth separate only for views with animated far casters. */
++	get farBase(): GPUTextureView {
++		if (this.#farBase === undefined) {
++			const size = this.texture.width;
++			const texture = this.#device.createTexture({
++				label: 'static far shadow',
++				size: [size, size],
++				format: this.format,
++				usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
++			});
++			this.#farBase = { texture, view: texture.createView() };
++		}
++		return this.#farBase.view;
++	}
++
++	/** Restore unoccluded depth before each pose so moving shadows leave no trail. */
++	restoreFar(encoder: GPUCommandEncoder): void {
++		if (!this.#farBase) throw new Error('Missing static far shadow');
++		encoder.copyTextureToTexture(
++			{ texture: this.#farBase.texture },
++			{ texture: this.texture, origin: [0, 0, SHADOW_LAYERS - 1] },
++			[this.texture.width, this.texture.height, 1],
++		);
++	}
++
+ 	get bytes(): number {
+ 		const texels = this.#full.texture.width ** 2 + (this.#small?.texture.width ?? 0) ** 2;
+-		return texels * (this.format === 'depth16unorm' ? 2 : 4) * SHADOW_LAYERS;
++		const base = (this.#farBase?.texture.width ?? 0) ** 2;
++		return (texels * SHADOW_LAYERS + base) * (this.format === 'depth16unorm' ? 2 : 4);
+ 	}
+ 
+ 	/**
+@@ -270,5 +299,6 @@ export class ShadowMap {
+ 	destroy(): void {
+ 		this.#full.texture.destroy();
+ 		this.#small?.texture.destroy();
++		this.#farBase?.texture.destroy();
+ 	}
+ }
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index 96db28ee..c97d7cce 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -77,6 +77,8 @@ interface SortedDraw {
+ // Test the authored flags. Residency may still turn off a missing base or normal map.
+ const FOLIAGE = LookFlags.BaseMap | LookFlags.NormalMap | LookFlags.NormalRoughness | LookFlags.Foliage;
+ 
++type ShadowCasters = 'all' | 'static' | 'animated';
++
+ interface PreparedDraw {
+ 	foliage: boolean;
+ 	afterDof: boolean;
+@@ -253,6 +255,8 @@ export class MeshRenderer {
+ 	#skins: SkinAnimator;
+ 	/** the animations of this frame's draws, which are skinned before they draw */
+ 	#drawnSkins = new Set<ResidentSkin>();
++	/** Layers containing skinned casters, including indirect draws before GPU culling. */
++	animatedShadowLayers = 0;
+ 	/** culls the GPU-culled buckets' rows; `null` without `indirect-first-instance` */
+ 	#culler: InstanceCuller | null;
+ 	/** last frame's depth, which rows in view are tested against */
+@@ -551,6 +555,7 @@ export class MeshRenderer {
+ 		this.transparentReadsBackground = false;
+ 		this.transparentWritesDepth = false;
+ 		this.#drawnSkins.clear();
++		this.animatedShadowLayers = 0;
+ 		this.#looks.clearFrame();
+ 	}
+ 
+@@ -750,9 +755,6 @@ export class MeshRenderer {
+ 		if (info.range === 'transparentDepthWrite' || info.range === 'transparentDepthOnly') {
+ 			this.transparentWritesDepth = true;
+ 		}
+-		if (resident.skin !== null) {
+-			this.#drawnSkins.add(resident.skin);
+-		}
+ 		const params = this.#paramData;
+ 		const words = this.#paramWords;
+ 		const at = d * DRAW_FLOATS;
+@@ -793,6 +795,16 @@ export class MeshRenderer {
+ 					: 0;
+ 		}
+ 
++		if (resident.skin !== null) {
++			this.#drawnSkins.add(resident.skin);
++			if (look.castsShadows) {
++				const counts = gpu === null ? span.layerCounts : layerRooms;
++				for (let i = 0; i < SHADOW_LAYERS; i++) {
++					if (counts[i] > 0) this.animatedShadowLayers |= 1 << i;
++				}
++			}
++		}
++
+ 		// an effect's group also binds the main pass's outputs, so it's built when its pass encodes
+ 		const material = info.effect ? null : state.group;
+ 		const effect = info.effect ? state : null;
+@@ -974,8 +986,8 @@ export class MeshRenderer {
+ 	 * @param layer the shadow layer, which draws only the instances that can cast into it
+ 	 * @returns draw calls issued
+ 	 */
+-	encodeShadow(pass: GPURenderPassEncoder, layer: number): number {
+-		return this.#encode('shadow', pass, layer);
++	encodeShadow(pass: GPURenderPassEncoder, layer: number, casters: ShadowCasters = 'all'): number {
++		return this.#encode('shadow', pass, layer, undefined, casters);
+ 	}
+ 
+ 	/**
+@@ -993,7 +1005,13 @@ export class MeshRenderer {
+ 	 * encodes a pass's phases in order; draws whose pipeline is still compiling are skipped until ready.
+ 	 * `layer` limits each draw to the rows that shadow layer draws, or is -1 for all of them
+ 	 */
+-	#encode(which: MeshPass, pass: GPURenderPassEncoder, layer: number, selected?: SortedDraw): number {
++	#encode(
++		which: MeshPass,
++		pass: GPURenderPassEncoder,
++		layer: number,
++		selected?: SortedDraw,
++		casters: ShadowCasters = 'all',
++	): number {
+ 		if (this.#drawCount === 0) {
+ 			return 0;
+ 		}
+@@ -1042,6 +1060,7 @@ export class MeshRenderer {
+ 			const to = phase.shadow ? range.castersEnd : range.end;
+ 			for (let i = from; i < to; i++) {
+ 				const draw = this.#draws[i];
++				if (casters !== 'all' && (draw.geometry.skin !== null) !== (casters === 'animated')) continue;
+ 				if (draw.afterDof && !phase.shadow) {
+ 					continue;
+ 				}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index a4b1ac6b..54e6ba9f 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1182,7 +1182,10 @@ export class Viewer {
+ 			settling ||
+ 			(scene !== null && options.mipFeedback && renderer.meshes.needsMipFrame) ||
+ 			adapting ||
+-			(options.animate && (this.#animatedOverlays.size > 0 || renderer.post.photoEffectsActive));
++			(options.animate &&
++				(this.#animatedOverlays.size > 0 ||
++					renderer.post.photoEffectsActive ||
++					(settings.shadows && renderer.meshes.animatedShadowLayers !== 0)));
+ 		if (render && options.animate) {
+ 			this.#time += dt;
+ 			this.#windClock += windClockRate(look.environment.wind) * dt;

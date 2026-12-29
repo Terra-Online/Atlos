@@ -25,12 +25,12 @@ export default defineConfig({
     projects: [
         ...['chromium', 'firefox', 'webkit'].map((browserName) => ({
             name: `${browserName}-desktop`,
-            testMatch: production ? ['production.spec.mjs'] : ['components.spec.mjs', 'app.spec.mjs', 'guide.spec.mjs'],
+            testMatch: production ? ['production.spec.mjs', 'offline-policy.spec.mjs'] : ['components.spec.mjs', 'app.spec.mjs', 'guide.spec.mjs', 'offline-policy.spec.mjs'],
             use: { browserName, ...desktop },
         })),
         ...['chromium', 'webkit'].map((browserName) => ({
             name: `${browserName}-mobile`,
-            testMatch: production ? ['mobile.spec.mjs'] : ['components.spec.mjs', 'mobile.spec.mjs', 'guide.spec.mjs', ...(browserName === 'chromium' ? ['touch.chromium.spec.mjs'] : [])],
+            testMatch: production ? ['mobile.spec.mjs', 'offline-policy.spec.mjs'] : ['components.spec.mjs', 'mobile.spec.mjs', 'guide.spec.mjs', 'offline-policy.spec.mjs', ...(browserName === 'chromium' ? ['touch.chromium.spec.mjs'] : [])],
             use: { browserName, ...mobile },
         })),
     ],

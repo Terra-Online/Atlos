@@ -42,6 +42,46 @@
     }
 }
 
+.layerHud { display: contents; }
+
+.mapLegend {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.overlayContent > .mobileLayerHud {
+    position: absolute;
+    inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    display: grid;
+    justify-items: end;
+    gap: .5rem;
+    z-index: 1000;
+    pointer-events: none;
+
+    .mobileLayerDetail {
+        --detail-max-height: min(80dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+
+        position: relative;
+        bottom: auto;
+        right: auto;
+        width: min(100%, var(--map-detail-width));
+        pointer-events: auto;
+
+        &[data-layer-destination-detail] {
+            // Keep the regional card measurable above the mode switch without
+            // reserving space in the overview HUD or intercepting its input.
+            position: absolute;
+            bottom: calc(100% + .5rem);
+            right: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: none;
+        }
+    }
+}
+
 .shortcutTooltip {
     display: inline-flex;
     align-items: center;
@@ -64,7 +104,7 @@
 /* Switch Area: contains both Region and Layer switches */
 .switchArea {
     position: absolute;
-    top: 26%;
+    top: max(5.75rem, 23%);
     left: 1rem;
     translate: var(--controls-offset) 0;
     display: flex;
@@ -73,7 +113,37 @@
     pointer-events: auto;
     transition: translate 0.3s $standard-curve, transform 0.35s cubic-bezier(0.4, 0.0, 0.2, 1);
     z-index: 500;
-    
+
+    &:has([data-heatmap-panel]) {
+        z-index: 1001;
+    }
+
+    // Keep the last control reachable when the vertical stack fills the viewport.
+    @media (height < 44rem) {
+        &:not(.compactLayerSwitchArea, [data-snap="1"], [data-snap="2"]) {
+            > [data-heatmap-control] {
+                position: absolute;
+                top: 0;
+                left: calc(100% + .5rem);
+                // The region flyout opens over this column and must receive pointer events.
+                z-index: 0;
+
+                &:has([data-heatmap-panel]:not([inert])) {
+                    z-index: 901;
+                }
+
+                [data-heatmap-panel] {
+                    top: 100%;
+                    bottom: auto;
+                    left: 0;
+                    transform: none;
+                    padding-top: 1rem;
+                    padding-left: 0;
+                }
+            }
+        }
+    }
+
     /* Mobile drawer snap states */
     /* Snap 0: initial position (bottom: 1rem) */
     &[data-snap="0"] {
@@ -94,6 +164,30 @@
    }
 
    .switchArea {
-        top: 25%;
+        top: max(calc(4.75rem + env(safe-area-inset-top, 0px)), 22%);
    } 
+}
+
+@media (orientation: landscape) {
+    .compactLayerSwitchArea {
+        left: max(1rem, env(safe-area-inset-left));
+        flex-direction: row;
+        align-items: flex-start;
+
+        > :has([data-state='open']) {
+            z-index: 901;
+        }
+
+        > [data-heatmap-control] {
+            &:has([data-heatmap-panel]:not([inert])) {
+                z-index: 901;
+            }
+
+            [data-heatmap-panel] {
+                top: 0;
+                bottom: auto;
+                transform: none;
+            }
+        }
+    }
 }

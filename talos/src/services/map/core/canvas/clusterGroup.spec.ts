@@ -66,6 +66,40 @@ it('skips unchanged fractional levels but closes expanded clusters and restores 
   expect(group.getVisibleParent(members[1])).toBe(members[1]);
 });
 
+it('raises all expanded members across marker categories, then promotes only the current pointer target', () => {
+  const time = vi.spyOn(performance, 'now').mockReturnValue(1000);
+  const { map, group, members, flush, zoom } = fixture();
+  const crossCategory = new ViewportMarker([0, 9], { icon: icon('other type') });
+  new CanvasClusterGroup({ iconCreateFunction: () => icon('other cluster') }).addLayers([crossCategory]).addTo(map);
+  const hit: string[] = [];
+  members[0].on('click', () => hit.push('first'));
+  members[1].on('click', () => hit.push('second'));
+  crossCategory.on('click', () => hit.push('other'));
+  const cluster = group.getVisibleParent(members[0]);
+  if (!(cluster instanceof CanvasClusterMarker)) throw new Error('Expected two grouped markers');
+  const { x, y } = map.latLngToContainerPoint(members[0].getLatLng()).subtract([0, 16]);
+  const pointer = (type: string, dx: number, dy = 0) =>
+    map.getContainer().dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x + dx, clientY: y + dy }));
+  flush();
+  pointer('click', 9); // The collapsed representative is above the ordinary category.
+  expect(hit).toEqual([]);
+  expect(group.getVisibleParent(members[0])).toBe(members[0]);
+  flush(); time.mockReturnValue(1800); flush();
+  pointer('click', 9); pointer('click', 20);
+  expect(hit).toEqual(['first', 'second']);
+
+  pointer('pointermove', 9, 16); // In the other icon, just outside both expanded members.
+  pointer('pointermove', 9); // Move into the overlap while the same icon remains above both.
+  flush(); pointer('click', 9);
+  expect(hit).toEqual(['first', 'second', 'other']);
+  pointer('pointerleave', 60);
+  flush(); pointer('click', 9);
+  expect(hit).toEqual(['first', 'second', 'other', 'first']);
+
+  zoom(0.2); flush(); time.mockReturnValue(2600); flush();
+  expect(group.getVisibleParent(members[0])).toBe(cluster);
+});
+
 it('refreshes centers and custom layout options instead of reusing stale displayed representatives', () => {
   const { map, group, members } = fixture();
   const cluster = group.getVisibleParent(members[0]) as CanvasClusterMarker;

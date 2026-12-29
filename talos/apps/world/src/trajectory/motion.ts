@@ -1,4 +1,4 @@
-import type { Vec3 } from '@endfield-noclip/package-format/values';
+import type { Vec3 } from '@endfield/noclip-format/values';
 
 export type { Vec3 };
 

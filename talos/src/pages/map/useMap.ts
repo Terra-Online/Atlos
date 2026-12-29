@@ -1,17 +1,18 @@
 import useRegion from '@/store/region';
 import { MapCore } from '@/services/map/core/map';
 import { DEFAULT_REGION, REGION_DICT, SUBREGION_DICT } from '@/data/map';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createHighlight } from '@/pages/map/visual';
 import { useMarkerStore } from '@/store/marker';
 import { useMarker } from '@/pages/map/useMarker';
 import { useTriggerBoundary, useTriggerCluster } from '@/store/uiPrefs';
 import { useCurrentLayer, useLayerStore } from '@/store/layer';
 import { getInitialNavigationView, registerSharedPointMapCore } from '@/services/map';
+import { getSubregionView } from '@/services/map/subregionArea';
 import L from 'leaflet';
 
 // Hook for map initialization and region management
-export function useMap(ele: HTMLDivElement | null) {
+export function useMap(element: RefObject<HTMLDivElement | null>) {
     const {
         currentRegionKey: currentRegion,
         setCurrentRegion,
@@ -29,10 +30,13 @@ export function useMap(ele: HTMLDivElement | null) {
 
     // initMap
     useEffect(() => {
+        const ele = element.current;
         if (!ele || mapRef.current) return;
 
+        const { currentRegionKey: regionId, subregionSwitchRequest } = useRegion.getState();
+        const view = getSubregionView(regionId, subregionSwitchRequest);
         mapRef.current = new MapCore(ele, {
-            initialView: getInitialNavigationView(),
+            initialView: getInitialNavigationView() ?? (view && { regionId, view }),
             onSwitchCurrentMarker: (marker) => {
                 useMarkerStore.getState().setCurrentActivePoint(marker);
             },
@@ -48,15 +52,15 @@ export function useMap(ele: HTMLDivElement | null) {
             setLMap(null);
             setMapInitialized(false);
         };
-    }, [ele]);
+    }, [element]);
 
     // 初始化地图区域（只在地图初始化或区域切换时触发）
     useEffect(() => {
-        if (!mapRef.current || !mapInitialized) return;
+        if (!mapRef.current) return;
         const target = currentRegion ?? DEFAULT_REGION;
         useMarkerStore.getState().setVisibleSubregionKey(null);
         void mapRef.current.switchRegion(target);
-    }, [currentRegion, mapInitialized]);
+    }, [currentRegion]);
 
     // 抽出的useMarker用来管理点位逻辑
     useMarker(mapRef.current, currentRegion, mapInitialized);
@@ -66,7 +70,7 @@ export function useMap(ele: HTMLDivElement | null) {
     const clearSubregionSwitchRequest = useRegion((state) => state.clearSubregionSwitchRequest);
 
     useEffect(() => {
-        if (!subregionSwitchRequest || !mapRef.current) return;
+        if (!subregionSwitchRequest || !mapRef.current || !mapInitialized) return;
 
         let cancelled = false;
         const subregionId = subregionSwitchRequest;
@@ -92,35 +96,25 @@ export function useMap(ele: HTMLDivElement | null) {
 
             setCurrentSubregion(subregion.id);
 
-            if (subregion.bounds && subregion.bounds.length >= 2) {
-                const [[x1, y1], [x2, y2]] = subregion.bounds;
-                const centerX = (x1 + x2) / 2;
-                const centerY = (y1 + y2) / 2;
-
-                const config = REGION_DICT[regionKey];
-                const center = mapRef.current.map.unproject(
-                    [centerX, centerY],
-                    config.coordZoom,
-                );
-
-                mapRef.current.setMapView({
-                    lat: center.lat,
-                    lng: center.lng,
-                    zoom: 1,
-                });
-                createHighlight(mapRef.current.map, subregion, config);
+            const view = getSubregionView(regionKey, subregionId);
+            if (view) {
+                const { map } = mapRef.current;
+                if (map.getZoom() !== view.zoom || !map.getCenter().equals(view)) {
+                    mapRef.current.setMapView(view);
+                }
+                createHighlight(mapRef.current.map, subregion, REGION_DICT[regionKey]);
             }
         };
 
         // 如果子区域不属于当前主区域，先切换主区域
         const run = async () => {
             const mapCore = mapRef.current;
-            if (targetRegionKey !== currentRegion && mapCore) {
+            if (mapCore && (targetRegionKey !== currentRegion || mapCore.currentRegionId !== targetRegionKey)) {
                 // 直接切换地图区域并等待底图加载完成，避免使用任意超时
                 const regionApplied = await mapCore.switchRegion(targetRegionKey);
                 if (regionApplied === false || cancelled) return;
                 // 同步更新 store 状态（不会重复切换，下面的 effect 有去重）
-                setCurrentRegion(targetRegionKey);
+                if (targetRegionKey !== currentRegion) setCurrentRegion(targetRegionKey);
             }
             if (cancelled) return;
             selectSubregionInternal(targetRegionKey);
@@ -129,7 +123,7 @@ export function useMap(ele: HTMLDivElement | null) {
         };
         void run();
         return () => { cancelled = true; };
-    }, [subregionSwitchRequest, currentRegion, setCurrentRegion, setCurrentSubregion, clearSubregionSwitchRequest]);
+    }, [subregionSwitchRequest, currentRegion, mapInitialized, setCurrentRegion, setCurrentSubregion, clearSubregionSwitchRequest]);
 
     // 监听边界显示触发器状态
     useEffect(() => {

@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 it.each(['pending_audit', 'stale'] as const)(
-    'uses the %s owner snapshot URL with its body and identity when public A and private B share a submission',
+    'selects the owner snapshot for pending edits and excludes archived %s images even with an old public entry',
     async (status) => {
         useAuthStore
             .getState()
@@ -51,6 +51,13 @@ it.each(['pending_audit', 'stale'] as const)(
             ),
         );
         await waitFor(() => expect(result.current.loading).toBe(false));
+        if (status === 'stale') {
+            expect(result.current.myImages).toHaveLength(1);
+            expect(result.current.activeImages).toEqual([]);
+            expect(result.current.active).toBeNull();
+            expect(result.current.selectedImageId).toBeNull();
+            return;
+        }
         expect(result.current.activeImages).toHaveLength(1);
         expect(result.current.activeImages[0]).toMatchObject({
             id: 'same-image',

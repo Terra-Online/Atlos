@@ -1,0 +1,189 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 2aced202..51216779 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
+-import { GfxUnsupportedError, isDeviceRemoval, NoAdapterError } from './gfx/device.ts';
++import { type ReportGraphics, GfxUnsupportedError, isDeviceRemoval, NoAdapterError } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -30,6 +30,8 @@ const setParam = (name: string, value: string | null): void => {
+ 
+ /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
+ export interface AppProps {
++	graphics?: ReportGraphics;
++	failureView?: (reason: string, retry: () => void) => ReactNode;
+ 	/** The host can pause before any device allocation on guarded adapters. */
+ 	guardPrompt?: (start: () => void) => ReactNode;
+ 	/** Pause before even probing an adapter on affected browsers. */
+@@ -46,7 +48,7 @@ export interface AppProps {
+ 	onBackToTour?: () => void;
+ }
+ 
+-export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
++export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
+ 	const hosted = overlay !== undefined;
+ 	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
+@@ -143,7 +145,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 				abort.abort();
+ 			}
+ 			return approved.current;
+-		})
++		}, graphics)
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+ 				stopDeadline();
+@@ -170,7 +172,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+-	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen]);
++	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen, graphics]);
+ 
+ 	// the current level lives in the URL, so a reload or a shared link opens over the same level
+ 	useEffect(() => {
+@@ -185,6 +187,10 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 		});
+ 	}, [viewer, hosted]);
+ 
++	const retry = () => {
++		approved.current = false;
++		setAttempt(value => value + 1);
++	};
+ 	return (
+ 		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
+ 			<canvas key={attempt} ref={canvasRef} className="viewport" tabIndex={-1} />
+@@ -193,16 +199,13 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 				setPaused(false);
+ 				setAttempt(value => value + 1);
+ 			})}
+-			{error !== null && (
++			{error !== null && (failureView?.(error, retry) ?? (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+ 					<p>{error}</p>
+-					<button type="button" onClick={() => {
+-						approved.current = false;
+-						setAttempt(value => value + 1);
+-					}}>Retry viewer</button>
++					<button type="button" onClick={retry}>Retry viewer</button>
+ 				</div>
+-			)}
++			))}
+ 			{viewer !== null && (
+ 				<>
+ 					{overlay?.(viewer, pointPanelRoot)}
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 44b3dd8b..2983a4a6 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -21,6 +21,17 @@ export interface GfxFeatures {
+ 	rg11b10ufloatRenderable: boolean;
+ }
+ 
++/** Public WebGPU information from this attempt, never a second adapter probe. */
++export interface GraphicsInfo {
++	stage: 'adapter' | 'device' | 'renderer';
++	preference: GPUPowerPreference | 'default';
++	adapter?: GPUAdapterInfo;
++	limits?: GPUSupportedLimits;
++	features?: string[];
++}
++
++export type ReportGraphics = (status: GraphicsInfo) => void;
++
+ /** a ready device plus what it supports */
+ export interface GfxDevice {
+ 	guarded: boolean;
+@@ -63,13 +74,15 @@ export const createGfxDevice = async (
+ 	defaultAdapter: boolean | 'low-power' = false,
+ 	signal?: AbortSignal,
+ 	beforeDevice?: (guarded: boolean) => boolean | void,
++	graphics?: ReportGraphics,
+ ): Promise<GfxDevice> => {
++	let preference: GPUPowerPreference | 'default' = defaultAdapter === true ? 'default' : defaultAdapter || 'high-performance';
++	graphics?.({ stage: 'adapter', preference });
+ 	if (!navigator.gpu) {
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+ 	// A performance preference can fail even when the browser's default adapter is usable.
+ 	let adapter = await takeAdapter(!!defaultAdapter);
+-	let preference: GPUPowerPreference | 'default' = 'high-performance';
+ 	signal?.throwIfAborted();
+ 	if (defaultAdapter === 'low-power') {
+ 		// Some hybrid systems expose a second working adapter. This is only
+@@ -80,6 +93,7 @@ export const createGfxDevice = async (
+ 	}
+ 	if (!adapter) {
+ 		preference = 'default';
++		graphics?.({ stage: 'adapter', preference });
+ 		adapter = await navigator.gpu.requestAdapter();
+ 		signal?.throwIfAborted();
+ 	}
+@@ -128,6 +142,7 @@ export const createGfxDevice = async (
+ 	}
+ 
+ 	const limits = adapter.limits;
++	graphics?.({ stage: 'device', preference, adapter: info, limits, features: requiredFeatures });
+ 	const device = await adapter.requestDevice({
+ 		requiredFeatures,
+ 		// After device removal a manual retry can run entirely within the
+@@ -147,6 +162,7 @@ export const createGfxDevice = async (
+ 		device.destroy();
+ 		throw signal.reason;
+ 	}
++	graphics?.({ stage: 'renderer', preference, adapter: info, limits: device.limits, features: requiredFeatures });
+ 	let reported = false;
+ 	const report = (reason: string): void => {
+ 		if (reported || signal?.aborted) return;
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index c5387de1..e44459eb 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -208,7 +208,7 @@ class CompilationQueue {
+ 					? error.reason : error instanceof Error ? error.name : 'unknown';
+ 				const detail = error instanceof Error || error instanceof DOMException ? error.message : String(error);
+ 				console.error('GPU pipeline compilation failed', { label, reason, error });
+-				this.#onError(`GPU pipeline compilation failed (${label}, ${reason}). ${detail.trim().slice(0, 300)}`);
++				this.#onError(`GPU pipeline compilation failed (${label}, ${reason}). ${detail}`);
+ 			}
+ 			throw error;
+ 		} finally {
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
+index aa7ad82f..22fe7ee3 100644
+--- a/apps/noclip/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
+@@ -1,4 +1,5 @@
+ /** renderer integration surface for an independently built host application */
++export type { GraphicsInfo } from './gfx/device.ts';
+ export { App as ViewerApp } from './app.tsx';
+ export { Viewer, type OverlayFrame } from './viewer/viewer.ts';
+ export { httpSource } from './package/package-source.ts';
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index fdbe426b..867bc637 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -23,7 +23,7 @@ import { ROW_BYTES, ROW_WORDS } from '../content/instance-rows.ts';
+ import { type AppliedVolume, sameApplied } from '../environment/blend.ts';
+ import { windClockRate } from '../environment/environment.ts';
+ import { limitOptions } from '../gfx/workload.ts';
+-import { type GfxDevice, createGfxDevice } from '../gfx/device.ts';
++import { type GfxDevice, type ReportGraphics, createGfxDevice } from '../gfx/device.ts';
+ import { compareStrings } from '../math/compare.ts';
+ import { DecodePool } from '../package/decode-pool.ts';
+ import type { PackageSource } from '../package/package-source.ts';
+@@ -419,8 +419,9 @@ export class Viewer {
+ 		profileGpu = true,
+ 		defaultAdapter: boolean | 'low-power' = false,
+ 		beforeDevice?: (guarded: boolean) => boolean | void,
++		graphics?: ReportGraphics,
+ 	): Promise<Viewer> {
+-		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice);
++		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice, graphics);
+ 		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+ 		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+ 		// replaced it, so drop the device before touching the canvas

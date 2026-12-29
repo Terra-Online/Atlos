@@ -2,12 +2,19 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import NotifyModal from './notify';
 import type { NotificationItem, NotificationListResult, subscribeNotificationLive } from '@/services/notifications/client';
+import { normalizeNotificationItem } from '@/services/notifications/client';
 import { useAuthStore } from '@/store/auth';
 import { deferred } from '../../../test-support/pages';
 import { installResizeObserver } from '../../../test-support/browser';
 
-const api = vi.hoisted(() => ({ live: null as Parameters<typeof subscribeNotificationLive>[0] | null, stop: vi.fn(), subscribe: vi.fn(), list: vi.fn(), read: vi.fn(), readAll: vi.fn(), unread: vi.fn(), navigate: vi.fn(), marker: vi.fn(), auth: vi.fn(),
-    t: (key: string) => key.startsWith('notification.types.') ? '<subjectTag>{subject}</subjectTag> <pointTag>{point}</pointTag>' : key === 'notification.guest' ? 'Please sign in with {account}.' : key }));
+const api = vi.hoisted(() => ({ live: null as Parameters<typeof subscribeNotificationLive>[0] | null, stop: vi.fn(), subscribe: vi.fn(), list: vi.fn(), sync: vi.fn(), read: vi.fn(), readAll: vi.fn(), unread: vi.fn(), navigate: vi.fn(), marker: vi.fn(), auth: vi.fn(),
+    t: (key: string) => {
+        if (key === 'notification.feedbackReply.title') {
+            return 'Your suggestion <ticketTag>{ticket}</ticketTag> has a <replyLink>new reply</replyLink> <authorTag>by {author}</authorTag>';
+        }
+        if (key.startsWith('notification.types.')) return '<subjectTag>{subject}</subjectTag> <pointTag>{point}</pointTag>';
+        return key === 'notification.guest' ? 'Please sign in with {account}.' : key;
+    } }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useTranslateGame: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
@@ -22,7 +29,7 @@ vi.mock('@/services/map', () => ({ navigateToMarkerId: api.navigate }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), findMarkerById: api.marker }));
 vi.mock('@/services/notifications/client', async (original) => ({ ...await original<typeof import('@/services/notifications/client')>(),
     subscribeNotificationLive: (callbacks: Parameters<typeof subscribeNotificationLive>[0]) => { api.live = callbacks; api.subscribe(); return api.stop; },
-    listNotifications: api.list, markNotificationsRead: api.read, markAllNotificationsRead: api.readAll, getNotificationUnreadCounts: api.unread }));
+    listNotifications: api.list, syncNotifications: api.sync, markNotificationsRead: api.read, markAllNotificationsRead: api.readAll, getNotificationUnreadCounts: api.unread }));
 
 const counts = (community = 2, system = 1) => ({ community, system, total: community + system });
 const item = (id: string, overrides: Partial<NotificationItem> = {}): NotificationItem => ({ id, type: 'community.comment.reply', payload: { kind: 'comment' },
@@ -32,6 +39,7 @@ const result = (items: NotificationItem[] = [], nextCursor: string | null = null
 const flush = async () => act(async () => { await Promise.resolve(); });
 beforeEach(() => {
     vi.clearAllMocks(); installResizeObserver(); useAuthStore.setState({ sessionUser: { uid: 'a', nickname: 'A' }, sessionVersion: 0 });
+    api.sync.mockResolvedValue(undefined);
     api.list.mockResolvedValue(result()); api.read.mockResolvedValue(counts(1)); api.readAll.mockResolvedValue(counts(0, 0)); api.unread.mockResolvedValue(counts(0, 0)); api.marker.mockResolvedValue(null); api.navigate.mockResolvedValue(undefined);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -39,10 +47,25 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resto
 it('avoids authenticated reads for guests and routes the account action through the shared auth flow', () => {
     useAuthStore.setState({ sessionUser: null }); const close = vi.fn(), change = vi.fn();
     render(<NotifyModal open onClose={close} onChange={change} />);
+    expect(api.sync).not.toHaveBeenCalled();
     expect(api.list).not.toHaveBeenCalled();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'notification.markAllRead' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'notification.account' }));
     expect(close).toHaveBeenCalledOnce(); expect(change).toHaveBeenCalledExactlyOnceWith(false); expect(api.auth).toHaveBeenCalledExactlyOnceWith('login');
+});
+
+it('waits for inbox collection before loading either category and falls back when sync fails', async () => {
+    const sync = deferred<void>();
+    api.sync.mockReturnValueOnce(sync.promise);
+    render(<NotifyModal open onClose={vi.fn()} />);
+    expect(api.sync).toHaveBeenCalledOnce();
+    expect(api.list).not.toHaveBeenCalled();
+    await act(async () => {
+        sync.reject(new Error('sync unavailable'));
+        await sync.promise.catch(() => undefined);
+    });
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('notification.empty')).toBeTruthy();
 });
 
 it('loads both feeds on intent, appends pages without duplicate cards and allows category switching', async () => {
@@ -75,6 +98,33 @@ it('preserves a live item and its newer unread counts when an older list request
     expect(unread).toHaveBeenLastCalledWith(counts(7, 4));
 });
 
+it('shows a Discord feedback reply in Interactions and links to its message', async () => {
+    const reply = normalizeNotificationItem(item('feedback-reply', {
+        type: 'community.feedback.reply',
+        payload: {
+            feedbackReply: {
+                ticket: 'OEMFB-A001',
+                guildId: '1338365284448206899',
+                threadId: '1462378579403735252',
+                messageId: '1470000000000000001',
+                authorName: '工单组',
+                body: '<em>收到，已修复。</em>',
+            },
+        },
+    }));
+    expect(reply).toBeTruthy();
+    api.list.mockImplementation((category: string) => Promise.resolve(result(
+        category === 'community' ? [reply!] : [],
+    )));
+    render(<NotifyModal open onClose={vi.fn()} />);
+    await flush();
+    const link = screen.getByRole('link', { name: 'new reply' });
+    expect(link.parentElement?.textContent).toBe('Your suggestion [#OEMFB-A001] has a new reply by 工单组');
+    const replyBody = screen.getByText('<em>收到，已修复。</em>');
+    expect(replyBody.previousElementSibling).toBe(link.parentElement);
+    expect(link.getAttribute('href')).toBe('https://discord.com/channels/1338365284448206899/1462378579403735252/1470000000000000001');
+});
+
 it('batches an explicitly read card and navigates its content without losing the target or duplicating close callbacks', async () => {
     vi.useFakeTimers();
     const target = item('target', { target: { markerId: 'marker', submissionId: ' image ', parentSubmissionId: null, poiType: 'crate', poiHash: null }, payload: { kind: 'image' } });
@@ -86,6 +136,38 @@ it('batches an explicitly read card and navigates its content without losing the
     expect(document.querySelector('[data-notification-id="target"]')?.getAttribute('data-unread')).toBe('false');
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     expect(api.read).toHaveBeenCalledExactlyOnceWith('community', ['target']);
+});
+
+it('keeps one expandable card across pages and live votes, and reads its individual IDs', async () => {
+    vi.useFakeTimers();
+    const vote = (id: string, minute: string, submissionId = 'same') => {
+        const createdAt = `2026-10-27T01:${minute}:00Z`;
+        return item(id, {
+            type: 'community.comment.vote', createdAt, projectedAt: createdAt,
+            target: { ...item(id).target, submissionId },
+        });
+    };
+    api.list.mockImplementation((category: string, options: { cursor: string | null }) => Promise.resolve(category === 'system'
+        ? result()
+        : options.cursor ? result([vote('older', '01'), vote('different', '00', 'other')])
+            : result([vote('newer', '02')], 'page-2')));
+    render(<NotifyModal open onClose={vi.fn()} />);
+    await flush();
+    const card = document.querySelector('[data-notification-id]');
+    expect(card?.getAttribute('data-expandable')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'notification.loadMore' }));
+    await flush();
+    expect(document.querySelector('[data-notification-id]')).toBe(card);
+    expect(card?.getAttribute('data-expandable')).toBe('true');
+    expect(document.querySelectorAll('[data-notification-id]')).toHaveLength(2);
+    act(() => api.live?.onUpdate({ notification: vote('latest', '03'), unread: counts(4) }));
+    expect(screen.getByRole('tab', { name: 'notification.tabs.community (4)' })).toBeTruthy();
+    fireEvent.click(card!);
+    expect(card?.getAttribute('aria-expanded')).toBe('true');
+    expect(card?.querySelectorAll('li')).toHaveLength(3);
+    expect(card?.getAttribute('data-unread')).toBe('false');
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(api.read).toHaveBeenCalledExactlyOnceWith('community', ['latest', 'newer', 'older']);
 });
 
 it('renders load failures and recovers on reopening without treating failures as empty success', async () => {

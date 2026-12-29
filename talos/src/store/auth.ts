@@ -38,7 +38,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   updateSessionUser: (user) => {
     setCachedSession(user);
-    set((state) => ({ sessionUser: user, sessionVersion: state.sessionVersion + 1 }));
+    set((state) => ({
+      sessionUser: user,
+      sessionVersion: state.sessionVersion + 1,
+      sessionOwnerVersion: state.sessionOwnerVersion + (state.sessionUser?.uid === user?.uid ? 0 : 1),
+    }));
   },
   clearSessionUser: () => {
     setCachedSession(null);

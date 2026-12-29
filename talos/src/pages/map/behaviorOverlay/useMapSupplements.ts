@@ -7,7 +7,7 @@ import { useMarkerStore } from '@/store/marker';
 import useRegion from '@/store/region';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { createBehaviorCanvasLayer } from '@/pages/map/behaviorOverlay/BehaviorCanvasLayer';
-import { emptyBehaviorScene, wallScene } from '@/pages/map/behaviorOverlay/behaviorScene';
+import { emptyBehaviorScene, wallScene } from '@/services/map/behaviorScene';
 
 /** Static map geometry has its own lifetime, independent of marker selection. */
 export function useMapSupplements(map: L.Map | null) {

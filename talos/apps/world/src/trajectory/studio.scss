@@ -1,3 +1,12 @@
+.viewer-app.hosted-viewer .dock.right.trajectory-dock {
+    top: calc(max(1rem, env(safe-area-inset-top, 0px)) + 72px);
+    max-height: calc(100% - 180px);
+}
+
+.viewer-app:has(.world-graphics:not([inert])) .trajectory-dock {
+    display: none;
+}
+
 .host-panel:has(.trajectory-panel) {
     display: flex;
     flex-direction: column;
@@ -124,7 +133,7 @@
         &:has(.trajectory-overlay) .oem-minimap {
             visibility: hidden;
         }
-        .dock.right {
+        .dock.right.trajectory-dock {
             top: auto;
             bottom: 8px;
             width: min(352px, calc(100% - 60px));

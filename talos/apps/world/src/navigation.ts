@@ -1,9 +1,8 @@
-import L from 'leaflet';
 import {
     containsVolume,
     type Navigation,
     type Route,
-} from '@endfield-noclip/package-format/navigation';
+} from '@endfield/noclip-format/navigation';
 import { resolveSubregionAtLocation } from '@/services/map/subregionArea';
 import {
     convertEFPosition,
@@ -42,10 +41,6 @@ export interface Destination {
 }
 export const destinationKey = ({ route, tier }: Destination) =>
     `${route.scene}/${route.level}/${route.subregion}/${tier}`;
-const projector = {
-    project: (position: L.LatLngExpression, zoom: number) =>
-        L.CRS.Simple.latLngToPoint(L.latLng(position), zoom),
-};
 
 /** OEM polygons choose the subregion; authored 3D volumes disambiguate overlapping packages. */
 export function destinationAt(
@@ -54,7 +49,8 @@ export function destinationAt(
     position: readonly number[],
 ): Destination | null {
     const p = mapPosition(current, position);
-    const subregion = resolveSubregionAtLocation(projector, current.region, [
+    // Use the shared CRS.Simple projection without loading the minimap.
+    const subregion = resolveSubregionAtLocation(undefined, current.region, [
         p.mapZ,
         p.mapX,
     ]);

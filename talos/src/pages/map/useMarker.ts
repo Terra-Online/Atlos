@@ -4,7 +4,7 @@ import { useMarkerStore } from '@/store/marker';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useUiPrefsStore, useHideCompletedMarkers } from '@/store/uiPrefs';
 import { useLocatorStore } from '@/store/locator';
-import { LOCATOR_CONFIG_UPDATED_EVENT, readEFTrackerConf, type EFTrackerScope } from '@/services/endfield';
+import { readEFTrackerConf, subscribeEFTrackerConf, type EFTrackerScope } from '@/services/endfield';
 import { getLocatorReminderTypeKeys } from '@/pages/locator/proximityReminder';
 import { isRecordToolEnabled } from '@/devtools/loadDevTool';
 
@@ -33,13 +33,7 @@ export function useMarker(
     const initialFilterApplied = useRef(false);
     const prevSelectedRef = useRef<Set<string>>(new Set());
 
-    useEffect(() => {
-        const onConfigUpdated = () => setLocatorConfigVersion((version) => version + 1);
-        window.addEventListener(LOCATOR_CONFIG_UPDATED_EVENT, onConfigUpdated as EventListener);
-        return () => {
-            window.removeEventListener(LOCATOR_CONFIG_UPDATED_EVENT, onConfigUpdated as EventListener);
-        };
-    }, []);
+    useEffect(() => subscribeEFTrackerConf(() => setLocatorConfigVersion((version) => version + 1)), []);
 
     const locatorReminderTypeKeys = useMemo(() => {
         void locatorConfigVersion;

@@ -1,17 +1,25 @@
 import { useEffect } from 'react';
 import { useLocale, useTranslateUI } from '@/locale';
 
-export const MetaHelper = () => {
+const hasRegionMetadata = () => Boolean(document.querySelector('title[data-region-meta]'));
+
+export const MetaHelper = ({ layerPreview = false }: { layerPreview?: boolean }) => {
     const locale = useLocale();
     const t = useTranslateUI();
 
     useEffect(() => {
-        document.documentElement.lang = locale;
+        const app = document.getElementById('root');
+        if (hasRegionMetadata() && app) app.lang = locale;
+        else document.documentElement.lang = locale;
     }, [locale]);
 
     useEffect(() => {
-        const title = t('meta.title') || 'Open Endfield Map';
-        const description = t('meta.description') || 'Open Endfield Map is an open-source online map for Arknights: Endfield.';
+        if (hasRegionMetadata()) return;
+        const siteTitle = t('meta.title') || 'Open Endfield Map';
+        const title = layerPreview
+            ? t('detail.noclip.layers') + (locale.startsWith('zh-') ? '｜' : ' - ') + siteTitle
+            : siteTitle;
+        const description = t('meta.description') || document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content;
         
         document.title = title;
         
@@ -33,13 +41,13 @@ export const MetaHelper = () => {
             if (el) el.setAttribute('content', content);
         };
 
-        setMeta('meta[name="description"]', description);
+        if (description) setMeta('meta[name="description"]', description);
         setMeta('meta[property="og:title"]', title);
-        setMeta('meta[property="og:description"]', description);
+        if (description) setMeta('meta[property="og:description"]', description);
         setMeta('meta[name="twitter:title"]', title);
-        setMeta('meta[name="twitter:description"]', description);
+        if (description) setMeta('meta[name="twitter:description"]', description);
 
-    }, [t, locale]);
+    }, [t, locale, layerPreview]);
 
     return null;
 };

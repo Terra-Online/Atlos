@@ -1,23 +1,23 @@
-diff --git a/packages/extractor/src/commands/traversal-devices.ts b/packages/extractor/src/commands/traversal-devices.ts
+diff --git a/apps/noclip/packer/src/commands/traversal-devices.ts b/apps/noclip/packer/src/commands/traversal-devices.ts
 new file mode 100644
-index 00000000..ff7a776a
+index 0000000..bbe36c3
 --- /dev/null
-+++ b/packages/extractor/src/commands/traversal-devices.ts
++++ b/apps/noclip/packer/src/commands/traversal-devices.ts
 @@ -0,0 +1,167 @@
 +/* oxlint-disable no-await-in-loop -- decode and release level files, caching each small template once */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { readInteractiveTable } from '@endfield-noclip/formats/endfield/interactive-model';
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
++import { isObject } from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +import { groundGeneratorIdentity } from '../game/ground-tile-cache.ts';
 +import { collectRaftTransports } from '../game/raft-transports.ts';
 +import { collectStaticSupports } from '../game/static-supports.ts';
 +import { collectMovingSupports } from '../game/moving-supports.ts';
 +import { ropePairs, traversalDevice } from '../game/traversal-devices.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const summary = 'export rope references, movement-device parameters and conveyor authoring';
 +export const usage = 'usage: endfield-extract traversal-devices <scene> -o <file> --config <config>';
@@ -171,15 +171,15 @@ index 00000000..ff7a776a
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/game/circular-rotations.test.ts b/packages/extractor/src/game/circular-rotations.test.ts
+diff --git a/apps/noclip/packer/src/game/circular-rotations.test.ts b/apps/noclip/packer/src/game/circular-rotations.test.ts
 new file mode 100644
-index 00000000..5e5f8b29
+index 0000000..ecb9bec
 --- /dev/null
-+++ b/packages/extractor/src/game/circular-rotations.test.ts
++++ b/apps/noclip/packer/src/game/circular-rotations.test.ts
 @@ -0,0 +1,30 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
-+import { trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++import { trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +import type { PoseClip } from './prefabs/prefab.ts';
 +import { bindingKey } from './prefabs/pose-paths.ts';
 +import { circularRotations } from './circular-rotations.ts';
@@ -207,13 +207,13 @@ index 00000000..5e5f8b29
 +    const half=clip(),sample=half.motion!.sample;half.motion!.sample=t=>sample(t/2);
 +    assert.throws(()=>circularRotations(nodes(),['rotor'],[half]),/complete revolution/);
 +});
-diff --git a/packages/extractor/src/game/circular-rotations.ts b/packages/extractor/src/game/circular-rotations.ts
+diff --git a/apps/noclip/packer/src/game/circular-rotations.ts b/apps/noclip/packer/src/game/circular-rotations.ts
 new file mode 100644
-index 00000000..8a175c87
+index 0000000..6ae1810
 --- /dev/null
-+++ b/packages/extractor/src/game/circular-rotations.ts
++++ b/apps/noclip/packer/src/game/circular-rotations.ts
 @@ -0,0 +1,71 @@
-+import { multiplyQuaternions, transformPoint } from '@endfield-noclip/formats/unity/transform';
++import { multiplyQuaternions, transformPoint } from '@endfield/formats/unity/transform';
 +import type { PoseClip } from './prefabs/prefab.ts';
 +import { bindingKey, type ClipPaths } from './prefabs/pose-paths.ts';
 +
@@ -284,22 +284,22 @@ index 00000000..8a175c87
 +    }
 +    return result;
 +}
-diff --git a/packages/extractor/src/game/following-supports.test.ts b/packages/extractor/src/game/following-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/following-supports.test.ts b/apps/noclip/packer/src/game/following-supports.test.ts
 new file mode 100644
-index 00000000..50223102
+index 0000000..483c840
 --- /dev/null
-+++ b/packages/extractor/src/game/following-supports.test.ts
++++ b/apps/noclip/packer/src/game/following-supports.test.ts
 @@ -0,0 +1,105 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
 +import { collisionBox } from './collision-ground.ts';
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +import { followingSupport, isFollowingBox } from './following-supports.ts';
 +
 +const bits = (v: number) => {
@@ -395,14 +395,14 @@ index 00000000..50223102
 +    const convex=followingSupport('x','level','model',template(),row,source,'convex');
 +    assert.equal(convex.geometryKind,'convex');assert.deepEqual(convex.bodies,source);
 +});
-diff --git a/packages/extractor/src/game/following-supports.ts b/packages/extractor/src/game/following-supports.ts
+diff --git a/apps/noclip/packer/src/game/following-supports.ts b/apps/noclip/packer/src/game/following-supports.ts
 new file mode 100644
-index 00000000..dc4931a4
+index 0000000..dd33896
 --- /dev/null
-+++ b/packages/extractor/src/game/following-supports.ts
++++ b/apps/noclip/packer/src/game/following-supports.ts
 @@ -0,0 +1,107 @@
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +

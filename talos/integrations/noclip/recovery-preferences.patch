@@ -1,0 +1,125 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 51216779..13417ba4 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
++import { nextPreference } from './gfx/preferred-adapter.ts';
+ import { type ReportGraphics, GfxUnsupportedError, isDeviceRemoval, NoAdapterError } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+@@ -56,5 +57,5 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [attempt, setAttempt] = useState(0);
+-	const recovery = useRef<boolean | 'low-power'>(false);
++	const recovery = useRef<boolean | GPUPowerPreference>(false);
+ 	const approved = useRef(false);
+ 	const [paused, setPaused] = useState(false);
+@@ -122,8 +123,7 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 				setAttempt(value => value + 1);
+ 			} else {
+-				// A manual retry after device loss should not immediately
+-				// request the same discrete GPU that just stopped responding.
++				// Avoid sticking to the same preference after repeated failures.
+ 				recovery.current = hosted && (removed || noAdapter || (allocating && recovery.current))
+-					? 'low-power' : hosted && allocating;
++					? nextPreference(recovery.current) : hosted && allocating;
+ 				setError(reason);
+ 			}
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 2983a4a6..ee0a98ea 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -29,4 +29,6 @@ export interface GraphicsInfo {
+ 	limits?: GPUSupportedLimits;
+ 	features?: string[];
++	/** A reduced feature level was the only adapter found on manual retry. */
++	compatibilityOnly?: boolean;
+ }
+ 
+@@ -64,5 +66,5 @@ export const isDeviceRemoval = (message: string): boolean =>
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
+  * @param profileGpu enable pass timestamps for the diagnostics panel
+- * @param defaultAdapter use the default adapter or an explicit low-power retry
++ * @param defaultAdapter use the default adapter or a user-requested power preference
+  * @param signal abandon a slow adapter before requesting another device
+  * @returns the device and its capabilities
+@@ -72,5 +74,5 @@ export const createGfxDevice = async (
+ 	onLost: (reason: string) => void,
+ 	profileGpu = true,
+-	defaultAdapter: boolean | 'low-power' = false,
++	defaultAdapter: boolean | GPUPowerPreference = false,
+ 	signal?: AbortSignal,
+ 	beforeDevice?: (guarded: boolean) => boolean | void,
+@@ -85,9 +87,7 @@ export const createGfxDevice = async (
+ 	let adapter = await takeAdapter(!!defaultAdapter);
+ 	signal?.throwIfAborted();
+-	if (defaultAdapter === 'low-power') {
+-		// Some hybrid systems expose a second working adapter. This is only
+-		// a preference and must never start a retry loop after device removal.
+-		preference = 'low-power';
+-		adapter = await navigator.gpu.requestAdapter({ powerPreference: preference });
++	const manual = typeof defaultAdapter === 'string';
++	if (manual) {
++		adapter = await navigator.gpu.requestAdapter({ powerPreference: defaultAdapter });
+ 		signal?.throwIfAborted();
+ 	}
+@@ -98,7 +98,19 @@ export const createGfxDevice = async (
+ 		signal?.throwIfAborted();
+ 	}
++	let requestCore = false;
++	if (!adapter && manual) {
++		// Older APIs may expose only compatibility mode. The renderer needs
++		// core view and storage semantics, even when all optional features are off.
++		adapter = await navigator.gpu.requestAdapter({ featureLevel: 'compatibility' }).catch(() => null);
++		signal?.throwIfAborted();
++		if (adapter && !adapter.features.has('core-features-and-limits')) {
++			graphics?.({ stage: 'adapter', preference, adapter: adapter.info, limits: adapter.limits, compatibilityOnly: true });
++			throw new GfxUnsupportedError('Only a WebGPU compatibility adapter was found. World requires core WebGPU.');
++		}
++		requestCore = !!adapter;
++	}
+ 	if (!adapter) {
+-		throw new NoAdapterError(defaultAdapter === 'low-power'
+-			? 'WebGPU returned no adapter, including the low-power option. Check browser hardware acceleration and restart the browser.'
++		throw new NoAdapterError(manual
++			? 'WebGPU returned no usable adapter after retry. Check browser hardware acceleration and restart the browser.'
+ 			: 'No WebGPU adapter is available. Retry to request a low-power GPU. If this persists, restart the browser.');
+ 	}
+@@ -119,5 +131,5 @@ export const createGfxDevice = async (
+ 		rg11b10ufloatRenderable: has('rg11b10ufloat-renderable'),
+ 	};
+-	const requiredFeatures: GPUFeatureName[] = [];
++	const requiredFeatures: GPUFeatureName[] = requestCore ? ['core-features-and-limits'] : [];
+ 	if (features.textureCompressionBc) {
+ 		requiredFeatures.push('texture-compression-bc');
+@@ -148,5 +160,5 @@ export const createGfxDevice = async (
+ 		// After device removal a manual retry can run entirely within the
+ 		// core device limits. Do not ask a second GPU for the first one's maxima.
+-		requiredLimits: defaultAdapter === 'low-power' ? {} : {
++		requiredLimits: manual ? {} : {
+ 			maxBufferSize: limits.maxBufferSize,
+ 			maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+diff --git a/apps/noclip/viewer/src/gfx/preferred-adapter.ts b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+index 41231b94..e31c15d0 100644
+--- a/apps/noclip/viewer/src/gfx/preferred-adapter.ts
++++ b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+@@ -28,2 +28,7 @@ export function takeAdapter(defaultAdapter: boolean): Promise<GPUAdapter | null>
+ 	return defaultAdapter ? Promise.resolve(null) : preferred();
+ }
++
++/** The browser may map both hints to the same adapter. Only switch on a user retry. */
++export function nextPreference(previous: boolean | GPUPowerPreference): GPUPowerPreference {
++	return previous === 'low-power' ? 'high-performance' : 'low-power';
++}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index b52fd424..5d666c1d 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -418,5 +418,5 @@ export class Viewer {
+ 		signal: AbortSignal,
+ 		profileGpu = true,
+-		defaultAdapter: boolean | 'low-power' = false,
++		defaultAdapter: boolean | GPUPowerPreference = false,
+ 		beforeDevice?: (guarded: boolean) => boolean | void,
+ 		graphics?: ReportGraphics,

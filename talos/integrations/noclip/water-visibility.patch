@@ -1,0 +1,297 @@
+diff --git a/apps/noclip/viewer/src/content/row-groups.ts b/apps/noclip/viewer/src/content/row-groups.ts
+index 6794f65c..f87838c8 100644
+--- a/apps/noclip/viewer/src/content/row-groups.ts
++++ b/apps/noclip/viewer/src/content/row-groups.ts
+@@ -158,4 +158,10 @@ export const chainReach = (minSquared: number | null, measuredByDistance: boolea
+ };
+ 
++/** A row-major 3x4 transform flips winding when its basis has negative determinant. */
++export const isMirrored = (f: Float32Array, at: number): boolean =>
++	f[at] * (f[at + 5] * f[at + 10] - f[at + 6] * f[at + 9]) -
++	f[at + 1] * (f[at + 4] * f[at + 10] - f[at + 6] * f[at + 8]) +
++	f[at + 2] * (f[at + 4] * f[at + 9] - f[at + 5] * f[at + 8]) < 0;
++
+ /**
+  * @param rowsF32 a block's rows, {@link ROW_WORDS} each, starting with their transform's top three rows
+@@ -166,11 +172,5 @@ export const mirroredRows = (rowsF32: Float32Array, count: number): Uint8Array<A
+ 	const mirrored = new Uint8Array(count);
+ 	for (let i = 0; i < count; i++) {
+-		const at = i * ROW_WORDS;
+-		const f = rowsF32;
+-		const det =
+-			f[at] * (f[at + 5] * f[at + 10] - f[at + 6] * f[at + 9]) -
+-			f[at + 1] * (f[at + 4] * f[at + 10] - f[at + 6] * f[at + 8]) +
+-			f[at + 2] * (f[at + 4] * f[at + 9] - f[at + 5] * f[at + 8]);
+-		mirrored[i] = det < 0 ? 1 : 0;
++		mirrored[i] = isMirrored(rowsF32, i * ROW_WORDS) ? 1 : 0;
+ 	}
+ 	return mirrored;
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index 8f4b79f5..caefc3c1 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts
+@@ -5,4 +5,5 @@ import type { WaterConfig, WaterTable } from '@endfield/noclip-format/water';
+ import tgpu, { type TgpuRoot } from 'typegpu';
+ 
++import { isMirrored } from '../../content/row-groups.ts';
+ import { BindGroupCache } from '../../gfx/bind-group-cache.ts';
+ import { createBufferWithData, createUniformBuffer } from '../../gfx/buffers.ts';
+@@ -51,4 +52,6 @@ const SHADE_KEY = 'water';
+ /** the pipeline that lays down the nearest surface's depth (`SceneTextures.waterDepth`) */
+ const DEPTH_KEY = 'water/depth';
++const variant = (format: PositionFormat, mirrored: boolean) => format + (mirrored ? '/front' : '/back');
++const variants = POSITION_FORMATS.flatMap((format) => [variant(format, false), variant(format, true)]);
+ 
+ /** the layouts of the groups the water pass shares with other passes */
+@@ -98,4 +101,5 @@ interface Draw {
+ 	geometry: ResidentGeometry;
+ 	slot: number;
++	variant: string;
+ }
+ 
+@@ -155,7 +159,4 @@ export class WaterRenderer {
+ 	/** the texture behind {@link #foamTargets} */
+ 	#foam: TextureSet;
+-	/** bound in place of the water's depth while the depth pass draws into it */
+-	#noWaterDepth: GPUTexture;
+-	#noWaterDepthView: GPUTextureView;
+ 	/** bound in place of the foam while there are no foam targets */
+ 	#noFoam: GPUTextureView;
+@@ -189,6 +190,6 @@ export class WaterRenderer {
+ 	/** copies to issue into {@link #sectorAtlas} before the water shading pass */
+ 	#pendingSectorCopies: SectorCopy[] = [];
+-	/** group 2, per water depth view bound: the depth pass's placeholder or the scene's */
+-	#groups = new BindGroupCache<GPUTextureView>();
++	/** Depth and shading share bindings unless the foam pass supplies a texture. */
++	#groups = new BindGroupCache<boolean>();
+ 
+ 	/**
+@@ -208,10 +209,4 @@ export class WaterRenderer {
+ 			bindGroupLayouts: [layouts.frame, layouts.sky, root.unwrap(waterLayout), layouts.uniforms],
+ 		});
+-		// the shader drops back faces, by the winding the transform leaves
+-		const primitive: GPUPrimitiveState = {
+-			topology: 'triangle-list',
+-			frontFace: FRONT_FACE,
+-			cullMode: 'none',
+-		};
+ 		for (const positionFormat of POSITION_FORMATS) {
+ 			const vertex: GPUVertexState = {
+@@ -221,19 +216,28 @@ export class WaterRenderer {
+ 				buffers: [positionStream(positionFormat), NORMAL_STREAM],
+ 			};
+-			void pipelines.prepare(`${SHADE_KEY}/${positionFormat}`, () => ({
+-				layout,
+-				vertex,
+-				fragment: { module, entryPoint: 'fsWater', targets: [{ format: HDR_FORMAT }] },
+-				primitive,
+-				// Both passes use vsWater. Reject hidden water before sampling normals or tracing reflections.
+-				depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'equal' },
+-			}));
+-			void pipelines.prepare(`${DEPTH_KEY}/${positionFormat}`, () => ({
+-				layout,
+-				vertex,
+-				fragment: { module, entryPoint: 'fsWaterDepth', targets: [] },
+-				primitive,
+-				depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: DEPTH_COMPARE },
+-			}));
++			// Each draw has one transform. Use the same winding and vertex shader in
++			// both passes so the equal test can reject hidden fragments before shading.
++			for (const mirrored of [false, true]) {
++				const key = variant(positionFormat, mirrored);
++				const primitive: GPUPrimitiveState = {
++					topology: 'triangle-list',
++					frontFace: FRONT_FACE,
++					cullMode: mirrored ? 'front' : 'back',
++				};
++				void pipelines.prepare(`${SHADE_KEY}/${key}`, () => ({
++					layout,
++					vertex,
++					fragment: { module, entryPoint: 'fsWater', targets: [{ format: HDR_FORMAT }] },
++					primitive,
++					depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'equal' },
++				}));
++				void pipelines.prepare(`${DEPTH_KEY}/${key}`, () => ({
++					layout,
++					vertex,
++					fragment: { module, entryPoint: 'fsWaterDepth', targets: [] },
++					primitive,
++					depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: DEPTH_COMPARE },
++				}));
++			}
+ 		}
+ 		this.#surfaces = device.createBuffer({
+@@ -248,11 +252,4 @@ export class WaterRenderer {
+ 		this.#noNormals = placeholder(device, 'black', '2d-array');
+ 		this.#noFoam = placeholder(device, 'black', '2d');
+-		this.#noWaterDepth = device.createTexture({
+-			label: 'no water depth',
+-			size: [1, 1],
+-			format: WATER_DEPTH_FORMAT,
+-			usage: GPUTextureUsage.TEXTURE_BINDING,
+-		});
+-		this.#noWaterDepthView = this.#noWaterDepth.createView();
+ 	}
+ 
+@@ -426,5 +423,6 @@ export class WaterRenderer {
+ 			data[at + 19] =
+ 				surface.kind === 'placed' && (resident.streamFlags & GeometryFlags.HasNormals) !== 0 ? 1 : 0;
+-			this.#draws.push({ geometry: resident, slot });
++			const key = variant(resident.positionFormat, isMirrored(data, at));
++			this.#draws.push({ geometry: resident, slot, variant: key });
+ 			slot++;
+ 		}
+@@ -532,9 +530,5 @@ export class WaterRenderer {
+ 	}
+ 
+-	/**
+-	 * @param context what the pass reads
+-	 * @param waterDepth bound as the water's depth: the scene's, or a placeholder while drawing into it
+-	 */
+-	#bindGroup(context: WaterContext, waterDepth: GPUTextureView): GPUBindGroup | null {
++	#bindGroup(context: WaterContext): GPUBindGroup | null {
+ 		const configs = this.#configs;
+ 		if (configs === null) {
+@@ -556,6 +550,6 @@ export class WaterRenderer {
+ 			sectorFlow,
+ 		];
+-		return this.#groups.get(waterDepth, parts, () =>
+-			this.#createGroup(context, waterDepth, configs, foam, sectorFlow, reflectionScene),
++		return this.#groups.get(context.foam, parts, () =>
++			this.#createGroup(context, configs, foam, sectorFlow, reflectionScene),
+ 		);
+ 	}
+@@ -564,5 +558,4 @@ export class WaterRenderer {
+ 	#createGroup(
+ 		context: WaterContext,
+-		waterDepth: GPUTextureView,
+ 		configs: GPUBuffer,
+ 		foam: GPUTextureView,
+@@ -584,5 +577,4 @@ export class WaterRenderer {
+ 				reflectionScene,
+ 				clampSampler: this.#clamp,
+-				waterDepthTexture: waterDepth,
+ 				sectorFlow,
+ 			}),
+@@ -595,8 +587,8 @@ export class WaterRenderer {
+ 			this.#draws.length > 0 &&
+ 			this.#configs !== null &&
+-			POSITION_FORMATS.every(
+-				(format) =>
+-					this.#pipelines.get(`${SHADE_KEY}/${format}`) !== undefined &&
+-					this.#pipelines.get(`${DEPTH_KEY}/${format}`) !== undefined,
++			variants.every(
++				(key) =>
++					this.#pipelines.get(`${SHADE_KEY}/${key}`) !== undefined &&
++					this.#pipelines.get(`${DEPTH_KEY}/${key}`) !== undefined,
+ 			)
+ 		);
+@@ -614,5 +606,5 @@ export class WaterRenderer {
+ 		const query = this.#query?.state === 'ready' ? this.#query : null;
+ 		const pass = WaterRenderer.#beginDepthPass(encoder, context.scene.waterDepth, query?.set);
+-		const group = this.active ? this.#bindGroup(context, this.#noWaterDepthView) : null;
++		const group = this.active ? this.#bindGroup(context) : null;
+ 		if (query) {
+ 			pass.beginOcclusionQuery(0);
+@@ -724,5 +716,5 @@ export class WaterRenderer {
+ 		this.#paramData.set(context.reprojection, 12);
+ 		this.#device.queue.writeBuffer(this.#params, 0, this.#paramData);
+-		const group = this.#bindGroup(context, context.scene.waterDepth);
++		const group = this.#bindGroup(context);
+ 		if (group === null) {
+ 			return 0;
+@@ -764,14 +756,14 @@ export class WaterRenderer {
+ 		pass.setBindGroup(2, group);
+ 		pass.setBindGroup(3, context.postUniforms);
+-		let boundFormat: PositionFormat | null = null;
++		let bound: string | null = null;
+ 		let draws = 0;
+-		for (const { geometry, slot } of this.#draws) {
+-			if (geometry.positionFormat !== boundFormat) {
+-				const pipeline = this.#pipelines.get(`${pipelinePrefix}/${geometry.positionFormat}`);
++		for (const { geometry, slot, variant: key } of this.#draws) {
++			if (key !== bound) {
++				const pipeline = this.#pipelines.get(`${pipelinePrefix}/${key}`);
+ 				if (pipeline === undefined) {
+ 					continue;
+ 				}
+ 				pass.setPipeline(pipeline);
+-				boundFormat = geometry.positionFormat;
++				bound = key;
+ 			}
+ 			// positions and normals, as the meshes bind them; without normals in the mesh the shader ignores slot 1
+@@ -813,5 +805,4 @@ export class WaterRenderer {
+ 		this.#params.destroy();
+ 		this.#foam.destroy();
+-		this.#noWaterDepth.destroy();
+ 		this.#sectorAtlas?.texture.destroy();
+ 	}
+diff --git a/apps/noclip/viewer/src/render/water/water-shader.ts b/apps/noclip/viewer/src/render/water/water-shader.ts
+index 6c5b2289..27fa2889 100644
+--- a/apps/noclip/viewer/src/render/water/water-shader.ts
++++ b/apps/noclip/viewer/src/render/water/water-shader.ts
+@@ -71,5 +71,4 @@ export const waterLayout = tgpu
+ 		reflectionScene: { texture: d.texture2d(d.f32) },
+ 		clampSampler: { sampler: 'filtering' },
+-		waterDepthTexture: { texture: d.textureDepth2d() },
+ 		sectorFlow: { texture: d.texture2d(d.f32) },
+ 	})
+@@ -150,5 +149,4 @@ const WaterVertexOut = {
+ 	normal: d.vec3f,
+ 	config: d.interpolate('flat', d.u32),
+-	mirrored: d.interpolate('flat', d.u32),
+ };
+ 
+@@ -185,5 +183,4 @@ export const vsWater = tgpu.vertexFn({
+ 		normal: n,
+ 		config: std.bitcast(d.f32, d.u32)(s.offset.w),
+-		mirrored: std.select(d.u32(0), d.u32(1), std.dot(std.cross(s.t0.xyz, s.t1.xyz), s.t2.xyz) < 0),
+ 	};
+ });
+@@ -191,14 +188,8 @@ export const vsWater = tgpu.vertexFn({
+ /** fragment entrypoint writing the nearest visible water surface's depth */
+ export const fsWaterDepth = tgpu.fragmentFn({
+-	in: {
+-		...WaterVertexOut,
+-		front: d.builtin.frontFacing,
+-	},
++	in: WaterVertexOut,
+ 	out: d.Void,
+ })((input) => {
+ 	'use gpu';
+-	if (input.front === (input.mirrored !== d.u32(0))) {
+-		std.discard();
+-	}
+ 	const size = d.vec2f(std.textureDimensions(waterLayout.$.background));
+ 	const depth = std.textureLoad(waterLayout.$.depthTexture, d.vec2i(input.position.xy), 0);
+@@ -260,14 +251,8 @@ const columnInscatter = tgpu.fn(
+ /** fragment entrypoint shading water surfaces over the composited HDR scene */
+ export const fsWater = tgpu.fragmentFn({
+-	in: {
+-		...WaterVertexOut,
+-		front: d.builtin.frontFacing,
+-	},
++	in: WaterVertexOut,
+ 	out: d.vec4f,
+ })((input) => {
+ 	'use gpu';
+-	if (input.front === (input.mirrored !== d.u32(0))) {
+-		std.discard();
+-	}
+ 	const frame = frameLayout.$.frame;
+ 	const post = postUniformLayout.$.post;
+@@ -507,14 +492,4 @@ export const fsWater = tgpu.fragmentFn({
+ 	}
+ 
+-	// All implicit texture derivatives have been evaluated. Hidden helper invocations
+-	// can stop here before fog, shadows and screen-space ray marching.
+-	if (
+-		groundStraight < surfaceDistance - 0.02 ||
+-		input.position.z < std.textureLoad(waterLayout.$.waterDepthTexture, px, 0) * 0.9999
+-	) {
+-		std.discard();
+-		return d.vec4f(0);
+-	}
+-
+ 	const froxels = froxelsAt(
+ 		skyReadLayout.$.froxels,

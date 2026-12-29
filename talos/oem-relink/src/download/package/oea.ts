@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { isSocialPreviewBot, resolveDomainPreview, socialPreviewResponse } from '../../social-preview';
 import { WORKER_VERSION } from '../../version';
 
 type UnknownRecord = Record<string, unknown>;
@@ -142,8 +143,12 @@ export const handleOeaPackage = async (
                 status: 503,
                 headers,
             });
-        headers.set('location', manifest.url);
         headers.set('x-oem-relink-package-version', manifest.version);
+        const preview = resolveDomainPreview(requestUrl, 'oea');
+        if (preview && isSocialPreviewBot(request.headers.get('user-agent') ?? '', true)) {
+            return socialPreviewResponse(request, manifest.url, preview, headers, true);
+        }
+        headers.set('location', manifest.url);
         return new Response(null, { status: 302, headers });
     } catch {
         return new Response('Stable package is not available', {

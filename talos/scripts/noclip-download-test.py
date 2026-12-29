@@ -36,6 +36,26 @@ class Downloads(unittest.TestCase):
     def ranges(self, url, start, length):
         return self.parts[int(url.rsplit('/', 1)[1])][start:start + length]
 
+    def test_split_zip64_locator_uses_the_full_archive_offset(self):
+        data = io.BytesIO()
+        # Force a ZIP64 central directory with ordinary local entries.
+        with patch.object(zipfile, 'ZIP_FILECOUNT_LIMIT', 1):
+            with zipfile.ZipFile(data, 'w') as archive:
+                archive.writestr('test.chk', self.payload)
+                archive.writestr('another.chk', b'ok')
+        raw = data.getvalue()
+        self.parts = [raw[:40], raw[40:100], raw[100:]]
+        manifest = json.loads(self.links.read_text())
+        manifest['proxy_rsps'][0]['get_latest_game_rsp']['pkg']['packs'][-1]['package_size'] = len(self.parts[-1])
+        self.links.write_text(json.dumps(manifest))
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            reader = downloader.SplitZip(self.links, self.root / 'cache', 1024)
+            self.addCleanup(reader.close)
+            entry = reader.select('test.chk')
+            self.assertEqual(entry.header_offset, 0)
+            reader.extract(entry, self.root / 'install')
+            self.assertEqual((self.root / 'install' / 'test.chk').read_bytes(), self.payload)
+
     def test_split_extract_resume_and_refuse_overwrite(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
@@ -63,6 +83,25 @@ class Downloads(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'CRC mismatch'):
                 archive.extract(entry, self.root / 'install')
             self.assertFalse((self.root / 'install' / entry.filename).exists())
+
+    def test_zip64_locator_uses_joined_offsets(self):
+        stream = io.BytesIO()
+        with patch.object(zipfile, 'ZIP64_LIMIT', 64):
+            with zipfile.ZipFile(stream, 'w') as archive:
+                archive.writestr('first.bin', b'x' * 1024)
+                archive.writestr('wanted.chk', b'ok')
+        data = stream.getvalue()
+        self.assertIn(b'PK\x06\x07', data)
+        self.parts = [data[:500], data[500:900], data[900:]]
+        links = json.loads(self.links.read_text())
+        for part, block in zip(links['proxy_rsps'][0]['get_latest_game_rsp']['pkg']['packs'], self.parts):
+            part['package_size'] = len(block)
+        self.links.write_text(json.dumps(links))
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            archive.extract(archive.select('wanted.chk'), self.root / 'install')
+            self.assertEqual((self.root / 'install/wanted.chk').read_bytes(), b'ok')
 
     def test_server_ignoring_range_is_rejected(self):
         response = io.BytesIO(b'full archive')

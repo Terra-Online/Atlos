@@ -41,9 +41,16 @@ describe('noclip message boundaries', () => {
         ).toBe(false);
     });
     it('accepts the preview deployment and local development, not suffix or path lookalikes', () => {
+        expect(isPreviewOrigin('https://world.oem.re')).toBe(true);
         expect(isPreviewOrigin('https://oem-world.pages.dev')).toBe(true);
+        expect(isPreviewOrigin('https://opendfieldmap.org')).toBe(true);
+        expect(isPreviewOrigin('https://opendfieldmap.cn')).toBe(true);
         expect(isPreviewOrigin('http://127.0.0.1:5199')).toBe(true);
         for (const origin of [
+            'https://world.oem.re.attacker.test',
+            'https://world.oem.re:8443',
+            'https://opendfieldmap.org.attacker.test',
+            'https://opendfieldmap.org/world/',
             'https://oem-world.pages.dev.attacker.test',
             'https://oem-world.pages.dev/path',
             'null',

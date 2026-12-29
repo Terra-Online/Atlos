@@ -1,0 +1,352 @@
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index dc351714..7d0fa5b2 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -37,6 +37,8 @@ export interface FrameGroup {
+ 
+ /** what a frame draws, from the options in effect: debug views turn the lit-only passes off */
+ export interface FrameSettings {
++	/** Collect feedback from provisional geometry without presenting it. */
++	prefill?: boolean;
+ 	/** a package is loaded */
+ 	scene: boolean;
+ 	/** the lit image, not a debug view */
+@@ -465,6 +467,7 @@ export const encodeFrame = (
+ 	if (settings.scene) {
+ 		meshes.encodeMipFeedback(encoder, { view: scene.mipFeedback, width, height });
+ 	}
++	if (settings.prefill) return draws;
+ 	// `HGRP/WetnessDecal` boxes max-blend into `wetnessMask`; lazily allocate it and skip clearing while zeroed
+ 	{
+ 		const hasWetness = sceneCore !== null && meshes.has('wetnessDecals');
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
+index ee775000..c858513b 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
+@@ -18,9 +18,9 @@ const look = (fields: Partial<MaterialLook>): MaterialLook => ({ ...emptyLook({
+ 
+ const bound = { version: 0 } as TextureBinding;
+ 
+-const ready = { slots: [bound], alphaReady: true, complete: true };
++const ready = { slots: [bound], alphaReady: true, alphaPending: false, complete: true };
+ 
+-test('a look draws in its queue, alpha-tested ones as opaque until their alpha is bound', () => {
++test('cutouts wait for a declared alpha mask but untextured cutouts still draw', () => {
+ 	const context = { castOnly: false, stencil: true, state: ready };
+ 	assert.equal(drawRangeOf(look({}), context), 'opaqueLit');
+ 	assert.equal(drawRangeOf(look({ flags: LookFlags.ParallaxMap }), context), 'opaque');
+@@ -32,6 +32,11 @@ test('a look draws in its queue, alpha-tested ones as opaque until their alpha i
+ 		drawRangeOf(look({ queue: 'cutout' }), { ...context, state: { ...ready, alphaReady: false } }),
+ 		'opaque',
+ 	);
++	const masked = look({ queue: 'cutout' });
++	masked.textures[0] = 3;
++	assert.equal(drawRangeOf(masked, { ...context, state: { ...ready, alphaReady: false, alphaPending: true } }), null);
++	assert.equal(drawRangeOf(masked, { ...context, state: { ...ready, alphaReady: false } }), 'opaque');
++	assert.equal(drawRangeOf(masked, context), 'cutout');
+ 	assert.equal(drawRangeOf(look({ queue: 'cutoutOverlay', castsShadows: false }), context), 'cutoutOverlay');
+ 	assert.equal(
+ 		drawRangeOf(look({ queue: 'cutoutOverlay', castsShadows: false }), {
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.ts b/apps/noclip/viewer/src/render/meshes/draw-order.ts
+index 70eda773..d892efe6 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.ts
+@@ -67,7 +67,7 @@ export const drawRangeOf = (
+ 	}: {
+ 		castOnly: boolean;
+ 		stencil: boolean;
+-		state: Pick<MaterialState, 'slots' | 'alphaReady' | 'complete'> & { simpleOpaque?: boolean };
++		state: Pick<MaterialState, 'slots' | 'alphaReady' | 'alphaPending' | 'complete'> & { simpleOpaque?: boolean };
+ 	},
+ ): DrawRange | null => {
+ 	const queue = look.queue;
+@@ -108,13 +108,14 @@ export const drawRangeOf = (
+ 		case 'transparentDepthOnly': {
+ 			return queue;
+ 		}
+-		// without the texture holding its alpha there's nothing to test yet, so it draws opaque.
++		// A missing alpha mask would briefly turn leaf cards and grates into solid panels.
+ 		// sludge heightfields wait for their heightmap (slot 6) rather than flashing a flat square
+ 		case 'cutout': {
+ 			if ((look.flags & LookFlags.Erosion) !== 0 && look.params[LookRow.emissive2 + 3] > 1.5) {
+ 				return state.slots[Slot.ParallaxNoise] !== null ? queue : null;
+ 			}
+-			return state.alphaReady ? queue : 'opaque';
++			// Keep the original solid fallback for unsupported formats and untextured shapes.
++			return state.alphaReady ? queue : state.alphaPending ? null : 'opaque';
+ 		}
+ 		// mesh decals without depth write wait for their alpha texture rather than covering the floor as solids
+ 		case 'cutoutOverlay': {
+diff --git a/apps/noclip/viewer/src/render/meshes/material-bindings.ts b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+index c28e4fbb..808a6d10 100644
+--- a/apps/noclip/viewer/src/render/meshes/material-bindings.ts
++++ b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+@@ -44,6 +44,8 @@ export interface MaterialState extends EffectMaterial {
+ 	group: GPUBindGroup | null;
+ 	/** whether the texture holding the alpha is bound, so alpha testing can run */
+ 	alphaReady: boolean;
++	/** A streamable alpha mask is expected but has not arrived yet. */
++	alphaPending: boolean;
+ 	/** whether every texture is bound, which effects wait for */
+ 	complete: boolean;
+ 	/** cached result of {@link isSimpleOpaqueLit} for this look */
+@@ -178,6 +180,8 @@ export class MaterialBindings {
+ 		}
+ 		const volume = look.volumeTexture === null ? null : textures.binding(look.volumeTexture);
+ 		complete &&= look.volumeTexture === null || volume !== null;
++		const index = (look.flags & LookFlags.AlphaNormal) !== 0 ? 1 : 0;
++		const mask = look.textures[index];
+ 		const state: MaterialState = {
+ 			material,
+ 			version: textures.version,
+@@ -186,7 +190,8 @@ export class MaterialBindings {
+ 			flags,
+ 			extraFlags,
+ 			group: (look.flags & LookFlags.Effect) !== 0 ? null : this.#materialGroup(material, slots),
+-			alphaReady: slots[(look.flags & LookFlags.AlphaNormal) !== 0 ? 1 : 0] !== null,
++			alphaReady: slots[index] !== null,
++			alphaPending: look.queue === 'cutout' && slots[index] === null && mask !== null && textures.streamable(mask, '2d') !== null,
+ 			complete,
+ 			simpleOpaque: cached !== undefined ? cached.simpleOpaque : isSimpleOpaqueLit(look),
+ 			textureIds,
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index c1809f6f..18d490ed 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -203,6 +203,11 @@ export class MeshRenderer {
+ 			return slot < 0 ? -1 : this.#mips.steps(slot, set);
+ 		},
+ 	};
++	/** Resample the settled foreground before using it to promote texture detail. */
++	reviewSurfaces(): void {
++		this.#mips.reviewSurfaces();
++	}
++
+ 	/** Whether the next frame must complete a stationary material visibility review. */
+ 	get needsMipFrame(): boolean {
+ 		return this.#mips.needsFrame;
+diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+index e022b8ec..cbc04f31 100644
+--- a/apps/noclip/viewer/src/render/textures/mip-feedback.ts
++++ b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+@@ -178,15 +178,20 @@ export class MipFeedback implements MipSteps {
+ 
+ 	/** forgets every report, when the look table's slots name other materials */
+ 	reset(): void {
+-		this.#generation++;
+-		this.#recent.fill(0);
+-		this.#older.fill(0);
++		this.reviewSurfaces(false);
+ 		this.#terrain.fill(0);
+ 		this.#previousTerrain.fill(0);
+ 		this.#lastRead = -Infinity;
++	}
++
++	/** Discard UV footprints from behind arriving walls, keeping terrain coverage. */
++	reviewSurfaces(sweep = true): void {
++		this.#generation++;
++		this.#recent.fill(0);
++		this.#older.fill(0);
+ 		this.#outstandingSince = null;
+ 		this.#lastSweep = -Infinity;
+-		this.#sweep = false;
++		this.#sweep = sweep;
+ 		this.#cursor = 0;
+ 		this.#sampleTimes.fill(-Infinity);
+ 		this.#windowReadbacks = 0;
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 3590fde2..7d93a5b8 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -657,8 +657,9 @@ export class MeshSelector {
+ 			const candidate = mips !== null && !sampled && canWaitForSample(bucket);
+ 			// a draw waiting for its own texture also has zero indirect rows.
+ 			// only count that as evidence when the draw could already run.
+-			const canDraw =
+-				candidate || (look.queue === 'cutout' && !(look.flags & (LookFlags.Erosion | LookFlags.Unlit)));
++			const canDraw = look.queue === 'cutout'
++				? !(look.flags & (LookFlags.Erosion | LookFlags.Unlit)) && !this.#textures.waitingForMask(alphaTextureOf(look))
++				: candidate;
+ 			const offscreen =
+ 				gpu !== null && (gpu.rows === 0 || (recent && feedback.rows === 0 && canDraw && !sampled));
+ 			if (offscreen && recent && feedback.casters === 0) {
+diff --git a/apps/noclip/viewer/src/streaming/texture-requests.ts b/apps/noclip/viewer/src/streaming/texture-requests.ts
+index 8de91cdd..898ceedf 100644
+--- a/apps/noclip/viewer/src/streaming/texture-requests.ts
++++ b/apps/noclip/viewer/src/streaming/texture-requests.ts
+@@ -142,6 +142,11 @@ export class TextureRequests {
+ 		this.#textures = textures;
+ 	}
+ 
++	/** Empty indirect draws cannot reject a material still waiting for its first mask. */
++	waitingForMask(id: number | null): boolean {
++		return id !== null && !this.#textures.integrated(id) && this.#entry2d(id) !== null;
++	}
++
+ 	/**
+ 	 * starts collecting requests from buckets that may share the same texture
+ 	 *
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index 80e3fd4c..ba0e906e 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -453,6 +453,7 @@ export class Renderer {
+ 			this.frame,
+ 		);
+ 		for (const encode of input.overlays) {
++			if (settings.prefill) break;
+ 			encode({
+ 				device: this.device,
+ 				encoder,
+@@ -469,9 +470,9 @@ export class Renderer {
+ 		times.span('encode');
+ 		this.device.queue.submit([encoder.finish()]);
+ 		this.profiler.afterSubmit();
+-		this.post.afterSubmit();
++		if (!settings.prefill) this.post.afterSubmit();
+ 		this.meshes.afterSubmit();
+-		this.water.afterSubmit();
++		if (!settings.prefill) this.water.afterSubmit();
+ 		times.span('submit');
+ 		return draws;
+ 	}
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 89c083b9..03dc0f02 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -36,6 +36,7 @@ export interface TraversalInput {
+ 	waterOffsets: Float32Array;
+ 	/** write the selection for the renderers too: the frame renders */
+ 	prepare: boolean;
++	showBounds: boolean;
+ 	times: FrameTimes;
+ }
+ 
+@@ -116,6 +117,7 @@ export class Traversal {
+ 		const depth = options.occlusionCulling && options.gpuCulling && !options.wireframe
+ 			? (meshes.gpuCulling ? meshes.occlusion : null)
+ 			: undefined;
++		const opening = stream.visibility.pending;
+ 		stream.visibility.update(
+ 			camera,
+ 			depth,
+@@ -125,6 +127,11 @@ export class Traversal {
+ 			mips !== null || depth !== undefined ? stream.version : undefined,
+ 			targets.outputWidth / targets.outputHeight,
+ 		);
++		if (opening && !stream.visibility.pending && !stream.visibility.cruising && mips && !input.showBounds) {
++			// Do not refine distant surfaces that only showed through a missing wall.
++			meshes.reviewSurfaces();
++			stream.visibility.invalidate();
++		}
+ 		stream.beginFrame(input.index);
+ 		this.seenVersion = stream.version;
+ 		// screen-space sizes are measured in output pixels, so the render scale trades shading only, not detail
+@@ -289,10 +296,10 @@ export class Traversal {
+ 		terrain.prepare(options.terrain ? selection.patches : [], eye, shadows ? renderer.shadows.volumes : null);
+ 		instances.rebase(eye);
+ 		if (meshSelection === null) {
+-			instances.prepareRanges(options.instances && options.boxes ? selection.instances : []);
++			instances.prepareRanges(options.instances && options.boxes && input.showBounds ? selection.instances : []);
+ 			meshes.clear();
+ 		} else {
+-			const spans = instances.prepareList(options.boxes ? meshSelection.boxes : [], meshSelection.buckets);
++			const spans = instances.prepareList(options.boxes && input.showBounds ? meshSelection.boxes : [], meshSelection.buckets);
+ 			meshes.prepare(meshSelection.buckets, spans, scene.textures, meshSelection.gpu);
+ 		}
+ 		// skip invalidating cached shadow layers when only non-shadow-casting particles animated on a still view
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 8366d33b..4cc86104 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -334,6 +334,7 @@ export class Viewer {
+ 	 */
+ 	#unsettledPose: CameraPose | null = null;
+ 	#openingView: PointView | null = null;
++	#prefillAt: number | null = null;
+ 	/**
+ 	 * the animation time everything that moves by the clock reads, s. it advances only on rendered frames while
+ 	 * `animate` is on, so animation pauses when the view idles and resumes where it stopped
+@@ -486,6 +487,7 @@ export class Viewer {
+ 			maxTexels: this.options.maxTexels,
+ 		});
+ 		this.scene = scene;
++		this.#prefillAt = source.rangeWindow && !loadOptions.preserveCamera ? 0 : null;
+ 		this.#unsubscribeSelector = this.#sceneState.subscribe('groups', (shown) =>
+ 			scene.selector.setGroupsShown(shown),
+ 		);
+@@ -545,6 +547,7 @@ export class Viewer {
+ 		renderer.bindings.setReflection(null, 1);
+ 		renderer.bindings.set('shadowRamp', null);
+ 		this.scene = null;
++		this.#prefillAt = null;
+ 		this.#unsubscribeSelector?.();
+ 		this.#unsubscribeSelector = null;
+ 
+@@ -1200,8 +1203,29 @@ export class Viewer {
+ 		const adapting = renderer.post.adaptExposure(settings.post, opening ? Math.min(dt * 4, 0.12) : dt, {
+ 			metering: changed || settling,
+ 		});
++		// During a cold open the mesh bounds are useful occluders, but never
++		// present a provisional depth pass. Keep both movement and textureless
++		// scenes responsive, and never re-enter prefill during a flight.
++		const preview = !!scene?.pkg.source.rangeWindow && settings.lit && !settings.wireframe;
++		let reveal = false;
++		if (this.#prefillAt !== null) {
++			if (this.#prefillAt === 0) this.#prefillAt = time;
++			const age = time - this.#prefillAt;
++			if (!preview || moved || flight || age >= 460 ||
++				(age >= 90 && (renderer.meshes.texturedDraws >= 24 || scene?.stream.idle))) {
++				this.#prefillAt = null;
++				reveal = true;
++				// Drop the last provisional depth sample before culling the first visible frame.
++				scene?.stream.visibility.invalidate(time);
++				renderer.meshes.reset();
++				this.#dirty = true;
++			} else {
++				settings.prefill = true;
++				this.#dirty = true;
++			}
++		}
+ 		const render =
+-			changed ||
++			changed || reveal || !!settings.prefill ||
+ 			settling ||
+ 			(scene !== null && options.mipFeedback && renderer.meshes.needsMipFrame) ||
+ 			adapting ||
+@@ -1220,7 +1244,7 @@ export class Viewer {
+ 		const onlyParticles =
+ 			scene !== null &&
+ 			render &&
+-			!changed &&
++			!changed && !reveal &&
+ 			options.animate &&
+ 			traversal.particlesShown &&
+ 			!traversal.movingShown &&
+@@ -1232,7 +1256,7 @@ export class Viewer {
+ 		const traverse =
+ 			scene !== null &&
+ 			!refreshed &&
+-			((render && (changed || moving)) || !scene.stream.idle || traversal.textureReduction.raising);
++			((render && (changed || moving || reveal)) || !scene.stream.idle || traversal.textureReduction.raising);
+ 		if (settings.shadows && (traverse || render)) {
+ 			// once a frame, for both the mesh selection, which groups instances by the layers they reach, and the
+ 			// shadow passes
+@@ -1261,6 +1285,7 @@ export class Viewer {
+ 				dt: options.animate ? dt : 0,
+ 				waterOffsets: this.#waterLevels.offsets,
+ 				prepare: render,
++				showBounds: !preview || !!settings.prefill,
+ 				times: this.#times,
+ 			});
+ 		}
+@@ -1287,6 +1312,9 @@ export class Viewer {
+ 				times: this.#times,
+ 				overlays: this.#overlays,
+ 			});
++			if (reveal && preview && !moved && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
++				this.controls.element.animate([{ opacity: 0.1 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
++			}
+ 			this.#frameQueue.submitted(this.#gfx.device.queue);
+ 			this.#times.rendered(elapsed);
+ 		}

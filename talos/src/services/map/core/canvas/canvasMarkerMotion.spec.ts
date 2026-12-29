@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { curves, ease, MarkerMotionPool } from './canvasMarkerMotion';
 
 describe('Marker appearance opacity', () => {
+  it.each([{ noFrame: false, alpha: 0.3 }, { noFrame: true, alpha: 0.5 }])(
+    'dims the completed cluster body and badge once: %j', ({ noFrame, alpha }) => {
+      const pool = new MarkerMotionPool();
+      const checked = pool.transition(pool.initial, 2, 1000, noFrame, true);
+      expect(checked.opacity(1300)).toBe(alpha);
+      expect(checked.imageAlpha.value(1300)).toBe(1);
+    },
+  );
+
   it.each([
     { noFrame: false, offLayer: false, alpha: 0.3 },
     { noFrame: false, offLayer: true, alpha: 0.3 },

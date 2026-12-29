@@ -14,6 +14,8 @@
     --contribution-comment-bar: #{$secondary-accent-3};
     --contribution-node: #{$primary-accent-5};
     --contribution-node-depth: #{$primary-accent-4};
+    --contribution-image-shadow: 0 4px 14px #{rgba($black-0, 0.16)};
+    --contribution-image-hover-shadow: 0 2px 6px #{rgba($black-0, 0.3)};
 }
 
 :root[data-theme='dark'] {
@@ -27,6 +29,8 @@
     --contribution-comment-bar: #{$secondary-accent-1};
     --contribution-node: #{$primary-accent-4};
     --contribution-node-depth: #{$primary-accent-3};
+    --contribution-image-shadow: 0 3px 12px #{rgba($light-2, 0.16)};
+    --contribution-image-hover-shadow: 0 2px 6px #{rgba($light-2, 0.3)};
 }
 
 .list {
@@ -196,13 +200,13 @@
     background: var(--contribution-card-bg);
     border-radius: 3px;
     padding: 0.25rem;
-    box-shadow: 0 4px 14px rgba($black-0, 0.16);
+    box-shadow: var(--contribution-image-shadow);
     transition:
         background-color 0.35s $adagio-curve,
         box-shadow 0.2s ease;
     &:has(.imageLink:hover),
     &:has(.imageLink:focus-visible) {
-        box-shadow: 0 2px 6px rgba($black-0, 0.3);
+        box-shadow: var(--contribution-image-hover-shadow);
     }
 
     .progress {
@@ -249,14 +253,6 @@
 @media (width <= 1100px) {
     .images {
         grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
-    }
-}
-
-:root[data-theme='dark'] .image {
-    box-shadow: 0 3px 12px rgba($light-2, 0.16);
-    &:has(.imageLink:hover),
-    &:has(.imageLink:focus-visible) {
-        box-shadow: 0 2px 6px rgba($light-2, 0.3);
     }
 }
 

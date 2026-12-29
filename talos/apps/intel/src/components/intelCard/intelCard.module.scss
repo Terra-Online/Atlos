@@ -1,9 +1,43 @@
 @use '@main/styles/palette.scss' as *;
 @use '@main/styles/curves.scss' as *;
 
-/* stylelint-disable property-no-vendor-prefix, selector-pseudo-class-no-unknown */
-
 $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
+
+:root, :root[data-theme='light'] {
+  --intel-card-bg: #{$white-1};
+  --intel-card-progress-bar: #{$grey-1};
+  --intel-card-text: #{$grey-1};
+  --intel-card-subtext: #{$grey-2};
+  --intel-card-heading-text: #{$grey-1};
+  --intel-card-heading-muted: #{$grey-2};
+  --intel-card-highlight: #{$primary-accent-6};
+  --intel-card-highlight-hover: #{$primary-accent-7};
+  --intel-card-rule: #{$grey-3};
+  --intel-card-target-outline: #{rgba($primary-accent-6, 0.95)};
+  --intel-card-target-outline-clear: #{rgba($primary-accent-6, 0)};
+  --intel-card-shadow: 0 2px 10px #{rgba($black-0, 0.12)};
+  --intel-card-shadow-hover: 0 4px 14px #{rgba($black-0, 0.18)};
+  --intel-empty-text: #{$grey-1};
+  --intel-empty-accent: #{$primary-accent-6};
+}
+
+:root[data-theme='dark'] {
+  --intel-card-bg: #{$grey-1};
+  --intel-card-progress-bar: #{$white-1};
+  --intel-card-text: #{$white-1};
+  --intel-card-subtext: #{$light-1};
+  --intel-card-heading-text: #{$white-1};
+  --intel-card-heading-muted: #{$light-1};
+  --intel-card-highlight: #{$primary-accent-4};
+  --intel-card-highlight-hover: #{$primary-accent-3};
+  --intel-card-rule: #{$grey-2};
+  --intel-card-target-outline: #{rgba($primary-accent-4, 0.95)};
+  --intel-card-target-outline-clear: #{rgba($primary-accent-4, 0)};
+  --intel-card-shadow: 0 1px 4px #{rgba($light-2, 0.16)};
+  --intel-card-shadow-hover: 0 2px 7px #{rgba($light-2, 0.24)};
+  --intel-empty-text: #{$light-2};
+  --intel-empty-accent: #{$primary-accent-4};
+}
 
 .countChange {
   color: var(--intel-card-heading-muted);
@@ -30,35 +64,6 @@ $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
 
 .archiveSection {
   --intel-category-section-gap: 1rem;
-  --intel-card-bg: #{$white-1};
-  --intel-card-progress-bar: #{$grey-1};
-  --intel-card-text: #{$grey-1};
-  --intel-card-subtext: #{$grey-2};
-  --intel-card-heading-text: #{$grey-1};
-  --intel-card-heading-muted: #{$grey-2};
-  --intel-card-highlight: #{$primary-accent-6};
-  --intel-card-highlight-hover: #{$primary-accent-7};
-  --intel-card-rule: #{$grey-3};
-  --intel-card-target-outline: #{rgba($primary-accent-6, 0.95)};
-  --intel-card-target-outline-clear: #{rgba($primary-accent-6, 0)};
-  --intel-card-shadow: 0 2px 10px #{rgba($black-0, 0.12)};
-  --intel-card-shadow-hover: 0 4px 14px #{rgba($black-0, 0.18)};
-
-  :global(:root[data-theme='dark']) & {
-    --intel-card-bg: #{$grey-1};
-    --intel-card-progress-bar: #{$white-1};
-    --intel-card-text: #{$white-1};
-    --intel-card-subtext: #{$light-1};
-    --intel-card-heading-text: #{$white-1};
-    --intel-card-heading-muted: #{$light-1};
-    --intel-card-highlight: #{$primary-accent-4};
-    --intel-card-highlight-hover: #{$primary-accent-3};
-    --intel-card-rule: #{$grey-2};
-    --intel-card-target-outline: #{rgba($primary-accent-4, 0.95)};
-    --intel-card-target-outline-clear: #{rgba($primary-accent-4, 0)};
-    --intel-card-shadow: 0 1px 4px #{rgba($light-2, 0.16)};
-    --intel-card-shadow-hover: 0 2px 7px #{rgba($light-2, 0.24)};
-  }
 
   & + & {
     margin-top: 24px;
@@ -127,13 +132,9 @@ $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
   justify-content: center;
   gap: 0.5rem;
   padding: 2rem 1rem 5rem;
-  color: $grey-1;
+  color: var(--intel-empty-text);
   text-align: center;
   user-select: none;
-
-  :global(:root[data-theme='dark']) & {
-    color: $light-2;
-  }
 
   > img {
     display: block;
@@ -143,17 +144,13 @@ $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   > strong {
-    color: $primary-accent-6;
+    color: var(--intel-empty-accent);
     font-family: 'Novecento DemiBold', 'Novecento Cyrillic DemiBold', 'Novecento Vietnamese DemiBold', 'Fedra Sans Pro', 'UD_ShinGo DemiBold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: 1.5rem;
     font-weight: 700;
     letter-spacing: 0;
     line-height: 1.2;
     text-transform: uppercase;
-
-    :global(:root[data-theme='dark']) & {
-      color: $primary-accent-4;
-    }
   }
 
   > span {

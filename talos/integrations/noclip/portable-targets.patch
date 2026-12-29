@@ -1,0 +1,351 @@
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index cb16b340..077ccba2 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -117,8 +117,8 @@ export const createGfxDevice = async (
+ 			maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+ 			maxTextureArrayLayers: limits.maxTextureArrayLayers,
+ 			maxStorageBuffersPerShaderStage: limits.maxStorageBuffersPerShaderStage,
+-			// the effect pipelines bind 19 sampled textures to their fragment stage, over the default 16
+-			// (apps/noclip/docs/viewer/gpu-resources.md), and the G-buffer + mip feedback pass takes 36 bytes/sample
++			// The renderer chooses its layout against the limits actually
++			// granted by the device, which can differ from the adapter's.
+ 			maxSampledTexturesPerShaderStage: limits.maxSampledTexturesPerShaderStage,
+ 			maxColorAttachmentBytesPerSample: limits.maxColorAttachmentBytesPerSample,
+ 		},
+diff --git a/apps/noclip/viewer/src/render/core/gbuffer-outputs.ts b/apps/noclip/viewer/src/render/core/gbuffer-outputs.ts
+new file mode 100644
+index 00000000..9ee464af
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/core/gbuffer-outputs.ts
+@@ -0,0 +1,24 @@
++/**
++ * Generate a second set of entry points at build time. Keep the internal
++ * GBufferOut floats until the fragment returns, just like the native targets.
++ * Only specialize the TypeGPU entry output, never its inputs or decal outputs.
++ */
++export function packedOutputs(wgsl: string): string {
++	const fields = /struct (\w+_Output) \{\n  @location\(0\) emission: vec4f,\n  @location\(1\) gbufferA: vec4f,\n  @location\(2\) gbufferB: vec4f,/g;
++	const entries = Array.from(wgsl.matchAll(fields), match => match[1]);
++	if (!entries.length) throw new Error('Missing G-buffer entry output');
++	let packed = wgsl.replace(fields, text => text.replaceAll(/(gbuffer[AB]): vec4f/g, '$1: u32'));
++	for (const entry of entries) {
++		const ctor = entry + '(';
++		const original = ctor + 'out.emission, out.gbufferA, out.gbufferB,';
++		const replacement = ctor + 'out.emission, packSurfaceWord(out.gbufferA), packSurfaceWord(out.gbufferB),';
++		if (!packed.includes(original)) throw new Error('Expected G-buffer fields in ' + entry);
++		packed = packed.replaceAll(original, replacement);
++	}
++	return packed + `
++
++fn packSurfaceWord(value: vec4f) -> u32 {
++  let q = vec4u(round(saturate(value) * vec4f(1023, 1023, 1023, 3)));
++  return q.x | (q.y << 10u) | (q.z << 20u) | (q.w << 30u);
++}`;
++}
+diff --git a/apps/noclip/viewer/src/render/core/gbuffer-resolve.ts b/apps/noclip/viewer/src/render/core/gbuffer-resolve.ts
+new file mode 100644
+index 00000000..6ac0195f
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/core/gbuffer-resolve.ts
+@@ -0,0 +1,69 @@
++import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
++
++// r32uint costs four bytes in the render-pass budget, while each
++// rgb10a2unorm costs eight despite its four-byte texture footprint.
++export const PACKED_FORMAT = 'r32uint';
++const KEY = 'resolve packed G-buffer';
++const shader = `
++@group(0) @binding(0) var surfaceA: texture_2d<u32>;
++@group(0) @binding(1) var surfaceB: texture_2d<u32>;
++
++@vertex fn fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
++  return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
++}
++
++fn unpackSurfaceWord(word: u32) -> vec4f {
++  let fields = (vec4u(word) >> vec4u(0, 10, 20, 30)) & vec4u(1023, 1023, 1023, 3);
++  return vec4f(fields) / vec4f(1023, 1023, 1023, 3);
++}
++
++struct SurfacePair { @location(0) a: vec4f, @location(1) b: vec4f }
++
++@fragment fn unpack(@builtin(position) position: vec4f) -> SurfacePair {
++  let p = vec2i(position.xy);
++  return SurfacePair(unpackSurfaceWord(textureLoad(surfaceA, p, 0).x), unpackSurfaceWord(textureLoad(surfaceB, p, 0).x));
++}`;
++
++/** Restore the existing normal/decal targets in one full-screen pass. */
++export class GBufferResolve {
++	readonly #device: GPUDevice;
++	readonly #pipelines: PipelineCache;
++	#inputs: GPUBindGroup | undefined;
++
++	constructor(device: GPUDevice, pipelines: PipelineCache, targets: GPUColorTargetState[]) {
++		this.#device = device;
++		this.#pipelines = pipelines;
++		void pipelines.prepare(KEY, () => {
++			const module = pipelines.module(KEY, shader);
++			return { layout: 'auto', vertex: { module }, fragment: { module, targets } };
++		});
++	}
++
++	resize(): void {
++		this.#inputs = undefined;
++	}
++
++	encode(encoder: GPUCommandEncoder, colors: GPURenderPassColorAttachment[], a: GPUTextureView, b: GPUTextureView): void {
++		const pipeline = this.#pipelines.get(KEY);
++		const pass = encoder.beginRenderPass({
++			label: KEY,
++			colorAttachments: [
++				{ view: a, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
++				{ view: b, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
++			],
++		});
++		if (pipeline) {
++			this.#inputs ??= this.#device.createBindGroup({
++				layout: pipeline.getBindGroupLayout(0),
++				entries: [
++					{ binding: 0, resource: colors[1].view },
++					{ binding: 1, resource: colors[2].view },
++				],
++			});
++			pass.setPipeline(pipeline);
++			pass.setBindGroup(0, this.#inputs);
++			pass.draw(3);
++		}
++		pass.end();
++	}
++}
+diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
+index 3771d79a..0e3c3a0c 100644
+--- a/apps/noclip/viewer/src/render/core/render-targets.ts
++++ b/apps/noclip/viewer/src/render/core/render-targets.ts
+@@ -1,4 +1,6 @@
+ import { outputSize } from '../../gfx/workload.ts';
++import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
++import { GBufferResolve, PACKED_FORMAT } from './gbuffer-resolve.ts';
+ import { KEEP, PREMULTIPLIED_OVER } from '../../gfx/blend.ts';
+ 
+ /** the main pass target the meshes report into (`Shaded.mip_feedback` in frame-core.ts) */
+@@ -65,6 +67,19 @@ const MAIN_TARGETS: GPUColorTargetState[] = [
+ 	{ format: VELOCITY_FORMAT },
+ ];
+ 
++// WebGPU's render target cost differs from the texel's in-memory size.
++// These formats are in descending alignment order, with no padding.
++const nativeCost = MAIN_TARGETS.reduce((total, { format }) => {
++	switch (format) {
++		case 'rgba16float':
++		case 'rgb10a2unorm':
++		case 'rgba8unorm-srgb': return total + 8;
++		case 'r32uint':
++		case 'rg16float': return total + 4;
++		default: throw new Error('Unknown attachment cost for ' + format);
++	}
++}, 0);
++
+ /**
+  * the transparent pass's colour target: the composited scene, which each transparent draw blends over, far to
+  * near, as the game draws its transparent queue. shaders write fogged premultiplied colour and their opacity
+@@ -77,6 +92,7 @@ export const TRANSPARENT_TARGETS: GPUColorTargetState[] = [
+ /** what a main-pass pipeline needs to know of the targets */
+ export interface MainPassFormat {
+ 	targets: GPUColorTargetState[];
++	packed?: boolean;
+ 	/** {@link DEPTH_FORMAT} or {@link DEPTH_STENCIL_FORMAT}, which the transparent pass shares */
+ 	depth: GPUTextureFormat;
+ 	/** whether {@link depth} has a stencil aspect */
+@@ -158,6 +174,8 @@ export class RenderTargets {
+ 	#scene: SceneTextures | null = null;
+ 	/** the passes' attachments, built on first use after each resize */
+ 	#mainAttachments: PassAttachments | null = null;
++	readonly #resolve?: GBufferResolve;
++	#packed: GPUTextureView[] = [];
+ 	#transparentDepth: GPURenderPassDepthStencilAttachment | null = null;
+ 	#writableTransparentDepth: GPURenderPassDepthStencilAttachment | null = null;
+ 	#readOnlyDepth: GPURenderPassDepthStencilAttachment | null = null;
+@@ -179,14 +197,19 @@ export class RenderTargets {
+ 		device: GPUDevice,
+ 		canvas: HTMLCanvasElement,
+ 		colorFormat: GPUTextureFormat,
++		pipelines: PipelineCache,
+ 		{ stencil, guarded = false }: { stencil: boolean; guarded?: boolean },
+ 	) {
+ 		this.#device = device;
+ 		this.#guarded = guarded;
+ 		this.#canvas = canvas;
+ 		this.colorFormat = colorFormat;
++		const packed = nativeCost > device.limits.maxColorAttachmentBytesPerSample;
++		if (packed) this.#resolve = new GBufferResolve(device, pipelines, MAIN_TARGETS.slice(1, 3));
+ 		this.format = {
+-			targets: MAIN_TARGETS,
++			packed,
++			targets: packed ? MAIN_TARGETS.map((target, i) =>
++				i === 1 || i === 2 ? { format: PACKED_FORMAT } : target) : MAIN_TARGETS,
+ 			depth: stencil ? DEPTH_STENCIL_FORMAT : DEPTH_FORMAT,
+ 			stencil,
+ 		};
+@@ -275,6 +298,12 @@ export class RenderTargets {
+ 			return texture;
+ 		};
+ 		const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
++		if (this.#resolve) {
++			this.#resolve.resize();
++			this.#packed = ['A', 'B'].map(name => create({
++				label: 'packed gbuffer ' + name, size: [width, height], format: PACKED_FORMAT, usage,
++			}).createView());
++		}
+ 		this.#depth = create({
+ 			label: 'depth',
+ 			size: [width, height],
+@@ -394,6 +423,7 @@ export class RenderTargets {
+ 		const depth = this.format.stencil ? 8 : 4;
+ 		// G-buffer + velocity (28 B) + lit (8 B) + optional wetnessMask (2 B), waterDepth (4 B), copies
+ 		const optional =
++			(this.#resolve ? 8 : 0) +
+ 			(this.#wetnessMask !== null ? 2 : 0) +
+ 			(this.#waterDepth !== null ? 4 : 0) +
+ 			(this.#depthCopy !== null ? depth : 0) +
+@@ -411,6 +441,10 @@ export class RenderTargets {
+ 		return this.#scene;
+ 	}
+ 
++	resolveSurfaces(encoder: GPUCommandEncoder, colors: GPURenderPassColorAttachment[]): void {
++		this.#resolve?.encode(encoder, colors, this.scene.gbufferA, this.scene.gbufferB);
++	}
++
+ 	/** @returns attachments for this frame's main pass, cleared to black; the same objects until the next resize */
+ 	mainPassAttachments(): PassAttachments {
+ 		if (this.#depth === null || this.#colors === null) {
+@@ -420,8 +454,8 @@ export class RenderTargets {
+ 			return this.#mainAttachments;
+ 		}
+ 		const clear: GPUColor = { r: 0, g: 0, b: 0, a: 0 };
+-		const colors = this.#colors.map((texture): GPURenderPassColorAttachment => ({
+-			view: texture.createView(),
++		const colors = this.#colors.map((texture, i): GPURenderPassColorAttachment => ({
++			view: this.#packed[i - 1] ?? texture.createView(),
+ 			clearValue: clear,
+ 			loadOp: 'clear',
+ 			storeOp: 'store',
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 70e877a7..6bdeafc5 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -468,6 +468,7 @@ export const encodeFrame = (
+ 			}
+ 		}
+ 		pass.end();
++		targets.resolveSurfaces(encoder, colors);
+ 	}
+ 	const scene = targets.scene;
+ 	// `HGRP/DecalLit` boxes blend directly into the G-buffer before AO, SSR and deferred lighting
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index 9baed236..b34734ec 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -137,7 +137,7 @@ export class InstanceRenderer {
+ 
+ 		const module = pipelines.module(
+ 			'instance-boxes',
+-			programs.boxes(),
++			format.packed ? programs.packedBoxes() : programs.boxes(),
+ 		);
+ 		this.#keys = {
+ 			ranges: { fill: 'boxes/fill', wire: 'boxes/wire' },
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index c3b38c6f..df9ab88a 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -203,11 +203,11 @@ export const prepareMeshPipelines = (
+ 	// separate modules per family so depth/shadow and G-buffer passes never compile lighting or fog
+ 	const litModule = pipelines.module(
+ 		'mesh-lit',
+-		programs.lit(),
++		format.packed ? programs.packedLit() : programs.lit(),
+ 	);
+-	const surfaceModule = pipelines.module('mesh-surface', programs.surface());
+-	const foliageModule = pipelines.module('mesh-foliage', programs.foliage());
+-	const pbrModule = pipelines.module('mesh-pbr', programs.pbr());
++	const surfaceModule = pipelines.module('mesh-surface', format.packed ? programs.packedSurface() : programs.surface());
++	const foliageModule = pipelines.module('mesh-foliage', format.packed ? programs.packedFoliage() : programs.foliage());
++	const pbrModule = pipelines.module('mesh-pbr', format.packed ? programs.packedPbr() : programs.pbr());
+ 	const transparentModule = pipelines.module('mesh-transparent', programs.transparent());
+ 	const materialLayout = createMaterialLayout(device);
+ 	const meshCoreLayout = device.createPipelineLayout({
+@@ -348,7 +348,7 @@ export const prepareMeshPipelines = (
+ 	const effectLayout = createEffectLayout(device);
+ 	const effectStackModule = pipelines.module(
+ 		'mesh-effect-stack',
+-		programs.effectStack(),
++		format.packed ? programs.packedEffectStack() : programs.effectStack(),
+ 	);
+ 	const effectDecalModule = pipelines.module(
+ 		'mesh-effect-decal',
+diff --git a/apps/noclip/viewer/src/render/shader-programs.ts b/apps/noclip/viewer/src/render/shader-programs.ts
+index cb46345b..d11ef91f 100644
+--- a/apps/noclip/viewer/src/render/shader-programs.ts
++++ b/apps/noclip/viewer/src/render/shader-programs.ts
+@@ -1,3 +1,4 @@
++import { packedOutputs } from './core/gbuffer-outputs.ts';
+ import tgpu, { common } from 'typegpu';
+ 
+ import { fsScreenDrop, vsScreenDrop } from './weather/screen-rain-drop-shader.ts';
+@@ -22,7 +23,7 @@ import { fsTransparent } from './meshes/surfaces/transparent.ts';
+ import { fsCutoutDepth, fsDepth, fsDepthFade, vsCutoutDepth, vsDepth, vsDepthFade, vsMain, vsLit } from './meshes/surfaces/vertex.ts';
+ 
+ /** Standalone programs with fixed bindings. The web release resolves them at build time. */
+-export const programs = {
++const native = {
+ 	screenDrops: () => tgpu.resolve([vsScreenDrop, fsScreenDrop]),
+ 	rain: () => tgpu.resolve([vsRain, fsRain]),
+ 	snow: () => tgpu.resolve([vsSnow, fsSnow]),
+@@ -45,3 +46,14 @@ export const programs = {
+ 	refraction: () => tgpu.resolve([vsEffect, fsRefract, fsRadialBlur]),
+ 	mist: () => tgpu.resolve([vsEffect, fsMistCard, fsMistVolume]),
+ };
++
++export const programs = {
++	...native,
++	packedTerrain: () => packedOutputs(native.terrain()),
++	packedBoxes: () => packedOutputs(native.boxes()),
++	packedLit: () => packedOutputs(native.lit()),
++	packedSurface: () => packedOutputs(native.surface()),
++	packedFoliage: () => packedOutputs(native.foliage()),
++	packedPbr: () => packedOutputs(native.pbr()),
++	packedEffectStack: () => packedOutputs(native.effectStack()),
++};
+diff --git a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+index a143882b..ead028d9 100644
+--- a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
++++ b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+@@ -215,7 +215,7 @@ export class TerrainRenderer {
+ 
+ 		const module = pipelines.module(
+ 			'terrain',
+-			programs.terrain(),
++			format.packed ? programs.packedTerrain() : programs.terrain(),
+ 		);
+ 		const layout = layouts.terrainPipeline;
+ 		const vertex = { module, entryPoint: 'vsTerrain' };
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index f634b9ae..70b3ae1a 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -145,12 +145,12 @@ export class Renderer {
+ 		const device = gfx.device;
+ 		this.device = device;
+ 		this.root = gfx.root;
+-		this.targets = new RenderTargets(device, canvas, gfx.presentationFormat, {
++		this.pipelines = new PipelineCache(device, gfx.guarded || gfx.recovery, onError);
++		this.targets = new RenderTargets(device, canvas, gfx.presentationFormat, this.pipelines, {
+ 			stencil: gfx.features.depth32floatStencil8,
+ 			guarded: gfx.guarded,
+ 		});
+ 		this.#layouts = createBindLayouts(device);
+-		this.pipelines = new PipelineCache(device, gfx.guarded || gfx.recovery, onError);
+ 		// the main pass's frame, one per shadow layer, one for a local light's shadow tile, and one for vertical occlusion
+ 		const alignment = device.limits.minUniformBufferOffsetAlignment;
+ 		this.#ring = new UniformRing(

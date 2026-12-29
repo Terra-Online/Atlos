@@ -828,6 +828,7 @@ export function physicalRouteBuilder(options: Options) {
             return authoredWaterContact(support, marker, options);
         },
         async physical(
+            this: void,
             ground: Job,
             request: RouteRequest,
         ): Promise<PhysicalSnapshot> {

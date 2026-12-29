@@ -26,6 +26,13 @@ const storage = (value: unknown) => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'points-storage' }));
 };
 
+it('merges old and new Ruan Yi completions when restoring a saved map', async () => {
+    const state = { activePoints: [23300000261, '68000000001', 'other'], updatedAt: 7 };
+    localStorage.setItem('points-storage', JSON.stringify({ state, version: 0 }));
+    await useUserRecordStore.persist.rehydrate();
+    expect(useUserRecordStore.getState().activePoints).toEqual(['68000000001', 'other']);
+});
+
 it('finishes hydration of absent or invalid-shaped storage without discarding live progress', async () => {
     const saved = useUserRecordStore.getState();
     for (const value of [undefined, null, { state: null }, { state: { activePoints: 'invalid' } }]) {

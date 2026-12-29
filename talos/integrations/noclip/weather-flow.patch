@@ -1,0 +1,145 @@
+diff --git a/apps/noclip/viewer/src/render/weather/far-rain-shader.ts b/apps/noclip/viewer/src/render/weather/far-rain-shader.ts
+index b8ea10b1..0fa52894 100644
+--- a/apps/noclip/viewer/src/render/weather/far-rain-shader.ts
++++ b/apps/noclip/viewer/src/render/weather/far-rain-shader.ts
+@@ -59,7 +59,9 @@ export const fsFarRain = tgpu.fragmentFn({
+ 	const sceneD = std.textureLoad(weatherFogDepthLayout.$.sceneDepth, px, 0);
+ 	const sceneViewZ = std.select(d.f32(1e6), viewDepth(sceneD), sceneD > 0);
+ 	const screenUv = std.div(input.position.xy, frame.renderSize.xy);
+-	const exposed = weatherExposed(input.rel);
++	// A zero-alpha return preserves the existing HDR and alpha values. Reject
++	// dry fragments before reading shadows, reflection probes or fog.
++	if (myViewZ >= sceneViewZ) return d.vec4f(0);
+ 
+ 	if (weather.params2.x > 0.5) {
+ 		const uv0 = std.add(
+@@ -99,15 +101,15 @@ export const fsFarRain = tgpu.fragmentFn({
+ 		const botFade = 1 - std.smoothstep(botEnd, 130, std.max(-input.rel.y, 0));
+ 		const wave = s0 * s1 * std.saturate(topFade * botFade);
+ 		if (wave <= 0.0005) {
+-			std.discard();
++			return d.vec4f(0);
+ 		}
+ 		const occRange = std.max(weather.params1.w, 1);
+ 		const xzDist = std.max(std.abs(input.rel.x), std.abs(input.rel.z));
+-		const occOpen = std.mix(exposed, 1, std.smoothstep(0.7 * occRange, 0.75 * occRange, xzDist));
++		const occOpen = std.mix(weatherExposed(input.rel), 1, std.smoothstep(0.7 * occRange, 0.75 * occRange, xzDist));
+ 		const depthFade = std.saturate(std.max(sceneViewZ - myViewZ, 0) * 0.1);
+ 		const alpha = std.saturate(wave * occOpen * depthFade * weather.color.w);
+ 		if (alpha <= 0.0005) {
+-			std.discard();
++			return d.vec4f(0);
+ 		}
+ 		const froxels = froxelsAt(
+ 			weatherFogDepthLayout.$.froxels,
+@@ -129,26 +131,26 @@ export const fsFarRain = tgpu.fragmentFn({
+ 	const cell = std.floor(scrolled);
+ 	const wrappedCell = std.sub(cell, std.mul(std.trunc(std.div(cell, 1024)), 1024));
+ 	const cellH = std.fract(std.sin(std.dot(wrappedCell, d.vec2f(12.9898, 78.233))) * 43758.546875);
++	if (cellH < std.mix(0.65, 1, 1 - weather.params0.z)) return d.vec4f(0);
+ 	const jitter = cellH * (std.sin(p.y + colRand * rows) * 0.5 + 0.5);
+ 	const dCenter = std.saturate(
+ 		std.abs(std.sub(d.vec2f(0.5 + (jitter * 2 - 1) * 0.3, 0.5), std.fract(scrolled))),
+ 	);
+ 	const streakLen = std.min(weather.params0.y * 0.4 * (0.4 + colRand * 0.6), 1);
+-	const densityMask =
+-		std.step(std.mix(0.65, 1, 1 - weather.params0.z), cellH) * std.smoothstep(0.65, 1, cellH);
++	const densityMask = std.smoothstep(0.65, 1, cellH);
+ 	const streakX = 1 - std.smoothstep(0, 0.2, dCenter.x);
+ 	const streakY = 1 - std.smoothstep(std.max(streakLen - 0.2, 0), std.max(streakLen, 0.0005), dCenter.y);
+ 	const topFade = 1 - std.smoothstep(10, 130, std.max(input.rel.y, 0));
+ 	const streak = densityMask * streakX * streakY * topFade;
+ 	if (streak <= 0.0005) {
+-		std.discard();
++		return d.vec4f(0);
+ 	}
+ 
+ 	const depthFade = std.saturate(std.max(sceneViewZ - myViewZ - jitter * 7.5, 0) * 0.1);
+-	const cov = streak * exposed * depthFade;
++	const cov = streak * weatherExposed(input.rel) * depthFade;
+ 	const alpha = std.saturate(cov * weather.color.w);
+ 	if (alpha <= 0.0005) {
+-		std.discard();
++		return d.vec4f(0);
+ 	}
+ 
+ 	const lightingPct = weather.params1.z;
+diff --git a/apps/noclip/viewer/src/render/weather/rain-splash-shader.ts b/apps/noclip/viewer/src/render/weather/rain-splash-shader.ts
+index 6b9a9811..eee2a8c8 100644
+--- a/apps/noclip/viewer/src/render/weather/rain-splash-shader.ts
++++ b/apps/noclip/viewer/src/render/weather/rain-splash-shader.ts
+@@ -122,7 +122,7 @@ export const fsSplash = tgpu.fragmentFn({
+ 	const shape = std.mix(std.mix(tex.x, tex.y, std.step(1, ch)), tex.z, std.step(2, ch));
+ 	const baseAlpha = weather.color.w * shape * input.info.x;
+ 	if (baseAlpha <= 0.0005) {
+-		std.discard();
++		return d.vec4f(0);
+ 	}
+ 
+ 	const lightingPct = weather.params2.x;
+diff --git a/apps/noclip/viewer/src/render/weather/scene-effect-rain-shader.ts b/apps/noclip/viewer/src/render/weather/scene-effect-rain-shader.ts
+index 057be527..77c070f3 100644
+--- a/apps/noclip/viewer/src/render/weather/scene-effect-rain-shader.ts
++++ b/apps/noclip/viewer/src/render/weather/scene-effect-rain-shader.ts
+@@ -139,7 +139,7 @@ export const fsRain = tgpu.fragmentFn({
+ 	const exposed = weatherExposed(input.rel);
+ 	const mask = (weather.params3.z + weather.params3.w * (tex.x * 2 - 1)) * (exposed * edge * input.fade);
+ 	if (mask <= 0.0005) {
+-		std.discard();
++		return d.vec4f(0);
+ 	}
+ 
+ 	const angle = std.abs(input.uv.x - 0.5) * Math.PI;
+diff --git a/apps/noclip/viewer/src/render/weather/scene-effect-snow-shader.ts b/apps/noclip/viewer/src/render/weather/scene-effect-snow-shader.ts
+index 4f24e2e7..81ab7aa0 100644
+--- a/apps/noclip/viewer/src/render/weather/scene-effect-snow-shader.ts
++++ b/apps/noclip/viewer/src/render/weather/scene-effect-snow-shader.ts
+@@ -164,7 +164,7 @@ export const fsSnow = tgpu.fragmentFn({
+ 	const exposed = weatherExposed(input.rel);
+ 	const mask = (weather.params3.z + weather.params3.w * (tex.x * 2 - 1)) * (exposed * radial * input.fade.x);
+ 	if (mask <= 0.0005 || input.fade.y <= 0.0005) {
+-		std.discard();
++		return d.vec4f(0);
+ 	}
+ 
+ 	const lightingPct = weather.params2.z;
+diff --git a/apps/noclip/viewer/src/render/weather/weather-renderer.ts b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+index 4071277a..b8cef94b 100644
+--- a/apps/noclip/viewer/src/render/weather/weather-renderer.ts
++++ b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+@@ -35,6 +35,11 @@ const SLOT_FLOATS = SLOT_BYTES / 4;
+ /** max draws per frame: 4 rain + 3 far rain + 1 splash + 6 snow = 14 */
+ const MAX_SLOTS = 16;
+ 
++// The cloud meshes store (quad index + jitter) / count in the threshold
++// channel. Keep the boundary quad for the exact per-vertex test.
++const activeIndices = (mesh: WeatherMesh, intensity: number): number =>
++	Math.min(mesh.indexCount, (Math.floor((mesh.indexCount / 6) * intensity) + 1) * 6);
++
+ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+ 
+ /**
+@@ -716,7 +721,7 @@ export class WeatherRenderer {
+ 			switch (draw.kind) {
+ 				case 'rain': {
+ 					pass.setBindGroup(2, this.#rainGroup, [offset]);
+-					pass.drawIndexed(this.#rainMesh.indexCount);
++					pass.drawIndexed(activeIndices(this.#rainMesh, this.#uniformData[draw.slot * SLOT_FLOATS + 15]));
+ 					break;
+ 				}
+ 				case 'farRain': {
+@@ -726,12 +731,12 @@ export class WeatherRenderer {
+ 				}
+ 				case 'splash': {
+ 					pass.setBindGroup(2, this.#splashGroup, [offset]);
+-					pass.drawIndexed(this.#splashMesh.indexCount);
++					pass.drawIndexed(activeIndices(this.#splashMesh, this.#uniformData[draw.slot * SLOT_FLOATS + 19]));
+ 					break;
+ 				}
+ 				case 'snow': {
+ 					pass.setBindGroup(2, this.#snowGroup, [offset]);
+-					pass.drawIndexed(this.#rainMesh.indexCount);
++					pass.drawIndexed(activeIndices(this.#rainMesh, this.#uniformData[draw.slot * SLOT_FLOATS + 15]));
+ 					break;
+ 				}
+ 			}

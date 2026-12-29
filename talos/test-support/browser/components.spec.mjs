@@ -42,14 +42,27 @@ test('TEST-BROWSER-OVERLAY-001 nested Viewer preserves the modal, scroll lock an
     await expect(first).toHaveAttribute('data-state', 'open');
     await expect(first).toHaveCSS('opacity', '1');
     await expect(first.getByRole('img', { name: 'First fixture image', exact: true })).toHaveAttribute('data-loaded', 'true');
-    const carousel = page.getByRole('button', { name: 'Switch image', exact: true });
-    await carousel.focus();
+    const upvoteIcon = first.getByRole('button', { name: 'Upvote', exact: true }).locator('svg');
+    const bottomOffset = await upvoteIcon.evaluate((icon) => {
+        const artwork = icon.getBBox();
+        const viewBox = icon.viewBox.baseVal;
+        return artwork.y + artwork.height - (viewBox.y + viewBox.height);
+    });
+    expect(bottomOffset).toBeCloseTo(0, 1);
+    const next = first.getByRole('button', { name: 'Next image', exact: true });
+    await next.focus();
     await page.keyboard.press('ArrowRight');
     const second = page.getByRole('dialog', { name: 'Second fixture image', exact: true });
     await expect(second.getByText('Second author', { exact: true })).toBeVisible();
     const secondImage = second.getByRole('img', { name: 'Second fixture image', exact: true });
     await expect(secondImage).toHaveAttribute('data-loaded', 'true');
     await expect(secondImage).toHaveCSS('opacity', '1');
+    await second.getByRole('button', { name: 'Previous image', exact: true }).click();
+    await expect(first).toBeVisible();
+    await first.getByRole('img', { name: 'First fixture image', exact: true }).click();
+    await expect(first).toBeVisible();
+    await next.click();
+    await expect(second).toBeVisible();
     await testInfo.attach('nested-viewer', { body: await page.screenshot(), contentType: 'image/png' });
     await page.keyboard.press('Escape');
     await expect(second).toHaveCount(0);
@@ -120,14 +133,50 @@ test('TEST-BROWSER-POPOVER-001 tooltip and context menu use native positioning, 
     await expect(menuTrigger).toBeFocused();
 });
 
+test('the second row of announcement links scrolls into view in both directions', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Open announcement' }).click();
+    const dialog = page.getByRole('dialog');
+    const panel = dialog.getByRole('tabpanel');
+    const first = dialog.getByRole('link', { name: /Discord$/ });
+    const second = dialog.getByRole('link', { name: /Bluesky$/ });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await expect(second).not.toBeInViewport({ ratio: 0.03 });
+    const rowHeight = (await first.boundingBox()).height;
+    const scrollFromEnd = (distance) => panel.evaluate((el, px) => {
+        el.scrollTo({ top: el.scrollHeight - el.clientHeight - px, behavior: 'instant' });
+    }, distance);
+    for (const fraction of [0.5, 1, 0.5, 0]) {
+        await scrollFromEnd(rowHeight * (1 - fraction));
+        await expect(first).toBeInViewport({ ratio: 0.99 });
+        if (fraction > 0) await expect(second).toBeInViewport({ ratio: fraction - 0.03 });
+        if (fraction < 1) await expect(second).not.toBeInViewport({ ratio: fraction + 0.03 });
+    }
+
+    await dialog.getByRole('tab', { name: 'Short release' }).click();
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await dialog.getByRole('tab', { name: 'Long release' }).click();
+    expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(second).not.toBeInViewport({ ratio: 0.03 });
+    await first.press('Tab');
+    await second.focus();
+    await expect(second).toBeFocused();
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    await dialog.getByRole('tab', { name: 'Long release' }).focus();
+    await page.setViewportSize({ width: 768, height: 844 });
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    expect(Math.abs((await first.boundingBox()).y - (await second.boundingBox()).y)).toBeLessThan(1);
+});
+
 test('TEST-BROWSER-LAYOUT-001 ResizeObserver keeps tab geometry and scroll masks in sync', async ({ page }, testInfo) => {
     const tabs = page.locator('[data-fixture="tabs"]');
     await tabs.getByRole('tab', { name: 'Second longer tab', exact: true }).click();
     const delta = () => tabs.getByRole('tablist').evaluate((bar) => {
         const selected = bar.querySelector('[aria-selected="true"]');
-        const indicator = bar.querySelector('[style*="left"]');
+        const indicator = bar.querySelector('[data-tab-indicator]').getBoundingClientRect();
         const rect = selected.getBoundingClientRect();
-        return Math.abs(parseFloat(indicator.style.left) - (rect.left - bar.getBoundingClientRect().left + bar.scrollLeft + rect.width / 2));
+        return Math.abs(indicator.x + indicator.width / 2 - (rect.x + rect.width / 2));
     });
     await expect.poll(delta).toBeLessThan(1);
     await page.getByRole('button', { name: 'Resize tab fixture', exact: true }).click();
@@ -135,12 +184,18 @@ test('TEST-BROWSER-LAYOUT-001 ResizeObserver keeps tab geometry and scroll masks
     await expect(tabs.getByRole('tab', { name: 'Disabled tab', exact: true })).toBeDisabled();
     const feed = page.locator('[data-fixture="feed"]').getByRole('tabpanel');
     await feed.scrollIntoViewIfNeeded();
+    const bottomFade = () => feed.evaluate((node) => parseFloat(node.style.getPropertyValue('--scroll-fade-bottom')) || 0);
+    expect(await bottomFade()).toBe(0);
+    await feed.getByRole('button', { name: 'Toggle feed content', exact: true }).click();
     expect(await feed.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-    await expect.poll(() => feed.evaluate((node) => parseFloat(node.style.getPropertyValue('--scroll-fade-bottom')) || 0)).toBeGreaterThan(0);
+    await expect.poll(bottomFade).toBeGreaterThan(0);
     await feed.evaluate((node) => { node.scrollTop = node.scrollHeight; });
-    await expect.poll(() => feed.evaluate((node) => parseFloat(node.style.getPropertyValue('--scroll-fade-bottom')) || 0)).toBe(0);
+    await expect.poll(bottomFade).toBe(0);
     await page.getByRole('button', { name: 'Reset feed fixture', exact: true }).click();
     await expect.poll(() => feed.evaluate((node) => node.scrollTop)).toBe(0);
+    await expect.poll(bottomFade).toBeGreaterThan(0);
+    await feed.getByRole('button', { name: 'Toggle feed content', exact: true }).click();
+    await expect.poll(bottomFade).toBe(0);
     await testInfo.attach('real-layout', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
@@ -196,4 +251,21 @@ test('TEST-BROWSER-ACTIONBAR-001 selection actions preserve editor focus and rel
     await page.keyboard.press('Escape');
     await expect(action).toBeHidden();
     await expect(editor).toBeFocused();
+});
+
+test('TEST-BROWSER-ACTIONBAR-002 card actions stay usable across hover and touch', async ({ page, isMobile }) => {
+    const card = page.getByRole('article', { name: 'Action card fixture' });
+    const toolbar = page.getByRole('toolbar', { name: 'Fixture card actions' });
+    await expect(toolbar).toBeHidden();
+    if (isMobile) await card.tap();
+    else await card.hover();
+    await expect(toolbar).toBeVisible();
+    const action = toolbar.getByRole('button', { name: 'Reply to fixture card' });
+    if (isMobile) await action.tap();
+    else await action.click();
+    await expect(page.locator('[data-result="action"]')).toHaveText('reply');
+    const outside = page.getByRole('button', { name: 'Reset feed fixture' });
+    if (isMobile) await outside.tap();
+    else await outside.click();
+    await expect(toolbar).toBeHidden();
 });

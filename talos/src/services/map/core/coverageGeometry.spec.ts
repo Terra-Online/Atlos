@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { describe, expect, it } from 'vitest';
 import { cameraRects, coverageEnvelope, contains, coverageRects, coverageRows, nearest, slide, sweep, visiblePatch } from './coverageGeometry';
-import type { ZoomTileCoverage } from '@/services/map/tileCoverage';
+import { getRegionTileCoverage, type ZoomTileCoverage } from '@/services/map/tileCoverage';
 import standard from '@/data/map/tileCoverage.json';
 import satellite from '@/data/map/satelliteCoverage.json';
 
@@ -116,8 +116,8 @@ function hasPatch(coverage: ZoomTileCoverage, center: L.Point, viewport: L.Point
 }
 
 it('retains a continuous visible patch in the real region coverage at fractional and overzoomed scales', () => {
-    const datasets: Array<{ regions: Record<string, Record<string, ZoomTileCoverage>> }> = [standard, satellite];
-    for (const data of datasets) for (const zooms of Object.values(data.regions)) {
+    for (const [source, data] of [['clips', standard], ['satellite', satellite]] as const) for (const id of Object.keys(data.regions)) {
+        const { zooms } = getRegionTileCoverage(id, source);
         for (const [level, coverage] of Object.entries(zooms)) {
             for (const zoom of [Number(level), Number(level) + 0.37, Number(level) + 1.5]) {
                 const tile = 200 * 2 ** (zoom - Number(level));

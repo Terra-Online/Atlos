@@ -1,0 +1,28 @@
+@use '@/styles/curves.scss' as curves;
+@use '@/styles/palette.scss' as palette;
+
+.worldLoading {
+    position: absolute;
+    top: 4.6rem;
+    left: 50%;
+    translate: -50% 0;
+    padding: .25rem .6rem;
+    border-radius: 4px;
+    background: rgba(palette.$black-1, .8);
+    color: palette.$white-1;
+    font-size: .72rem;
+    pointer-events: none;
+}
+
+.worldArea {
+    visibility: hidden;
+    pointer-events: none;
+    cursor: default;
+    transition: color 180ms curves.$standard-curve, opacity 180ms curves.$standard-curve;
+
+    > * { opacity: var(--world-area-opacity, 1); }
+
+    &[data-occluded='true'] {
+        opacity: 0;
+    }
+}

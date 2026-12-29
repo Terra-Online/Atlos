@@ -1,0 +1,281 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.test.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.test.ts
+index 0ba37b59..599453c8 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.test.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.test.ts
+@@ -6,7 +6,7 @@ import { type Chain, DrawRole } from '@endfield/noclip-format/instances';
+ 
+ import { LazyMaterialLooks } from '../../looks/material-looks.ts';
+ 
+-import { MeshBuckets } from './mesh-buckets.ts';
++import { BUCKET_LIFETIME, MeshBuckets } from './mesh-buckets.ts';
+ 
+ const geometryTable = (blobs: readonly (number | null)[]): GeometryTable => ({
+ 	count: blobs.length,
+@@ -46,3 +46,29 @@ it('drops draws whose geometry was not converted and skips their stand-in boxes'
+ 	assert.equal(buckets.slots(1).length, 1);
+ 	assert.equal(buckets.drawsBox(1), true);
+ });
++
++it('keeps revived mesh buckets and drops their stale siblings during a sweep', () => {
++	const buckets = new MeshBuckets({
++		chains: [{ flags: 0, distanceOrigin: null, draws: [draw(0, 0)] }],
++		geometries: geometryTable([42]),
++		looks: new LazyMaterialLooks({ entries: [{ status: 'failed' }] }),
++		stream: { get: (blob) => ({ blob, resident: null }) },
++	});
++	const [slot] = buckets.slots(0);
++	const first = buckets.bucketOf(slot, 0);
++	const other = buckets.bucketOf(slot, 1);
++	first.frame = other.frame = 1;
++	const start = 2 * BUCKET_LIFETIME;
++	buckets.prune(start);
++	assert.equal(slot.buckets[0], null);
++	assert.equal(slot.buckets[1], other);
++	other.frame = start + 1;
++	const fresh = buckets.bucketOf(slot, 0);
++	fresh.frame = start + 1;
++	for (let frame = start + 1; frame <= start + BUCKET_LIFETIME; frame++) buckets.prune(frame);
++	assert.equal(slot.buckets[0], fresh);
++	assert.equal(slot.buckets[1], other);
++	for (let frame = start + BUCKET_LIFETIME + 1; frame < start + 3 * BUCKET_LIFETIME; frame++) buckets.prune(frame);
++	assert.equal(slot.buckets[0], null);
++	assert.equal(slot.buckets[1], null);
++});
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+index 97a20bee..3d77f9ba 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+@@ -274,6 +274,8 @@ export class MeshBuckets {
+ 	#standInLook = unsupportedLook();
+ 	#stream: GeometryStream;
+ 	#buckets = new Map<number, MeshBucket>();
++	#sweep?: MapIterator<[number, MeshBucket]>;
++	#sweepStep = 0;
+ 	/** the slots each bucket is remembered by, cleared when it's pruned */
+ 	#cachedBy = new Map<MeshBucket, ChainSlot[]>();
+ 	/** drawn draws per chain, built on first use */
+@@ -458,7 +460,23 @@ export class MeshBuckets {
+ 	 * @param frame the current frame
+ 	 */
+ 	prune(frame: number): void {
+-		for (const [key, bucket] of this.#buckets) {
++		// A long flight can leave tens of thousands of entries. Walk one
++		// generation over its lifetime, rechecking use before releasing a slot.
++		// Restart at the next boundary even if new entries extended the iterator.
++		if (frame % BUCKET_LIFETIME === 0) {
++			this.#sweep = this.#buckets.entries();
++			this.#sweepStep = Math.ceil(this.#buckets.size / BUCKET_LIFETIME);
++		}
++		const sweep = this.#sweep;
++		if (!sweep) return;
++		for (let i = 0; i < this.#sweepStep; i++) {
++			const next: IteratorResult<[number, MeshBucket], undefined> = sweep.next();
++			if (next.done) {
++				this.#sweep = undefined;
++				break;
++			}
++			const key: number = next.value[0];
++			const bucket: MeshBucket = next.value[1];
+ 			if (bucket.frame >= frame - BUCKET_LIFETIME) {
+ 				continue;
+ 			}
+diff --git a/apps/noclip/viewer/src/streaming/eviction-order.test.ts b/apps/noclip/viewer/src/streaming/eviction-order.test.ts
+new file mode 100644
+index 00000000..df08a491
+--- /dev/null
++++ b/apps/noclip/viewer/src/streaming/eviction-order.test.ts
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++
++import { BlobKind } from '@endfield/noclip-format/blobs';
++
++import { orderForEviction } from './eviction-order.ts';
++
++it('preserves the full eviction order through the last needed byte, including biased ties', () => {
++	const items = Array.from({ length: 1500 }, (_, blob) => ({
++		blob,
++		kind: blob % 3 ? BlobKind.Texture : BlobKind.Geometry,
++		coarseTexture: blob % 3 === 1,
++		usedFrame: (blob * 7 % 23) * 120,
++		resident: { bytes: (blob % 4) * 64 },
++		priority: blob % 5,
++	}));
++	const created = Int32Array.from(items, ({ blob }) => items.length - blob);
++	const score = (item: typeof items[number]) =>
++		item.usedFrame + (item.kind === BlobKind.Geometry ? 600 : item.coarseTexture ? 120 : 0);
++	const all = items.toSorted((a, b) => score(a) - score(b) ||
++		b.resident.bytes - a.resident.bytes || a.priority - b.priority || created[a.blob] - created[b.blob]);
++	for (const needed of [1, 192, 193, 32768, 1e9]) {
++		const candidates = items.slice();
++		orderForEviction(candidates, needed, created);
++		let n = 0;
++		let bytes = 0;
++		while (bytes < needed && n < all.length) bytes += all[n++].resident.bytes;
++		assert.deepEqual(candidates.slice(0, n), all.slice(0, n));
++	}
++});
+diff --git a/apps/noclip/viewer/src/streaming/eviction-order.ts b/apps/noclip/viewer/src/streaming/eviction-order.ts
+new file mode 100644
+index 00000000..69102a9a
+--- /dev/null
++++ b/apps/noclip/viewer/src/streaming/eviction-order.ts
+@@ -0,0 +1,53 @@
++import { BlobKind } from '@endfield/noclip-format/blobs';
++
++import type { ContentItem } from './stream-manager.ts';
++
++type Candidate = Pick<ContentItem, 'blob' | 'kind' | 'usedFrame' | 'coarseTexture' | 'priority'> & {
++	resident: { bytes: number } | null;
++};
++
++// Preserve geometry to prevent pop-in, and keep the coarse tail that anchors
++// a texture's finer levels. Fine textures have no extra grace.
++const age = (item: Candidate): number =>
++	item.usedFrame + (item.kind !== BlobKind.Texture ? 600 : item.coarseTexture ? 120 : 0);
++
++const totals = new Float64Array(256);
++
++/**
++ * Sort only the oldest part that can cover the requested bytes. Age is the
++ * primary key, so retaining the whole boundary bin also retains all ties.
++ * A frame deadline can still stop the caller anywhere along that prefix.
++ */
++export const orderForEviction = (items: Candidate[], needed: number, created: Int32Array): void => {
++	if (items.length > totals.length) {
++		let first = Infinity;
++		let last = -Infinity;
++		for (const item of items) {
++			const frame = age(item);
++			first = Math.min(first, frame);
++			last = Math.max(last, frame);
++		}
++		const width = Math.ceil((last - first + 1) / totals.length);
++		totals.fill(0);
++		for (const item of items) {
++			totals[Math.floor((age(item) - first) / width)] += item.resident?.bytes ?? 0;
++		}
++		let bin = 0;
++		while (bin < totals.length && needed > 0) needed -= totals[bin++];
++		const cutoff = first + bin * width;
++		if (cutoff <= last) {
++			let end = 0;
++			for (const item of items) {
++				if (age(item) < cutoff) items[end++] = item;
++			}
++			items.length = end;
++		}
++	}
++	items.sort(
++		(a, b) =>
++			age(a) - age(b) ||
++			(b.resident?.bytes ?? 0) - (a.resident?.bytes ?? 0) ||
++			a.priority - b.priority ||
++			created[a.blob] - created[b.blob],
++	);
++};
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index deae67fb..ad10f903 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -49,7 +49,6 @@ import {
+ 	sphereTouchesSpheres,
+ } from '../render/meshes/instance-culling.ts';
+ import {
+-	BUCKET_LIFETIME,
+ 	type ChainSlot,
+ 	type MeshBucket,
+ 	MeshBuckets,
+@@ -794,9 +793,7 @@ export class MeshSelector {
+ 			lastPan: visibility.lastPan,
+ 			foregroundPending: visibility.pending,
+ 		});
+-		if (frame % BUCKET_LIFETIME === 0) {
+-			this.#buckets.prune(frame);
+-		}
++		this.#buckets.prune(frame);
+ 		return selection;
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 01f53ca1..b38a9337 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -12,6 +12,7 @@ import type { Resident } from '../render/core/resident.ts';
+ import type { TextureStore } from '../render/textures/texture-store.ts';
+ 
+ import { BlobCoalescer } from './coalesce.ts';
++import { orderForEviction } from './eviction-order.ts';
+ import {
+ 	RESIDENT_KINDS,
+ 	type ResidencyHandlers,
+@@ -153,18 +154,8 @@ const openingPriority = (item: ContentItem): number => {
+ 	return item.priority;
+ };
+ 
+-/**
+- * extra LRU frames granted to non-texture blobs (geometry, instances, terrain) before they evict ahead of
+- * textures: textures take ~5× the bytes and reload smoothly, whereas evicting geometry causes visible pop-in
+- */
+-const NON_TEXTURE_EVICT_BIAS = 600;
+-/**
+- * extra LRU frames granted to small coarse texture pieces (≤ 64 KiB at BC7 density) so fine mip levels
+- * always evict before their coarse tail: evicting a tail forces `TextureStore` to drop all finer levels and
+- * re-download them on next view
+- */
++/** Small coarse tails get extra eviction grace because finer levels depend on them. */
+ const COARSE_TEXTURE_MAX_BYTES = 64 * 1024;
+-const COARSE_TEXTURE_EVICT_BIAS = 120;
+ /** fraction of budget evicted down to once over budget, avoiding a full-set sort on every subsequent frame */
+ const EVICT_HEADROOM = 0.9;
+ /** minimum unused frames for the fast fine-texture eviction pass before falling back to a full sort */
+@@ -177,14 +168,6 @@ const LARGE_MIP_BYTES = 512 * 1024;
+ const COLD_FRAMES = 600;
+ const TRIM_INTERVAL = 6;
+ 
+-/** @returns effective eviction age of `item` (lower evicts first) */
+-const evictAge = (item: ContentItem): number => {
+-	if (item.kind !== BlobKind.Texture) {
+-		return item.usedFrame + NON_TEXTURE_EVICT_BIAS;
+-	}
+-	return item.usedFrame + (item.coarseTexture ? COARSE_TEXTURE_EVICT_BIAS : 0);
+-};
+-
+ /** one request: ranges of one archive, each covering the blobs of a coalesced read */
+ interface RangeRequest {
+ 	shard: ShardRange;
+@@ -1521,31 +1504,13 @@ export class StreamManager {
+ 				}
+ 			}
+ 		}
+-		const created = this.#created;
+-		if (fineBytes >= needed) {
+-			candidates.sort(
+-				(a, b) =>
+-					a.usedFrame - b.usedFrame ||
+-					(b.resident?.bytes ?? 0) - (a.resident?.bytes ?? 0) ||
+-					a.priority - b.priority ||
+-					created[a.blob] - created[b.blob],
+-			);
+-		} else {
++		if (fineBytes < needed) {
+ 			candidates.length = 0;
+ 			for (const item of this.#evictable) {
+-				if (item.usedFrame < this.#frame) {
+-					candidates.push(item);
+-				}
++				if (item.usedFrame < this.#frame) candidates.push(item);
+ 			}
+-			// within the same effective age, evict larger (finer) blobs before smaller (coarse) ones
+-			candidates.sort(
+-				(a, b) =>
+-					evictAge(a) - evictAge(b) ||
+-					(b.resident?.bytes ?? 0) - (a.resident?.bytes ?? 0) ||
+-					a.priority - b.priority ||
+-					created[a.blob] - created[b.blob],
+-			);
+ 		}
++		orderForEviction(candidates, needed, this.#created);
+ 		const deadline = performance.now() + EVICT_MS;
+ 		for (let i = 0; i < candidates.length; i++) {
+ 			if (this.stats.residentBytes <= target) {

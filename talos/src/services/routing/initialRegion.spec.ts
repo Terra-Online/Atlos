@@ -20,6 +20,12 @@ import { encodePointIdToken } from './pointToken';
 
 beforeEach(() => { state.region = 'Valley_4'; vi.clearAllMocks(); });
 
+it('opens a region path even when another region is stored', async () => {
+    state.region = 'Wuling';
+    expect(await resolveInitialRegion({ pathname: '/r/VL/', search: '' })).toBe('Valley_4');
+    expect(await resolveInitialRegion({ pathname: '/', search: '?r=VL' })).toBe('Wuling');
+});
+
 it('uses persisted/default region rules without reading any point shard', async () => {
     expect(await resolveInitialRegion({ pathname: '/', search: '?r=WL' })).toBe('Wuling');
     state.region = 'Wuling';

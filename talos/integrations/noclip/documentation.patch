@@ -1,33 +1,58 @@
+diff --git a/apps/noclip/docs/viewer/post-processing.md b/apps/noclip/docs/viewer/post-processing.md
+index 1710f0a..814bb1a 100644
+--- a/apps/noclip/docs/viewer/post-processing.md
++++ b/apps/noclip/docs/viewer/post-processing.md
+@@ -60,7 +60,18 @@ anamorphic stretch.
+ applies exposure, bloom, and URP vignette (`vignette` block, without the game's extra mode and
+ fields) in HDR before grading.
+ 
+-evaluates `colorGradingConfig`
+-([game data](../../../../docs/game-data/post-processing.md#colour-grading-and-tonemapping)) per
+-pixel instead of via a baked LogC LUT, without colour curves (not packed). Khronos PBR Neutral and a
+-clamp mode are also available to isolate lighting from grading.
++the game and Khronos PBR Neutral modes bake
++[`colorGradingConfig`](../../../../docs/game-data/post-processing.md#colour-grading-and-tonemapping)
++and tone mapping into a 32³ LogC LUT when grading changes. clamp mode skips the LUT.
++
++## photography
++
++camera-local aperture and focus distance drive the near and far blur passes using scene and water
++depth. supported transparent surfaces in authored queues 3660–3740 are composited after focus.
++depth-writing glass stays in the main transparent pass because the later pass attaches read-only depth.
++
++### photo filters
++
++the optional [photo library](../packing.md#photo-library) supplies profile overrides, particles
++and a separate display-space lookup strip. the final shader blends neighbouring blue slices after
++tone mapping and before dithering. changing the strip invalidates both history bindings.
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 10650a64..619772e0 100644
+index 77ff1a0..ee0c0aa 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -34,8 +34,14 @@ unchecked facts marked. our implementation lives in [viewer](viewer/index.md),
- [extraction.md](extraction.md) (and its subpages), and [package-format.md](package-format.md); gaps
- live in [status.md](status.md). links point toward `game-data/`, never back.
+@@ -62,6 +62,12 @@ dependencies are one-way:
+ 
+ ### noclip data flow
  
 +[ground navigation extraction](navigation.md) documents the experimental routing data exports and
 +their limits.
 +
- ## data flow
- 
 +the optional [OEM integration](oem-integration.md) exports companion point metadata and connects an
 +independent preview to OEM without changing the ordinary archive or marker formats.
 +
  ```
  install (Endfield_Data)                      local, read-only
    │  VFS catalogs + chunks → HG bundles → Unity SerializedFiles, world data, tables
-diff --git a/docs/extraction.md b/docs/extraction.md
-index 79539cec..79a13001 100644
---- a/docs/extraction.md
-+++ b/docs/extraction.md
-@@ -71,6 +71,21 @@ requirements by `&`, each `control=values` (or `always` when ungated). `static`
- [streaming layer](game-data/world.md#streaming-layers), and rect/water decals show their material.
- summaries and limit notices go to stderr so `--json` emits one JSON array.
+diff --git a/apps/noclip/docs/packing.md b/apps/noclip/docs/packing.md
+index 633074d..4e12c27 100644
+--- a/apps/noclip/docs/packing.md
++++ b/apps/noclip/docs/packing.md
+@@ -60,6 +60,34 @@ requirements by `&`, each `control=values` (or `always` when ungated). `static`
+ [streaming layer](../../../docs/game-data/world.md#streaming-layers), and rect/water decals show
+ their material. summaries and limit notices go to stderr so `--json` emits one JSON array.
  
 +### OEM companion releases
 +
-+`pnpm extract oem --atlos /path/to/Atlos/talos --packages out --output out/releases` exports point
++`pnpm noclip oem --atlos /path/to/Atlos/talos --packages out --output out/releases` exports point
 +metadata from the same local install as the complete packages. it resolves placements and NPC
 +proxies by their authored ids, retains prerequisite expressions and interaction-lock evidence, and
 +labels supplemental quest states. generated content stays outside git. the MemoryPack reader also
@@ -36,20 +61,13 @@ index 79539cec..79a13001 100644
 +[MemoryPack unmanaged format](https://github.com/Cysharp/MemoryPack#binary-wire-format-specification);
 +other tuple layouts remain explicit errors until their field layout is verified.
 +
-+`pnpm extract oem-check out/releases/<release-id>` verifies every archive size, package generation
++`pnpm noclip oem-check out/releases/<release-id>` verifies every archive size, package generation
 +and source fingerprint, point index and preview preset before publication. presets use the existing
 +scene evaluator and story ordering; unknown runtime conditions remain explicit.
 +
- ## local config and keys
- 
- `endfield.local.json` stores `gameData` (the `Endfield_Data` path) and container keys (`keys.vfsKey`
-@@ -142,6 +157,19 @@ decode automatically without hardcoded class layouts. integers ≤32-bit and flo
- to aligned typed arrays. class decoders validate expected field types and throw `FormatError` on
- mismatch.
- 
 +## photo library
 +
-+`pnpm extract filters --config endfield.local.json -o out/photo-filters.json` reads
++`pnpm noclip filters --config endfield.local.json -o out/photo-filters.json` reads
 +`SnapshotFilterTable` and its referenced prefabs from the local install. names come from the
 +install's English text table. it reuses the asset resolver, environment-phase, TypeTree and texture
 +decoders, retaining BC7 blocks without transcoding. SRP vignette and high-quality bloom overrides
@@ -60,12 +78,12 @@ index 79539cec..79a13001 100644
 +library does not require re-packing maps. usage and remaining differences are in
 +[photo filters](viewer/post-processing.md#photo-filters).
 +
- ## decoders
+ ## pack
  
- decoders validate layouts during reading and throw on mismatch.
+ one package holds one streaming scene
 diff --git a/docs/game-data/interaction.md b/docs/game-data/interaction.md
 new file mode 100644
-index 00000000..b75e4269
+index 0000000..b75e426
 --- /dev/null
 +++ b/docs/game-data/interaction.md
 @@ -0,0 +1,80 @@
@@ -150,7 +168,7 @@ index 00000000..b75e4269
 +inputs. line-of-sight checks, active interaction state and unlock conditions are evaluated separately
 +before claiming that an endpoint can perform the interaction.
 diff --git a/docs/game-data/post-processing.md b/docs/game-data/post-processing.md
-index 9e464a77..bacc0915 100644
+index 9e464a7..bacc091 100644
 --- a/docs/game-data/post-processing.md
 +++ b/docs/game-data/post-processing.md
 @@ -141,6 +141,19 @@ the uber pass applies exposure, adds bloom, applies HDR vignette, then grades:
@@ -175,7 +193,7 @@ index 9e464a77..bacc0915 100644
  - vignette's extra mode and fields (`mode`, `blink`, `opacity`).
 diff --git a/docs/navigation.md b/docs/navigation.md
 new file mode 100644
-index 00000000..9f99622c
+index 0000000..b8eeedd
 --- /dev/null
 +++ b/docs/navigation.md
 @@ -0,0 +1,766 @@
@@ -341,14 +359,14 @@ index 00000000..9f99622c
 +install Atlos's workspace dependencies, including its editable Ganglia package. then run:
 +
 +```sh
-+pnpm extract navmesh map01 -o /tmp/navigation.json --config endfield.local.json
-+pnpm extract air-walls map01 -o /tmp/walls.json --config endfield.local.json
-+pnpm extract travel-points -o /tmp/travel.json --config endfield.local.json
-+pnpm extract movement-settings -o /tmp/movement.json --config endfield.local.json
-+pnpm extract walk-routes --navigation /tmp/navigation.json --walls /tmp/walls.json \
++pnpm noclip navmesh map01 -o /tmp/navigation.json --config endfield.local.json
++pnpm noclip air-walls map01 -o /tmp/walls.json --config endfield.local.json
++pnpm noclip travel-points -o /tmp/travel.json --config endfield.local.json
++pnpm noclip movement-settings -o /tmp/movement.json --config endfield.local.json
++pnpm noclip walk-routes --navigation /tmp/navigation.json --walls /tmp/walls.json \
 +  --travel-points /tmp/travel.json --movement-settings /tmp/movement.json --request /tmp/request.json \
 +  -o /tmp/routes.json --data /tmp/ground-data.json
-+pnpm extract oem-views out/releases/INPUT_RELEASE -o out/releases --cache out/framing \
++pnpm noclip oem-views out/releases/INPUT_RELEASE -o out/releases --cache out/framing \
 +  --arrival-routes /tmp/routes.json --rebuild
 +```
 +
@@ -757,7 +775,7 @@ index 00000000..9f99622c
 +
 +## persistent local route workers
 +
-+`packages/extractor/src/route-worker.ts` is an IPC entry point for hosts retaining a route process.
++`apps/noclip/packer/src/route-worker.ts` is an IPC entry point for hosts retaining a route process.
 +it accepts `{ id, args }`, with the same argument list as `player-route` after the command name. one
 +request runs at a time. the worker emits `ready` with protocol `version: 1`, ordered `progress`
 +messages carrying the request id, then `done` or `error`. results retain the ordinary atomic
@@ -947,7 +965,7 @@ index 00000000..9f99622c
 +contracts; real-map route and browser acceptance is a separate step.
 diff --git a/docs/oem-integration.md b/docs/oem-integration.md
 new file mode 100644
-index 00000000..254de7f1
+index 0000000..de26218
 --- /dev/null
 +++ b/docs/oem-integration.md
 @@ -0,0 +1,179 @@
@@ -969,8 +987,8 @@ index 00000000..254de7f1
 +streaming scenes. then run:
 +
 +```sh
-+pnpm extract oem --config endfield.local.json --atlos /path/to/Atlos/talos --packages out --output out/releases
-+pnpm extract oem-check out/releases/<release-id>
++pnpm noclip oem --config endfield.local.json --atlos /path/to/Atlos/talos --packages out --output out/releases
++pnpm noclip oem-check out/releases/<release-id>
 +```
 +
 +the command rejects incompatible package versions, source fingerprints, partial packages, ambiguous
@@ -996,7 +1014,7 @@ index 00000000..254de7f1
 +
 +## companion contract v1
 +
-+The v98 scene format indexes controls, missions, categories and levels numerically and exposes
++The scene format indexes controls, missions, categories and levels numerically and exposes
 +binary geometry and texture tables. The OEM companion contract continues to name point conditions
 +and preset picks by stable control ID. Export and viewer boundaries translate those IDs into the
 +current scene's indices; callers can still read `sceneValues` and `scenePicks` by ID and set values
@@ -1051,8 +1069,8 @@ index 00000000..254de7f1
 +## World host
 +
 +Atlos owns the World application, OEM navigation, condition panel, minimap and region overlay.
-+`@endfield-noclip/viewer/host` exports `ViewerApp`, `Viewer`, `httpSource` and `useViewerState`;
-+`@endfield-noclip/viewer/style.css` supplies the existing renderer panel styles. pass an `overlay`
++`@endfield/noclip-viewer/host` exports `ViewerApp`, `Viewer`, `httpSource` and `useViewerState`;
++`@endfield/noclip-viewer/style.css` supplies the existing renderer panel styles. pass an `overlay`
 +render function to `ViewerApp` to receive the initialized viewer and its right-hand panel portal.
 +the host owns navigation in that mode; package/level URL handling and their panels remain available
 +in the ordinary standalone app. the host must use the same React instance as the renderer.
@@ -1132,7 +1150,7 @@ index 00000000..254de7f1
 +pointer cancellation and leaving pointer lock clear the modifiers.
 diff --git a/docs/oem-precompute.md b/docs/oem-precompute.md
 new file mode 100644
-index 00000000..37f79965
+index 0000000..873b275
 --- /dev/null
 +++ b/docs/oem-precompute.md
 @@ -0,0 +1,113 @@
@@ -1144,8 +1162,8 @@ index 00000000..37f79965
 +manual state changes and unavailable bindings retain local calculation and its persistent cache.
 +
 +```sh
-+pnpm extract oem-views out/releases/<base-release> -o out/releases --cache out/framing/<base-release>
-+pnpm extract oem-check out/releases/<baked-release>
++pnpm noclip oem-views out/releases/<base-release> -o out/releases --cache out/framing/<base-release>
++pnpm noclip oem-check out/releases/<baked-release>
 +```
 +
 +the input is an already verified OEM release. the exporter reads its actual converted geometry and
@@ -1249,11 +1267,20 @@ index 00000000..37f79965
 +player passage semantics remain unverified; it is not an accepted route or final visual result.
 +ordinary-area-only routing has so far established only a short local approach. no all-point routing
 +bake, in-game traversal validation or browser screenshot comparison has been completed.
-diff --git a/docs/status.md b/docs/status.md
-index cfa6bacd..be44eb2b 100644
---- a/docs/status.md
-+++ b/docs/status.md
-@@ -98,6 +98,9 @@ only `map01` and `map02` are tested. other scenes listed by `scene list` are unv
+diff --git a/apps/noclip/docs/status.md b/apps/noclip/docs/status.md
+index 55e2c1c..fde4201 100644
+--- a/apps/noclip/docs/status.md
++++ b/apps/noclip/docs/status.md
+@@ -84,7 +84,7 @@ only `map01` and `map02` are tested. other scenes listed by `scene list` are unv
+ - **auto exposure** ([viewer](viewer/post-processing.md#auto-exposure)): can differ from in-game
+   shots where undrawn characters or effects contribute.
+ - **post passes** ([viewer](viewer/post-processing.md)):
+-  - missing: depth of field, motion blur, fisheye, frosted glass, cutscene effects, vignette extra
++  - missing: motion blur, fisheye, frosted glass, cutscene effects, vignette extra
+     mode/fields (URP only), bloom compute variant/dirt/additive upsampling/character
+     bloom/anamorphic stretch, and colour curves.
+ - **post profiles** ([extraction](packing/environments.md#the-levels-base-environment)):
+@@ -99,6 +99,9 @@ only `map01` and `map02` are tested. other scenes listed by `scene list` are unv
    - per-light curves use SRP core defaults; Unity RNG mapping is assumed.
    - fainter than game at Origin Lodespring's overview (crystal mountain occludes it in viewer depth
      buffer).
@@ -1263,7 +1290,7 @@ index cfa6bacd..be44eb2b 100644
  
  ## environment, sky and fog
  
-@@ -627,3 +630,77 @@ entries once resolved or ruled out.
+@@ -640,3 +643,77 @@ entries once resolved or ruled out.
  - `world vars <scene>`: join AutoName, MapConfig, LevelData, and DynamicStreaming variables
  - `world scripts find <type>`: print level-script nodes of a type
  - `vfs table <name>`: dump a config table
@@ -1272,13 +1299,13 @@ index cfa6bacd..be44eb2b 100644
 +
 +- `interaction-points` exports effective per-placement trigger ranges and directional gates.
 +  supported normal-channel sphere goals carry source identity and explicit unsupported cases
-+  ([interaction authoring](game-data/interaction.md)). map01/map02 exports cover 13,202 authored
++  ([interaction authoring](../../../docs/game-data/interaction.md)). map01/map02 exports cover 13,202 authored
 +  interactives, with 11,286 effective trigger records and 10,507 supported standing-goal volumes.
 +  runtime availability, script changes and interaction visibility remain separate conditions.
 +
 +- navigation topology, current air-wall geometry and teleport/base seeds can be exported and fed to
 +  the Ganglia workspace package; route-bound camera candidates and forced cache rebuilding are available
-+  ([navigation](navigation.md), [precompute](oem-precompute.md#arrival-route-constraints))
++  ([navigation](../../../docs/navigation.md), [precompute](../../../docs/oem-precompute.md#arrival-route-constraints))
 +- dynamic-state selection, complete player area coverage and missing industrial ground remain
 +  unresolved. matching partial portals and authored directed seams are imported; the example point's
 +  distant arrival and full visual acceptance are still unverified
@@ -1341,16 +1368,16 @@ index cfa6bacd..be44eb2b 100644
 +  playback and arrival comparisons. Global continuous shortest-path optimality, resource-optimal
 +  corridor search and full player dynamics remain open. The English development route panel uses the
 +  existing host component.
-diff --git a/docs/viewer/frame.md b/docs/viewer/frame.md
-index 898e3219..1639e749 100644
---- a/docs/viewer/frame.md
-+++ b/docs/viewer/frame.md
-@@ -58,6 +58,8 @@ for pass details.
-   AO, SSR, and deferred lighting (reading copies of G-buffer A/B for normal/roughness/PBR blending
-   and using hardware premultiplied-over blending on G-buffer C). `wetness decals` writes
-   `HGRP/WetnessDecal` boxes with `max` blending into a `rg8unorm` wetness mask
-+
-+The Atlos host can also render photography depth of field and scene overlays.
-   ([decals](materials.md#decals)).
- - **deferred lighting & composite.** `deferred lighting` unpacks the G-buffer once per pixel,
-   applies rain wetness and the wetness mask with per-material porosity, evaluates sun, shadows,
+diff --git a/apps/noclip/docs/viewer/frame.md b/apps/noclip/docs/viewer/frame.md
+index f574411..1b2fcf5 100644
+--- a/apps/noclip/docs/viewer/frame.md
++++ b/apps/noclip/docs/viewer/frame.md
+@@ -76,6 +76,8 @@ for pass details.
+   `(sortBand, far-to-near)` where `sortBand` = `(sortingLayer, sortingOrder, renderQueue)` (0 for
+   static scenery), merging adjacent identical draws into shared draw calls. stencil-writing draws go
+   first so stencil-testing effects see the full mask.
++- **[photography](post-processing.md#photography).** photo particles, optional lens blur and
++  supported post-focus transparencies precede temporal antialiasing.
+ - **antialiasing.** temporal with upsampling (no MSAA, matching the game). Halton (2, 3) subpixel
+   jitter (8 positions/cycle, more when upsampling) offsets the main projection; post passes undo it
+   when reconstructing rays. `taa` reconstructs from a 3×3 render-size Gaussian fit to

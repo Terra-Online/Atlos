@@ -1,0 +1,70 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -31,6 +31,8 @@
+ export interface AppProps {
+ 	overlay?: (viewer: Viewer, panel: HTMLElement | null) => ReactNode;
+ 	filtersUrl?: string;
++	/** mounts the right dock and bottom camera readout, including their subscriptions and host portal; on by default */
++	showSidePanels?: boolean;
+ 	/** initial camera pose to snap to after opening the package */
+ 	initialCamera?: TourCameraPose;
+ 	/** when true, skips opening the remote `?package=` so the user can open a local package folder */
+@@ -39,7 +41,7 @@
+ 	onBackToTour?: () => void;
+ }
+ 
+-export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour }: AppProps = {}) => {
++export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
+ 	const hosted = overlay !== undefined;
+ 	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
+@@ -158,25 +160,29 @@
+ 						)}
+ 						{!hosted && <StatsPanel viewer={viewer} />}
+ 					</div>
+-					<div className="dock right">
+-						{onBackToTour !== undefined && (
+-							<section className="panel" aria-label="tour mode">
+-								<button type="button" onClick={onBackToTour}>
+-									返回轻量全景模式
+-								</button>
+-							</section>
+-						)}
+-						{hosted && <div ref={setPointPanelRoot} className="host-panel" />}
+-						{!hosted && <LevelsPanel viewer={viewer} />}
+-						<SceneControls viewer={viewer} />
+-						<PhotographyPanel viewer={viewer} />
+-						<PhotoFiltersPanel viewer={viewer} source={filtersUrl} />
+-						<SettingsPanel viewer={viewer} />
+-						{hosted && <StatsPanel viewer={viewer} />}
+-					</div>
+-					<div className="dock bottom">
+-						<CameraReadout viewer={viewer} />
+-					</div>
++					{showSidePanels && (
++						<>
++							<div className="dock right">
++								{onBackToTour !== undefined && (
++									<section className="panel" aria-label="tour mode">
++										<button type="button" onClick={onBackToTour}>
++											返回轻量全景模式
++										</button>
++									</section>
++								)}
++								{hosted && <div ref={setPointPanelRoot} className="host-panel" />}
++								{!hosted && <LevelsPanel viewer={viewer} />}
++								<SceneControls viewer={viewer} />
++								<PhotographyPanel viewer={viewer} />
++								<PhotoFiltersPanel viewer={viewer} source={filtersUrl} />
++								<SettingsPanel viewer={viewer} />
++								{hosted && <StatsPanel viewer={viewer} />}
++							</div>
++							<div className="dock bottom">
++								<CameraReadout viewer={viewer} />
++							</div>
++						</>
++					)}
+ 				</>
+ 			)}
+ 		</main>

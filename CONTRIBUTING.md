@@ -38,12 +38,11 @@ Atlos/
 ```
 
 ## 4. Environment Setup
-```bash
-# Move into web client
-cd talos
+Follow the [Talos setup guide](talos/README.md) first. Keep private build
+inputs in Atlos-assets and out of public commits.
 
-# Install dependencies
-pnpm install --frozen-lockfile
+```bash
+cd talos
 
 # Start dev server
 pnpm dev
@@ -54,7 +53,6 @@ pnpm check
 # Build production bundle
 pnpm build
 ```
-Node 20+ and pnpm 8+ recommended.
 
 ## 5. Coding Standards
 - **TypeScript**: prefer explicit types; avoid implicit `any`. Use discriminated unions for complex variants.

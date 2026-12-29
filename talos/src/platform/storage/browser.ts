@@ -2,6 +2,7 @@
 // Supports: localStorage, sessionStorage, cookies, IndexedDB, Cache Storage
 
 import { StateStorage } from 'zustand/middleware';
+import { decodeRecord, encodeRecord, RecordCompressionError } from './record';
 
 // ----- Zustand Storage Helpers -----
 
@@ -353,6 +354,7 @@ export interface MarkerExportData {
   activePoints: string[];
   filter: string[];
   selectedPoints: string[];
+  activeArchives: string[];
 }
 
 interface LegacyMarkerExportData {
@@ -361,17 +363,17 @@ interface LegacyMarkerExportData {
   activePoints: (string | number)[];  // May contain numbers in old exports
   filter: string[];
   selectedPoints: (string | number)[];
+  activeArchives?: string[];
 }
 
-const formatDateTime = (): string => {
-  const now = new Date();
+const formatDateTime = (now: Date): string => {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   const hours = String(now.getHours()).padStart(2, '0');
   const minutes = String(now.getMinutes()).padStart(2, '0');
   const seconds = String(now.getSeconds()).padStart(2, '0');
-  return `${year}-${month}-${day}_${hours}-${minutes}-${seconds}`;
+  return `${year}${month}${day}T${hours}${minutes}${seconds}`;
 };
 
 export const isValidMarkerExportData = (data: unknown): data is MarkerExportData | LegacyMarkerExportData => {
@@ -381,45 +383,60 @@ export const isValidMarkerExportData = (data: unknown): data is MarkerExportData
     typeof obj.version === 'number' &&
     Array.isArray(obj.activePoints) &&
     Array.isArray(obj.filter) &&
-    Array.isArray(obj.selectedPoints)
+    Array.isArray(obj.selectedPoints) &&
+    (obj.activeArchives === undefined || (Array.isArray(obj.activeArchives) &&
+      obj.activeArchives.every(id => typeof id === 'string' && id.trim() === id && id.length > 0)))
   );
 };
 
-export const exportMarkerData = (
+export const exportMarkerData = async (
   activePoints: string[],
   filter: string[],
-  selectedPoints: string[]
-): void => {
+  selectedPoints: string[],
+  activeArchives: string[],
+): Promise<void> => {
+  const now = new Date();
   const exportData: MarkerExportData = {
-    version: 3,
-    timestamp: Date.now(),
+    version: 4,
+    timestamp: now.getTime(),
     activePoints: activePoints.map(id => String(id)),
     filter,
     selectedPoints: selectedPoints.map(id => String(id)),
+    activeArchives,
   };
 
-  const json = JSON.stringify(exportData, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
+  const blob = await encodeRecord(JSON.stringify(exportData));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `oem-marker-data-${formatDateTime()}.json`;
+  const extension = blob.type.startsWith('application/json') ? 'json' : 'oem';
+  a.download = `OEM-RECORD_${formatDateTime(now)}.${extension}`;
   a.click();
   URL.revokeObjectURL(url);
 };
 
-export const importMarkerData = (
-  content: string,
+// FileReader honors the UTF-16 BOM in OEM records and defaults to UTF-8 for legacy JSON.
+const readBackup = (file: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error ?? new Error('Cannot read backup'));
+  reader.readAsText(file);
+});
+
+export const importMarkerData = async (
+  source: Blob | string,
   callbacks: {
-    replacePoints: (ids: string[]) => void;
+    replacePoints: (ids: string[], archiveIds?: string[]) => void;
     setFilter: (filter: string[]) => void;
     setSelected: (id: string, value: boolean) => void;
     getActivePoints?: () => string[];
     getFilter?: () => string[];
+    onError?: (error: unknown) => void;
   }
-): boolean => {
+): Promise<boolean> => {
   try {
-    const data: unknown = JSON.parse(content);
+    const content = (typeof source === 'string' ? source : await readBackup(source)).trimStart();
+    const data: unknown = JSON.parse(content.startsWith('{') ? content : await decodeRecord(content));
     
     if (!isValidMarkerExportData(data)) {
       console.error('Invalid import file format');
@@ -430,20 +447,11 @@ export const importMarkerData = (
     const rawActivePoints = data.activePoints.map(id => String(id));
     const rawSelectedPoints = data.selectedPoints.map(id => String(id));
 
-    const exportData = data as MarkerExportData;
-
-    console.log(`[Import] version=${exportData.version}, activePoints=${rawActivePoints.length}, selectedPoints=${rawSelectedPoints.length}`);
-
-    let effectiveActivePoints = rawActivePoints;
-    if (rawSelectedPoints.length > 0 && rawActivePoints.length < rawSelectedPoints.length * 0.3) {
-      const mergedSet = new Set([...rawActivePoints, ...rawSelectedPoints]);
-      effectiveActivePoints = [...mergedSet];
-      console.warn(`[Import] activePoints (${rawActivePoints.length}) < 30% of selectedPoints (${rawSelectedPoints.length}) — recovered to ${effectiveActivePoints.length} entries by merging`);
-    }
+    console.log(`[Import] version=${data.version}, activePoints=${rawActivePoints.length}, selectedPoints=${rawSelectedPoints.length}`);
 
     // Merge active points (add new ones, keep existing) as one external replacement.
     const existingActivePoints = callbacks.getActivePoints?.() ?? [];
-    callbacks.replacePoints([...existingActivePoints, ...effectiveActivePoints]);
+    callbacks.replacePoints([...existingActivePoints, ...rawActivePoints], data.activeArchives);
 
     // Merge filter (combine and deduplicate)
     if (callbacks.getFilter) {
@@ -461,12 +469,16 @@ export const importMarkerData = (
     });
     
     // Ensure all active points are also selected (consistency)
-    effectiveActivePoints.forEach((id: string) => {
+    rawActivePoints.forEach((id: string) => {
       callbacks.setSelected(id, true);
     });
 
     return true;
   } catch (err) {
+    if (err instanceof RecordCompressionError) {
+      callbacks.onError?.(err);
+      return false;
+    }
     console.error('Failed to import data:', err);
     return false;
   }

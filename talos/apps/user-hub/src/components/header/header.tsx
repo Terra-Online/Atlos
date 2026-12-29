@@ -2,7 +2,8 @@ import { useTheme } from '@main/platform/useTheme';
 import { HeadBar, HeadItem } from '@main/component/shared/siteShell/headBar/headBar';
 import { useEffect, useState } from 'react';
 import Modal from '@main/component/modal/modal';
-import { useRetryImport } from '@main/lib/dom/useRetryImport';
+import { useModuleImport, withModuleRecovery } from '@main/lib/dom/useRetryImport';
+import { EntryButton } from '@main/component/button/EntryButton';
 import { cleanupTheme, initTheme, toggleTheme } from '@main/platform/theme';
 import { useTranslateUI as useTranslateMainUI } from '@main/locale';
 import { getFontRegionForLocale } from '@main/locale';
@@ -12,7 +13,7 @@ import Darkmode from '@main/assets/logos/darkmode.svg?react';
 import I18n from '@main/assets/logos/i18n.svg?react';
 import Refresh from '@main/assets/images/UI/refresh.svg?react';
 import styles from './header.module.scss';
-const loadLanguage = () => import('@main/component/shared/language/language');
+const loadLanguage = withModuleRecovery(() => import('@main/component/shared/language/language'));
 
 type Props = {
     busy: boolean;
@@ -24,12 +25,23 @@ export default function Header({ busy, onRefresh }: Props) {
     const main = useTranslateMainUI();
     const isDark = useTheme() === 'dark';
     const [languageOpen, setLanguageOpen] = useState(false);
-    const Language = useRetryImport(loadLanguage, languageOpen)?.default;
+    const { value, failed } = useModuleImport(loadLanguage, languageOpen);
+    const Language = value?.default;
+    const languagePending = languageOpen && !Language && !failed;
 
     useEffect(() => {
         initTheme();
         return cleanupTheme;
     }, []);
+
+    useEffect(() => {
+        if (!languagePending) return;
+        const cancel = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setLanguageOpen(false);
+        };
+        document.addEventListener('keydown', cancel);
+        return () => document.removeEventListener('keydown', cancel);
+    }, [languagePending]);
 
     const themeLabel = main(isDark ? 'headbar.lightmode' : 'headbar.darkmode');
 
@@ -47,6 +59,7 @@ export default function Header({ busy, onRefresh }: Props) {
                         <HeadItem
                             icon={I18n}
                             tooltip={main('headbar.language')}
+                            disabled={languagePending}
                             onClick={() => setLanguageOpen(true)}
                         />
                         <HeadItem
@@ -74,11 +87,11 @@ export default function Header({ busy, onRefresh }: Props) {
                             if (region) preloadFontRegion(region);
                         }}
                     />
-                ) : (
+                ) : failed ? (
                     <Modal open title={main('headbar.language')} onClose={() => setLanguageOpen(false)}>
-                        <p role='status'>{t('common.loading')}</p>
+                        <EntryButton label={main('common.reloadPage')} onClick={() => window.location.reload()} />
                     </Modal>
-                )
+                ) : null
             )}
         </>
     );

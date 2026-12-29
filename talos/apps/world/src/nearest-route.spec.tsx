@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { expect, it, vi } from 'vitest';
 import NearestRoute from './nearest-route';
 import { routing, type RouteRequest } from './services/routing';

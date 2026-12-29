@@ -31,6 +31,16 @@
     pointer-events: none;
 }
 
+.edgeLayer, .edgeTint {
+    position: absolute;
+    inset-inline: 0;
+    pointer-events: none;
+}
+
+.edgeTint {
+    inset-block: 0;
+}
+
 .maskTarget {
     mask-image:
         edge-mask(to bottom, min(50%, var(--scroll-fade-top, 0px))),

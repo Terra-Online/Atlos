@@ -1,7 +1,81 @@
-diff --git a/packages/extractor/src/commands/player-ground.ts b/packages/extractor/src/commands/player-ground.ts
-index 37f30e85..a2bec12a 100644
---- a/packages/extractor/src/commands/player-ground.ts
-+++ b/packages/extractor/src/commands/player-ground.ts
+diff --git a/apps/noclip/packer/src/game/static-supports.ts b/apps/noclip/packer/src/game/static-supports.ts
+index 63cb1a7..b808e46 100644
+--- a/apps/noclip/packer/src/game/static-supports.ts
++++ b/apps/noclip/packer/src/game/static-supports.ts
+@@ -17,6 +17,7 @@ import { loadDynamicStructures, type StructureModel } from './dynamic/dynamic-st
+ import { loadInteractiveFacilities } from './interactives/interactive-facilities.ts';
+ import { readPrefabSupport } from './prefab-support.ts';
+ import type { PrefabPose } from './prefabs/prefab.ts';
++import { rainbowBridgeDecks } from './rainbow-bridge-support.ts';
+ import { GameState, type MapVariables } from './state/game-state.ts';
+ import { loadMapVariables, loadSceneStates, defaultSceneStates } from './state/scene-conditions.ts';
+ import type { DraftControl, Visibility } from './state/scene-control.ts';
+@@ -32,6 +33,7 @@ type Motion = {
+ 	frames: { time: number; transforms: [number, unknown][] }[];
+ };
+ type Support = {
++	sourceId?: string;
+ 	id: string;
+ 	level: string;
+ 	template: string;
+@@ -594,5 +596,53 @@ export const collectStaticSupports = async (ctx: Context, scene: string, knownId
+ 			});
+ 		}
+ 	}
++	const bridgeDeck = rainbowBridgeDecks(ctx);
++	for (const [owner, { row, level, source }] of rows) {
++		if (level !== 'map02_lv011' || !row.template.startsWith('int_rainbow_mushroom')) continue;
++		const id = `rainbow-bridge/${owner}`;
++		try {
++			const deck = await bridgeDeck(row.template);
++			if (!deck) continue;
++			const scale = row.scale.map((value) => value * (row.modelScale > 0 ? row.modelScale : 1));
++			const transform = trsMatrix(row.position, unityEulerQuaternion(row.rotation), scale);
++			const pose = 'connected-effect-deck';
++			supports.set(id, {
++				sourceId: owner,
++				id,
++				level,
++				template: row.template,
++				source,
++				model: deck.path,
++				pose,
++				positions: deck.positions.flatMap((point) => transformPoint(transform, point)),
++				indices: deck.indices,
++				parts: [
++					{
++						model: { pathHash: deck.hash, position: row.position, rotation: row.rotation, scale },
++						path: deck.path,
++						pose,
++						source,
++						motion: [],
++					},
++				],
++				motion: 'fixed-terminal-pose',
++			});
++			objects.push({
++				id,
++				level,
++				template: row.template,
++				source,
++				owners: [owner],
++				category: 'bridge-deck',
++				status: 'exported',
++			});
++		} catch (error) {
++			unsupported.push({
++				id,
++				template: row.template,
++				reason: error instanceof Error ? error.message : String(error),
++			});
++		}
++	}
+ 	return { supports: [...supports.values()], circularSupports: [...circular.values()], objects, unsupported };
+ };
+diff --git a/apps/noclip/packer/src/commands/player-ground.ts b/apps/noclip/packer/src/commands/player-ground.ts
+index 0037e6f..e3a35eb 100644
+--- a/apps/noclip/packer/src/commands/player-ground.ts
++++ b/apps/noclip/packer/src/commands/player-ground.ts
 @@ -307,7 +307,7 @@ export const buildPlayerGround = async (
  				for (const value of support.positions) geometry.positions.push(value);
  				for (const index of support.indices) geometry.indices.push(base + index);
@@ -11,20 +85,20 @@ index 37f30e85..a2bec12a 100644
  					component: 0,
  					index: 0,
  					kind: 'mesh',
-diff --git a/packages/extractor/src/game/rainbow-bridge-support.ts b/packages/extractor/src/game/rainbow-bridge-support.ts
+diff --git a/apps/noclip/packer/src/game/rainbow-bridge-support.ts b/apps/noclip/packer/src/game/rainbow-bridge-support.ts
 new file mode 100644
-index 00000000..3becf1b4
+index 0000000..7b0527d
 --- /dev/null
-+++ b/packages/extractor/src/game/rainbow-bridge-support.ts
++++ b/apps/noclip/packer/src/game/rainbow-bridge-support.ts
 @@ -0,0 +1,105 @@
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { transformPoint } from '@endfield-noclip/formats/unity/transform';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { transformPoint } from '@endfield/formats/unity/transform';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
-+import type { Context } from '../context.ts';
++import type { Context } from '@endfield/install/context';
 +
-+import { loadMesh } from './assets/asset-decode.ts';
++import { loadMesh } from '@endfield/install/assets/asset-decode';
 +import { readPrefabRenderers } from './prefabs/prefab.ts';
 +
 +const effectRoot = 'Assets/Beyond/DynamicAssets/Gameplay/Effects/Prefabs';
@@ -98,7 +172,7 @@ index 00000000..3becf1b4
 +		effectLod: 'camera',
 +	});
 +	for (const draw of draws) {
-+		if ((await draw.mesh.file.peekName(draw.mesh.info)) !== effectMesh) continue;
++		if (draw.mesh === null || (await draw.mesh.file.peekName(draw.mesh.info)) !== effectMesh) continue;
 +		const mesh = await loadMesh(resolver, draw.mesh);
 +		const vertices = Array.from(
 +			{ length: mesh.positions.length / 3 },
@@ -122,77 +196,3 @@ index 00000000..3becf1b4
 +		return span === null ? null : models.getOrInsertComputed(span, () => load(context, span));
 +	};
 +};
-diff --git a/packages/extractor/src/game/static-supports.ts b/packages/extractor/src/game/static-supports.ts
-index ee55a1f9..ad481dbb 100644
---- a/packages/extractor/src/game/static-supports.ts
-+++ b/packages/extractor/src/game/static-supports.ts
-@@ -17,6 +17,7 @@ import { loadDynamicStructures, type StructureModel } from './dynamic/dynamic-st
- import { loadInteractiveFacilities } from './interactives/interactive-facilities.ts';
- import { readPrefabSupport } from './prefab-support.ts';
- import type { PrefabPose } from './prefabs/prefab.ts';
-+import { rainbowBridgeDecks } from './rainbow-bridge-support.ts';
- import { GameState, type MapVariables } from './state/game-state.ts';
- import { loadMapVariables, loadSceneStates, defaultSceneStates } from './state/scene-conditions.ts';
- import type { DraftControl, Visibility } from './state/scene-control.ts';
-@@ -32,6 +33,7 @@ type Motion = {
- 	frames: { time: number; transforms: [number, unknown][] }[];
- };
- type Support = {
-+	sourceId?: string;
- 	id: string;
- 	level: string;
- 	template: string;
-@@ -594,5 +596,53 @@ export const collectStaticSupports = async (ctx: Context, scene: string, knownId
- 			});
- 		}
- 	}
-+	const bridgeDeck = rainbowBridgeDecks(ctx);
-+	for (const [owner, { row, level, source }] of rows) {
-+		if (level !== 'map02_lv011' || !row.template.startsWith('int_rainbow_mushroom')) continue;
-+		const id = `rainbow-bridge/${owner}`;
-+		try {
-+			const deck = await bridgeDeck(row.template);
-+			if (!deck) continue;
-+			const scale = row.scale.map((value) => value * (row.modelScale > 0 ? row.modelScale : 1));
-+			const transform = trsMatrix(row.position, unityEulerQuaternion(row.rotation), scale);
-+			const pose = 'connected-effect-deck';
-+			supports.set(id, {
-+				sourceId: owner,
-+				id,
-+				level,
-+				template: row.template,
-+				source,
-+				model: deck.path,
-+				pose,
-+				positions: deck.positions.flatMap((point) => transformPoint(transform, point)),
-+				indices: deck.indices,
-+				parts: [
-+					{
-+						model: { pathHash: deck.hash, position: row.position, rotation: row.rotation, scale },
-+						path: deck.path,
-+						pose,
-+						source,
-+						motion: [],
-+					},
-+				],
-+				motion: 'fixed-terminal-pose',
-+			});
-+			objects.push({
-+				id,
-+				level,
-+				template: row.template,
-+				source,
-+				owners: [owner],
-+				category: 'bridge-deck',
-+				status: 'exported',
-+			});
-+		} catch (error) {
-+			unsupported.push({
-+				id,
-+				template: row.template,
-+				reason: error instanceof Error ? error.message : String(error),
-+			});
-+		}
-+	}
- 	return { supports: [...supports.values()], circularSupports: [...circular.values()], objects, unsupported };
- };

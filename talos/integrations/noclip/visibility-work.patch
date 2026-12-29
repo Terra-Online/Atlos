@@ -1,0 +1,176 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/instance-culling.ts b/apps/noclip/viewer/src/render/meshes/instance-culling.ts
+index c61b1b7c..3d1c1f70 100644
+--- a/apps/noclip/viewer/src/render/meshes/instance-culling.ts
++++ b/apps/noclip/viewer/src/render/meshes/instance-culling.ts
+@@ -53,22 +53,23 @@ export const sphereInPlanes = (
+  * @param y
+  * @param z
+  * @param radius the sphere's radius
+- * @returns whether the sphere is wholly inside the planes
++ * @returns -1 outside, 0 crossing the boundary, 1 wholly inside
+  */
+-export const sphereInsidePlanes = (
++export const classifySphere = (
+ 	planes: Float64Array,
+ 	floats: number,
+ 	x: number,
+ 	y: number,
+ 	z: number,
+ 	radius: number,
+-): boolean => {
++): -1 | 0 | 1 => {
++	let inside: 0 | 1 = 1;
+ 	for (let p = 0; p < floats; p += 4) {
+-		if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] < radius) {
+-			return false;
+-		}
++		const distance = planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3];
++		if (distance < -radius) return -1;
++		if (distance < radius) inside = 0;
+ 	}
+-	return true;
++	return inside;
+ };
+ 
+ /**
+diff --git a/apps/noclip/viewer/src/render/meshes/sorted-runs.ts b/apps/noclip/viewer/src/render/meshes/sorted-runs.ts
+index b67fb3de..8400ed3d 100644
+--- a/apps/noclip/viewer/src/render/meshes/sorted-runs.ts
++++ b/apps/noclip/viewer/src/render/meshes/sorted-runs.ts
+@@ -49,42 +49,25 @@ export const mergeFarToNear = (sources: readonly SortedSource[], runs: number[])
+ 		}
+ 		return key(a) > key(b) || (key(a) === key(b) && a < b);
+ 	};
+-	const up = (at: number): void => {
+-		let i = at;
+-		while (i > 0) {
+-			const parent = (i - 1) >> 1;
+-			if (!before(heap[i], heap[parent])) {
+-				break;
+-			}
+-			[heap[i], heap[parent]] = [heap[parent], heap[i]];
+-			i = parent;
+-		}
+-	};
+ 	const down = (at: number): void => {
++		const source = heap[at];
+ 		let i = at;
+-		for (;;) {
++		while (2 * i + 1 < heap.length) {
+ 			const left = 2 * i + 1;
+ 			const right = left + 1;
+-			let top = i;
+-			if (left < heap.length && before(heap[left], heap[top])) {
+-				top = left;
+-			}
+-			if (right < heap.length && before(heap[right], heap[top])) {
+-				top = right;
+-			}
+-			if (top === i) {
+-				break;
+-			}
+-			[heap[i], heap[top]] = [heap[top], heap[i]];
++			const top = right < heap.length && before(heap[right], heap[left]) ? right : left;
++			if (!before(heap[top], source)) break;
++			heap[i] = heap[top];
+ 			i = top;
+ 		}
++		heap[i] = source;
+ 	};
+ 	for (let s = 0; s < sources.length; s++) {
+-		if (sources[s].count > 0) {
+-			heap.push(s);
+-			up(heap.length - 1);
+-		}
++		if (sources[s].count > 0) heap.push(s);
+ 	}
++	// All sources are known up front. Heapify once and only sift down
++	// afterwards since the next instance never precedes its predecessor.
++	for (let i = (heap.length >> 1) - 1; i >= 0; i--) down(i);
+ 	while (heap.length > 0) {
+ 		const source = heap[0];
+ 		const first = next[source];
+@@ -103,7 +86,7 @@ export const mergeFarToNear = (sources: readonly SortedSource[], runs: number[])
+ 		runs.push(source, first, next[source] - first);
+ 		if (next[source] >= count) {
+ 			// the last source takes the finished one's place
+-			heap[0] = heap.at(-1) ?? source;
++			heap[0] = heap[heap.length - 1];
+ 			heap.length--;
+ 		}
+ 		if (heap.length > 0) {
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 5d69b37d..c05600b9 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -45,7 +45,7 @@ import {
+ 	firstRunAt,
+ 	firstShadowLayer,
+ 	sphereInPlanes,
+-	sphereInsidePlanes,
++	classifySphere,
+ 	sphereTouchesSpheres,
+ } from '../render/meshes/instance-culling.ts';
+ import {
+@@ -540,7 +540,8 @@ export class MeshSelector {
+ 					continue;
+ 				}
+ 				const radius = groups[at + GroupFloat.radius];
+-				const inView = sphereInPlanes(planes, planeFloats, gx, gy, gz, radius);
++				const coverage = classifySphere(planes, planeFloats, gx, gy, gz, radius);
++				const inView = coverage >= 0;
+ 				if (
+ 					!inView &&
+ 					(!anyCasts || !inCasterVolume(casterPlanes, casterFloats, lightCasters, gx, gy, gz, radius))
+@@ -563,7 +564,7 @@ export class MeshSelector {
+ 					}
+ 				}
+ 				// every row of a group wholly in view is in view too
+-				const inside = inView && sphereInsidePlanes(planes, planeFloats, gx, gy, gz, radius);
++				const inside = coverage > 0;
+ 				const rowFirst = Math.max(spanFirst, g * GROUP_ROWS);
+ 				const rowEnd = Math.min(spanEnd, (g + 1) * GROUP_ROWS);
+ 				// a group holding moving rows has no bounds to pick its LODs by
+@@ -970,7 +971,8 @@ export class MeshSelector {
+ 		if ((maxRowRadius * pixelFactor) / nearest < minPixels) {
+ 			return true;
+ 		}
+-		const inView = sphereInPlanes(this.#planes, this.#planeFloats, bx, by, bz, bRadius);
++		const coverage = classifySphere(this.#planes, this.#planeFloats, bx, by, bz, bRadius);
++		const inView = coverage >= 0;
+ 		if (
+ 			!inView &&
+ 			!inCasterVolume(this.#casterPlanes, this.#casterFloats, this.#lightCasters, bx, by, bz, bRadius)
+@@ -990,7 +992,7 @@ export class MeshSelector {
+ 			}
+ 		}
+ 
+-		const inside = inView && sphereInsidePlanes(this.#planes, this.#planeFloats, bx, by, bz, bRadius);
++		const inside = coverage > 0;
+ 		const castOnly = !inView;
+ 		const far = Math.max(centre + bRadius, 0.1);
+ 		const work = this.selection.gpu;
+@@ -1586,6 +1588,8 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 			const slots = block.slots[r / 3];
++			if (slots.length === 0) continue;
++			const casts = block.runCasts[r / 3] !== 0;
+ 			const box = block.boxes[r / 3] === 1;
+ 			// effect distance bands measure from the effect's origin, in the instance's frame
+ 			const origin = block.origins[r / 3];
+@@ -1602,12 +1606,12 @@ export class MeshSelector {
+ 				}
+ 				let castOnly = false;
+ 				if (!inside && !sphereInPlanes(planes, planeFloats, x, y, z, radius)) {
+-					if (!inCasterVolume(casterPlanes, casterFloats, lightCasters, x, y, z, radius)) {
++					if (!casts || !inCasterVolume(casterPlanes, casterFloats, lightCasters, x, y, z, radius)) {
+ 						continue;
+ 					}
+ 					castOnly = true;
+ 				}
+-				const group = shadowLayers === null ? SHADOW_LAYERS : firstShadowLayer(shadowLayers, x, y, z, radius);
++				const group = !casts || shadowLayers === null ? SHADOW_LAYERS : firstShadowLayer(shadowLayers, x, y, z, radius);
+ 				if (castOnly && group === SHADOW_LAYERS) {
+ 					continue;
+ 				}

@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuthStore } from '@/store/auth';
 import { useMarkerStore } from '@/store/marker';
 import type { IMarkerData } from '@/data/marker';
+import { UGCClientError } from '@/services/ugc/error';
 import { parseTimestamp } from '@/lib/format/time';
 import {
     getUGCImageById,
-    listPublicUGCImages,
     listUGCPointImages,
     resolveUGCUploadTarget,
     type UGCImage,
@@ -64,6 +64,7 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
     const [images, setImages] = useState<UGCImage[]>([]);
     const [myImages, setMyImages] = useState<UGCSubmissionImage[]>([]);
     const [requestedImage, setRequestedImage] = useState<UGCImage | null>(null);
+    const [missingPublicIds, setMissingPublicIds] = useState<ReadonlySet<string>>(() => new Set());
     const [loading, setLoading] = useState(true);
     const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
     const [viewerOpen, setViewerOpen] = useState(false);
@@ -77,6 +78,7 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
         loadedDetailRef.current = null;
         setImages([]);
         setMyImages([]);
+        setMissingPublicIds(new Set());
         setRequestedImage(null);
         setSelectedImageId(null);
         setViewerOpen(false);
@@ -93,10 +95,7 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
         }
         let disposed = false;
         setLoading(true);
-        const request = userId
-            ? listUGCPointImages(point.id, userId)
-            : listPublicUGCImages(point.id).then((images) => ({ images, myImages: [] }));
-        void request.then((result) => {
+        void listUGCPointImages(point.id, userId).then((result) => {
             if (disposed) return;
             setImages(result.images ?? []);
             setMyImages(result.myImages ?? []);
@@ -127,44 +126,25 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
 
     const activeImages = useMemo(() => {
         const merged = new Map<string, UGCImage>();
-        pointImages.forEach((image) => {
-            const ownMatch = pointMyImages.find((myImage) => myImage.id === image.id);
-            merged.set(
-                image.id,
-                ownMatch
-                    ? {
-                          ...image,
-                          ...ownMatch,
-                          author: image.author ?? ownMatch.author,
-                          url: ownMatch.url,
-                      }
-                    : image,
-            );
-        });
-
-        pointMyImages
-            .filter((image) => isPending(image) || isPublic(image))
-            .forEach((image) => {
-                const current = merged.get(image.id);
-                merged.set(
-                    image.id,
-                    current
-                        ? {
-                              ...current,
-                              ...image,
-                              author: current.author ?? image.author,
-                              url: image.url,
-                          }
-                        : image,
-                );
-            });
+        for (const image of pointImages) {
+            if (image.status !== 'stale' && !missingPublicIds.has(image.id)) merged.set(image.id, image);
+        }
+        for (const own of pointMyImages) {
+            if (isPending(own) || (isPublic(own) && !missingPublicIds.has(own.id))) {
+                const current = merged.get(own.id);
+                merged.set(own.id, { ...current, ...own, author: current?.author ?? own.author });
+            } else {
+                // A retained owner record can outlive the public list entry.
+                merged.delete(own.id);
+            }
+        }
 
         return [...merged.values()].sort((a, b) => {
             const pendingDelta = Number(isPending(b)) - Number(isPending(a));
             if (pendingDelta !== 0) return pendingDelta;
             return getImageCreatedAtTime(b) - getImageCreatedAtTime(a);
         });
-    }, [pointImages, pointMyImages]);
+    }, [pointImages, pointMyImages, missingPublicIds]);
 
     const active = useMemo(() => {
         if (activeImages.length === 0) return null;
@@ -172,12 +152,9 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
     }, [activeImages, selectedImageId]);
 
     useEffect(() => {
-        if (activeImages.length === 0) {
-            setSelectedImageId(null);
-            return;
-        }
         if (selectedImageId && activeImages.some((image) => image.id === selectedImageId)) return;
-        setSelectedImageId(activeImages[0].id);
+        if (selectedImageId) setViewerOpen(false);
+        setSelectedImageId(activeImages[0]?.id ?? null);
     }, [activeImages, selectedImageId]);
 
     const isOwnActive = Boolean(active && user && (
@@ -201,13 +178,22 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
         void getUGCImageById(point.id, imageId)
             .then((image) => {
                 if (cancelled) return;
+                setMissingPublicIds((current) => {
+                    if (!current.has(image.id)) return current;
+                    const next = new Set(current);
+                    next.delete(image.id);
+                    return next;
+                });
                 setRequestedImage(image);
                 setSelectedImageId(image.id);
                 setViewerOpen(true);
                 clearImageOpenRequest();
             })
-            .catch(() => {
+            .catch((error: unknown) => {
                 if (cancelled) return;
+                if (error instanceof UGCClientError && error.status === 404) {
+                    setMissingPublicIds((current) => new Set(current).add(imageId));
+                }
                 clearImageOpenRequest();
             });
 

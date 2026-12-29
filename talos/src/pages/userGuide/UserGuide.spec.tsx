@@ -23,7 +23,11 @@ vi.mock('react-joyride', async (original) => {
     } };
 });
 vi.mock('@/locale', () => ({ useTranslateUI: () => driver.t, i18nInitPromise: Promise.resolve() }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: driver.mobile }), useAppViewport: () => ({ width: 800, height: 600 }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: driver.mobile }),
+    useAppViewport: () => ({ width: 800, height: 600 }),
+}));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), findFirstMarkerByType: driver.target, loadAllMarkers: driver.markers }));
 const prefs = useUiPrefsStore.getState(), guide = useUserGuideStore.getState(), records = useUserRecordStore.getState();
 beforeEach(() => { vi.useFakeTimers(); driver.mobile = false; driver.props = null; driver.mounts = 0; driver.target.mockReset(); driver.target.mockResolvedValue(null); driver.markers.mockReset(); driver.markers.mockResolvedValue([]); useUiPrefsStore.setState({ isUserGuideOpen: false, forceHeadbarExpanded: null }); useUserGuideStore.setState({ stepCompleted: {} }); });
@@ -284,8 +288,8 @@ const tooltipStep = (intro: boolean): StepMerged & { hideProgress: boolean } => 
     event: 'click', hideBackButton: false, hideCloseButton: false, hideFooter: false, isFixed: false, locale: {}, offset: 10, placement: 'bottom', showProgress: true, showSkipButton: true, spotlightClicks: false, spotlightPadding: 10,
     styles: { beacon: {}, beaconInner: {}, beaconOuter: {}, buttonBack: {}, buttonClose: {}, buttonNext: {}, buttonSkip: {}, options: {}, overlay: {}, overlayLegacy: {}, overlayLegacyCenter: {}, spotlight: {}, spotlightLegacy: {}, tooltip: {}, tooltipContainer: {}, tooltipContent: {}, tooltipFooter: {}, tooltipFooterSpacer: {}, tooltipTitle: {} } });
 const tooltipProps = (intro: boolean, next = vi.fn(), skip = vi.fn()): TooltipRenderProps => {
-    const button = (onClick: () => void) => ({ 'aria-label': '', 'data-action': '', role: 'button', title: '', onClick });
-    return { continuous: true, index: 0, isLastStep: false, size: 4, step: tooltipStep(intro), backProps: button(vi.fn()), closeProps: button(vi.fn()), primaryProps: button(next), skipProps: button(skip), tooltipProps: { 'aria-modal': true, role: 'dialog', ref: () => {} } };
+    const button = (label: string, onClick: () => void) => ({ 'aria-label': label, 'data-action': '', role: 'button', title: label, onClick });
+    return { continuous: true, index: 0, isLastStep: false, size: 4, step: tooltipStep(intro), backProps: button('Back', vi.fn()), closeProps: button('Close', vi.fn()), primaryProps: button('Next', next), skipProps: button('Skip', skip), tooltipProps: { 'aria-modal': true, role: 'dialog', ref: () => {} } };
 };
 
 it('keeps the intro tooltip a closeable tip and gives detailed Help progress, skip and first-step back protection', () => {
@@ -295,8 +299,8 @@ it('keeps the intro tooltip a closeable tip and gives detailed Help progress, sk
     fireEvent.click(screen.getByRole('button', { name: 'common.close' })); expect(next).toHaveBeenCalledOnce();
     view.rerender(<GuideTooltip {...tooltipProps(false, next, skip)} />);
     expect(screen.getByText('25%')).toBeTruthy();
-    const buttons = screen.getAllByRole('button');
-    expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Back' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' })); expect(next).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'common.skip' })); expect(skip).toHaveBeenCalledOnce();
 });
 

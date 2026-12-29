@@ -1,11 +1,48 @@
 import { contributionRoute } from './hub.mjs';
-import { test, expect, browserUser, deferred } from './fixtures.mjs';
+import { test, expect, browserUser, deferred, expectRankBinderColumns } from './fixtures.mjs';
+import { contribution } from './services.mjs';
 
 async function mainReady(page) {
     await page.goto('/');
     await expect(page.locator('[data-sidebar-layout="desktop"]')).toBeVisible();
     await expect(page.locator('[data-search-input="true"]')).toBeVisible();
 }
+
+test('TEST-BROWSER-MAIN-FOOTER-001 the narrow sidebar keeps social links above both footer actions', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('talos:locale', 'ja-JP'));
+    await mainReady(page);
+
+    const sidebar = page.locator('[data-sidebar-layout="desktop"]');
+    const discord = sidebar.getByRole('link', { name: 'Discord', exact: true });
+    const actions = sidebar.getByRole('button', { name: 'ご提案', exact: true }).locator('..');
+    const footer = actions.locator('..');
+    const socialDivider = footer.locator(':scope > span');
+    const actionDivider = actions.locator(':scope > span');
+    const drawer = sidebar.locator('[data-drawer="tools"]');
+
+    await expect(footer).toHaveCSS('flex-direction', 'row');
+    await expect(socialDivider).toBeVisible();
+    await page.locator('.app').evaluate((element) => element.style.setProperty('--sidebar-width', '300px'));
+    await expect(footer).toHaveCSS('flex-direction', 'column');
+    await expect(socialDivider).toBeHidden();
+    await expect(actionDivider).toBeVisible();
+
+    await discord.hover();
+    await expect.poll(() => discord.evaluate((element) => getComputedStyle(element, '::after').maxWidth))
+        .toBe('49px');
+    await expect.poll(async () => {
+        const [icon, row, bar, tools] = await Promise.all([
+            discord.boundingBox(), actions.boundingBox(), footer.boundingBox(), drawer.boundingBox(),
+        ]);
+        return Boolean(icon && row && bar && tools
+            && icon.y + icon.height <= row.y + 1
+            && row.x >= bar.x && row.x + row.width <= bar.x + bar.width
+            && tools.y + tools.height <= bar.y + 1);
+    }).toBe(true);
+
+    await actions.getByRole('button', { name: 'ご提案', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'ご提案', exact: true })).toBeVisible();
+});
 
 async function shot(page, testInfo, name) {
     await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -26,6 +63,139 @@ async function pointState(page) {
         return { query: state.searchString, filters: state.filter, point: state.currentActivePoint?.id, region: useRegion.getState().currentRegionKey };
     });
 }
+
+for (const width of [500, 320]) {
+    test(`TEST-BROWSER-MAIN-BINDER-001 Rank keeps the continuation below the shorter groups in a ${width}px sidebar`, async ({ page }) => {
+        await page.addInitScript(width => {
+            localStorage.setItem('ui-prefs', JSON.stringify({ state: { sidebarOpen: true, sidebarWidthV2: width, prefsSidebarEnabled: true }, version: 1 }));
+        }, width);
+        await page.goto('/?r=VL');
+        const sidebar = page.locator('[data-sidebar-layout="desktop"]');
+        await expect(sidebar).toHaveCSS('width', `${width}px`);
+        const category = sidebar.locator('[data-category="mob"]');
+        await category.locator('[data-filter-header]').click();
+        const drops = category.getByRole('radio', { name: 'Drops', exact: true });
+        await expect(drops).toBeChecked();
+        const filterBefore = (await pointState(page)).filters;
+        await category.getByRole('radio', { name: 'Rank', exact: true }).check();
+        await expectRankBinderColumns(category);
+        expect((await pointState(page)).filters).toEqual(filterBefore);
+        await drops.check();
+        expect((await pointState(page)).filters).toEqual(filterBefore);
+    });
+}
+
+test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder columns and all sort tabs reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 650 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addInitScript(() => {
+        localStorage.setItem('ui-prefs', JSON.stringify({ state: {
+            sidebarOpen: true, sidebarWidthV2: 500, prefsSidebarEnabled: true,
+            markFilterExpanded: { mob: true, archives: true },
+        }, version: 1 }));
+    });
+    await page.goto('/?r=WL');
+    const category = page.locator('[data-sidebar-layout="desktop"] [data-category="mob"]');
+    const drops = category.getByRole('radio', { name: 'Drops', exact: true });
+    const faction = category.getByRole('radio', { name: 'Faction', exact: true });
+    await expect(drops).toBeChecked();
+    await expect(faction).not.toBeChecked();
+    const layout = () => category.evaluate(element => {
+        const card = element.getBoundingClientRect();
+        const tabs = element.querySelector('[role="radiogroup"]');
+        const columns = [...element.querySelectorAll('[data-binder-column]')];
+        const tab = tabs.querySelector('label');
+        const groupHeader = element.querySelector('[data-binder-keys]');
+        return {
+            columns: columns.length,
+            fits: [tabs, ...columns].every(node => {
+                const rect = node.getBoundingClientRect();
+                return rect.width > 0 && rect.left >= card.left - 1 && rect.right <= card.right + 1;
+            }),
+            tabWidth: tab.getBoundingClientRect().width,
+            padding: parseFloat(getComputedStyle(tab).paddingInlineStart),
+            stackedHeader: getComputedStyle(groupHeader).gridTemplateAreas.includes('"icon stat"'),
+        };
+    });
+    const wide = await layout();
+    await page.locator('.app').evaluate(element => element.style.setProperty('--sidebar-width', '300px'));
+    const narrow = await layout();
+    expect(wide.stackedHeader).toBe(false);
+    expect(wide.tabWidth).toBeCloseTo(99, 1);
+    expect(narrow).toMatchObject({ columns: 2, fits: true, stackedHeader: true });
+    expect(narrow.tabWidth).toBeLessThan(wide.tabWidth);
+    expect(narrow.padding).toBeLessThan(wide.padding);
+    const factionLabel = faction.locator('..').locator('span');
+    await expect(drops.locator('..').locator('span')).toHaveCSS('color', 'rgb(32, 32, 32)');
+    await expect(factionLabel).toHaveCSS('color', 'rgb(102, 102, 102)');
+    await expect(factionLabel).toHaveCSS('font-family', /HMSans_EN/);
+    await expect(factionLabel).toHaveCSS('font-weight', '500');
+    await expect(factionLabel).toHaveCSS('white-space', 'nowrap');
+    await expect(factionLabel).toHaveCSS('text-overflow', 'ellipsis');
+
+    const investigation = page.locator('[data-category="archives"]')
+        .getByRole('radio', { name: 'Investigation', exact: true }).locator('..').locator('span');
+    await expect(investigation).toHaveCSS('font-size', '12.6px');
+    expect(await investigation.evaluate(async label => {
+        await document.fonts.ready;
+        return label.scrollWidth <= label.clientWidth;
+    })).toBe(true);
+
+    const investigationTab = investigation.locator('..');
+    await investigationTab.evaluate(el => {
+        // Keep the hover point clear of the floating tools drawer.
+        el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        el.addEventListener('transitionrun', event => {
+            if (event.target !== el && event.propertyName === 'color') el.dataset.hoverInkTransition = 'true';
+        });
+    });
+    await investigationTab.hover();
+    await expect(investigationTab).toHaveAttribute('data-hover-ink-transition', 'true');
+    await expect(investigationTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(investigation).toHaveCSS('font-weight', '700');
+
+    await faction.check();
+    await expect(faction).toBeChecked();
+    await expect(category.locator('[data-binder-id^="faction:"]').first()).toBeAttached();
+    await expect(category.locator('[data-binder-id^="drop:"]')).toHaveCount(0);
+    expect(await layout()).toMatchObject({ columns: 2, fits: true });
+
+    await page.getByRole('button', { name: 'Choose language', exact: true }).click();
+    const language = page.getByRole('dialog', { name: 'language', exact: true });
+    await language.getByRole('radio', { name: 'Japanese', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja-JP');
+    await page.keyboard.press('Escape');
+    await expect(language).toHaveCount(0);
+    const japaneseTab = category.getByRole('radio', { name: '陣営', exact: true }).locator('..');
+    const japaneseLabel = japaneseTab.locator('span');
+    await expect.poll(() => japaneseLabel.evaluate(label => {
+        const style = getComputedStyle(label);
+        const family = style.getPropertyValue('--font-m').trim().replace(/"/g, '');
+        const stack = style.fontFamily.split(',').map(name => name.trim().replace(/"/g, ''));
+        return stack.includes(family) && [...document.fonts].some(face =>
+            face.family === family && face.status === 'loaded') ? family : '';
+    })).toMatch(/^OEM-.+-JP-m$/);
+    await expect(japaneseLabel).not.toHaveCSS('font-family', /OEM-pending-m|UD_ShinGO Medium/);
+    await expect(japaneseLabel).toHaveCSS('transition-property', 'color');
+    await expect(japaneseLabel).toHaveCSS('font-weight', '500');
+
+    await japaneseTab.evaluate(tab => {
+        tab.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const label = tab.querySelector('span');
+        const transitions = [];
+        label.addEventListener('transitionrun', event => {
+            transitions.push(event.propertyName);
+        });
+        label.addEventListener('transitionend', event => {
+            if (event.propertyName === 'color') label.dataset.hoverTransitions = transitions.join(',');
+        });
+    });
+    await japaneseTab.hover();
+    await expect(japaneseLabel).toHaveAttribute('data-hover-transitions', 'color');
+    await expect(japaneseLabel).toHaveCSS('font-weight', '500');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(japaneseLabel).toHaveCSS('transition-property', 'none');
+});
 
 test('TEST-BROWSER-MAIN-SEARCH-001 Enter retains the document, query, filters and active point', async ({ page }, testInfo) => {
     await mainReady(page);
@@ -85,6 +255,125 @@ test('TEST-BROWSER-MAIN-SETTINGS-001 theme persists and the language modal commi
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ui-prefs')).state.theme)).toBe('dark');
 });
 
+test('TEST-BROWSER-MAIN-COMMENTS-001 composer grows smoothly and the reply line fits the active font', async ({ page, services }) => {
+    const markerId = '9800000003';
+    services.user = { ...browserUser };
+    services.handle('POST', '/uploads/v1/comments/translations', () => ({ status: 200, body: { items: [] } }));
+    services.handle('GET', '/uploads/v1/comments', () => ({ status: 200, body: { items: [{
+        type: 'comment', id: 'reply-fixture', snapshotId: 'reply-fixture', markerId,
+        parentId: null, depth: 0,
+        content: '由于无休止的学业负担、脑力劳动和生理疲劳，他精疲力尽，决定停下来休息一会儿。',
+        author: { nickname: '本地测试', publicUid: 'reply-author' },
+        status: 'active', createdAt: '2026-10-27T00:00:00Z', score: 0, replyCount: 0, replies: [],
+    }] } }));
+    await page.route((url) => url.port === '5176' && url.pathname.startsWith('/oem/'), (route) =>
+        route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' }),
+    );
+    await page.addInitScript(() => localStorage.setItem('talos:locale', 'zh-CN'));
+    await page.goto('/?r=VL&p=' + markerId);
+    const detail = page.locator('[data-font-region="detail"][data-state="open"]');
+    await detail.locator('button[data-tab="comments"]').click();
+    const bar = detail.locator('[data-comment-input="true"]');
+    const editor = bar.locator('[contenteditable="true"]');
+    await expect(editor).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    const measure = async (value) => {
+        await bar.evaluate((element) => {
+            const start = performance.now();
+            const frames = [element.getBoundingClientRect().height];
+            window.__commentHeightFrames = new Promise((resolve) => {
+                const sample = () => {
+                    frames.push(element.getBoundingClientRect().height);
+                    if (performance.now() - start < 420) requestAnimationFrame(sample);
+                    else resolve(frames);
+                };
+                requestAnimationFrame(sample);
+            });
+        });
+        await editor.fill(value);
+        const frames = await page.evaluate(() => window.__commentHeightFrames);
+        const first = frames[0], last = frames.at(-1);
+        const lower = Math.min(first, last), upper = Math.max(first, last);
+        expect(frames.some((height) => height > lower + 1 && height < upper - 1)).toBe(true);
+        return last - first;
+    };
+    expect(await measure('第一行测试。\n第二行测试。\n第三行测试。')).toBeGreaterThan(16);
+    expect(await measure('')).toBeLessThan(-16);
+
+    await detail.locator('[data-comment-list] [data-comment-id="reply-fixture"] article').hover();
+    await page.getByRole('button', { name: '回复帖文', exact: true }).click();
+    const quote = bar.locator('[class*="commentReplyQuoteShell"]');
+    await expect(quote).toHaveAttribute('data-visible', 'true');
+    await expect(quote).toHaveCSS('font-weight', '400');
+    await expect.poll(() => quote.evaluate((element) =>
+        element.firstElementChild.scrollHeight - element.getBoundingClientRect().height,
+    )).toBeLessThanOrEqual(0.5);
+    await editor.press('Backspace');
+    await expect(bar).toHaveAttribute('data-replying', 'false');
+    await expect.poll(() => quote.evaluate((element) => element.getBoundingClientRect().height)).toBe(0);
+});
+
+test('TEST-BROWSER-INTEL-THEME-001 the headbar theme icon rotates in both directions', async ({ page }) => {
+    await page.goto('/intel/');
+    const root = page.locator('html');
+    const button = page.locator('button[data-guide="dark-mode"]');
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    await button.locator(':scope > div').evaluate((icon) => {
+        window.__intelThemeRotations = [];
+        for (const type of ['transitionrun', 'transitionend']) {
+            icon.addEventListener(type, (event) => {
+                if (event.target === icon && event.propertyName === 'transform') {
+                    window.__intelThemeRotations.push(`${document.documentElement.dataset.theme}:${type}`);
+                }
+            });
+        }
+    });
+
+    const events = [];
+    for (const theme of ['dark', 'light']) {
+        await button.click();
+        await expect(root).toHaveAttribute('data-theme', theme);
+        events.push(`${theme}:transitionrun`, `${theme}:transitionend`);
+        await expect.poll(() => page.evaluate(() => window.__intelThemeRotations)).toEqual(events);
+    }
+});
+
+test('TEST-BROWSER-INTEL-THEME-002 the glass tint transitions in both directions', async ({ page }) => {
+    await page.addInitScript(() => {
+        if (location.origin === 'null') return;
+        const prefs = JSON.parse(localStorage.getItem('ui-prefs') || '{"state":{},"version":1}');
+        Object.assign(prefs.state, { theme: 'light', prefsPerformanceModeEnabled: false });
+        localStorage.setItem('ui-prefs', JSON.stringify(prefs));
+    });
+    await page.goto('/intel/');
+    const root = page.locator('html');
+    const glass = page.locator('[class*="glassMaterial"]').filter({ has: page.locator('button[data-guide="dark-mode"]') });
+    const button = glass.locator('button[data-guide="dark-mode"]');
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    await glass.evaluate((element) => {
+        window.__intelGlassTints = [];
+        for (const type of ['transitionrun', 'transitionend']) {
+            element.addEventListener(type, (event) => {
+                if (event.target === element && event.propertyName === 'background-color') {
+                    window.__intelGlassTints.push(`${document.documentElement.dataset.theme}:${type}`);
+                }
+            });
+        }
+    });
+
+    const events = [];
+    for (const theme of ['dark', 'light']) {
+        await button.click();
+        await expect(root).toHaveAttribute('data-theme', theme);
+        events.push(`${theme}:transitionrun`, `${theme}:transitionend`);
+        await expect.poll(() => page.evaluate(() => window.__intelGlassTints)).toEqual(events);
+        await expect(root).not.toHaveAttribute('data-theme-switching');
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(glass).toHaveCSS('transition-property', 'none');
+});
+
 test('TEST-BROWSER-INTEL-MOTION-001 category/search and collect reversal finish with native animation events', async ({ page }, testInfo) => {
     await page.goto('/intel/');
     await expect(page.locator('[data-intel-archive]').first()).toBeVisible();
@@ -123,15 +412,23 @@ test('TEST-BROWSER-INTEL-LAYOUT-001 details animate measured cards and virtualiz
     const card = page.locator('article[data-intel-archive]').first();
     await expect(card).toBeVisible();
     const id = await card.getAttribute('data-intel-archive');
+    // New and uncollected buckets can render the same archive. Track this instance.
+    const section = await card.evaluate((element) => element.closest('section').getAttribute('aria-labelledby'));
+    const cardSelector = `section[aria-labelledby="${section}"] article[data-intel-archive="${id}"]`;
+    const placeholderSelector = `section[aria-labelledby="${section}"] [data-intel-archive="${id}"]`;
     const shell = card.locator('..');
     await expect(shell).toHaveAttribute('data-motion-ready', 'true');
     await expect(shell).toHaveAttribute('data-motion-nearby', 'true');
-    const handle = page.locator('.intelBottomTools').getByRole('separator');
+    const handle = page.locator('.intelBottomTools').getByRole('button', { name: 'Drawer drag handle' });
     const handleBox = await handle.boundingBox();
-    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    const handleX = handleBox.x + handleBox.width / 2;
+    const handleY = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(handleX, handleY);
     await page.mouse.down();
-    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y - 70, { steps: 10 });
+    // Release in the middle range that previously had no snap target.
+    await page.mouse.move(handleX, handleY - 38, { steps: 10 });
     await page.mouse.up();
+    await expect(page.locator('.intelBottomTools [data-drawer="tools"]')).toHaveAttribute('data-snap', '1');
     const expand = page.getByRole('button', { name: 'Show Details', exact: true });
     await expect(expand).toBeVisible();
     // Opening the tools drawer can overlap font commits and card measurement.
@@ -181,52 +478,52 @@ test('TEST-BROWSER-INTEL-LAYOUT-001 details animate measured cards and virtualiz
     await testInfo.attach('intel-expansion-frames', { body: JSON.stringify({ collapsed, expanded, frames, events: timeline.events, maxFrameGap }, null, 2), contentType: 'application/json' });
     expect(frames.some((frame) => frame.height > collapsed + 1 && frame.height < expanded - 1)).toBe(true);
     const content = page.locator('.intelContent');
-    await content.evaluate((element, id) => {
+    await content.evaluate((element, selector) => {
         window.__intelScrollTimeline = { active: true, frames: [] };
         const sample = () => {
             const timeline = window.__intelScrollTimeline;
-            const target = element.querySelector(`[data-intel-archive="${id}"]`);
+            const target = element.querySelector(selector);
             timeline.frames.push({ time: performance.now(), top: element.scrollTop, height: element.scrollHeight, viewport: element.clientHeight, targetTag: target?.tagName, targetY: target?.getBoundingClientRect().y });
             if (timeline.active) requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
-    }, id);
+    }, placeholderSelector);
     try {
         await content.evaluate((element) => { element.scrollTop = element.scrollHeight; });
         // Global CSS makes these native smooth scrolls. A card being virtualized
         // only proves that scrolling started, not that the first scroll finished.
         await expect.poll(() => content.evaluate((element) => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop))).toBeLessThan(2);
-        await expect(page.locator(`article[data-intel-archive="${id}"]`)).toHaveCount(0);
-        const placeholder = page.locator(`[data-intel-archive="${id}"]`);
+        await expect(page.locator(cardSelector)).toHaveCount(0);
+        const placeholder = page.locator(placeholderSelector);
         await expect(placeholder).toHaveAttribute('aria-hidden', 'true');
         await content.evaluate((element) => { element.scrollTop = 0; });
         await expect.poll(() => content.evaluate((element) => Math.abs(element.scrollTop))).toBeLessThan(1);
-        const restored = page.locator(`article[data-intel-archive="${id}"]`);
+        const restored = page.locator(cardSelector);
         await expect(restored).toBeVisible();
         // IO replaces placeholder nodes as the native scroll settles. Require
         // continuous mounted, correctly sized content across twelve real frames.
-        await expect.poll(() => content.evaluate((element, { id, expanded }) => new Promise((done) => {
+        await expect.poll(() => content.evaluate((element, { cardSelector, expanded }) => new Promise((done) => {
             let count = 0;
             let maxError = 0;
             const sample = () => {
-                const target = element.querySelector(`article[data-intel-archive="${id}"]`);
+                const target = element.querySelector(cardSelector);
                 maxError = Math.max(maxError, target ? Math.abs(target.getBoundingClientRect().height - expanded) : expanded);
                 if (++count < 12) requestAnimationFrame(sample);
                 else done(maxError);
             };
             requestAnimationFrame(sample);
-        }), { id, expanded })).toBeLessThan(2);
-        const stableFrames = await content.evaluate((element, { id }) => new Promise((done) => {
+        }), { cardSelector, expanded })).toBeLessThan(2);
+        const stableFrames = await content.evaluate((element, selector) => new Promise((done) => {
             const start = performance.now();
             const samples = [];
             const sample = () => {
-                const target = element.querySelector(`article[data-intel-archive="${id}"]`);
+                const target = element.querySelector(selector);
                 samples.push({ elapsed: performance.now() - start, top: element.scrollTop, scrollHeight: element.scrollHeight, mounted: Boolean(target), height: target?.getBoundingClientRect().height ?? null });
                 if (performance.now() - start < 2_000) requestAnimationFrame(sample);
                 else done(samples);
             };
             requestAnimationFrame(sample);
-        }), { id });
+        }), cardSelector);
         await testInfo.attach('intel-restored-stability-frames', { body: JSON.stringify({ expanded, frames: stableFrames }, null, 2), contentType: 'application/json' });
         expect(stableFrames.every((frame) => frame.mounted && Math.abs(frame.height - expanded) < 2 && Math.abs(frame.top) < 1)).toBe(true);
         // A temporarily shorter scroll range can clamp a native smooth scroll
@@ -278,8 +575,6 @@ test('TEST-BROWSER-CROSS-TAB-001 main progress reaches Intel and Intel changes r
     await shot(page, testInfo, 'main-after-intel-uncollect');
     await shot(intel, testInfo, 'intel-after-main-roundtrip');
 });
-
-const contribution = (id, content, kind = 'comment') => ({ id, kind, markerId: '9800000003', poiType: 'control_nexus', content, previewUrl: null, status: 'active', visibility: 'public', createdAt: '2026-05-21T03:28:31Z' });
 
 test('TEST-BROWSER-HUB-001 full shell changes tabs, localizes dates and saves one pending avatar', async ({ page, services }, testInfo) => {
     services.user = { ...browserUser };

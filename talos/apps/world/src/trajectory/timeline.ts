@@ -1,4 +1,4 @@
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import {
     anchor,
     type Anchor,

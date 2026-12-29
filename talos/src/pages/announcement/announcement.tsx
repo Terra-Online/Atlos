@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
+import Feed from '@/component/feed/Feed';
 import styles from '@/pages/announcement/announcement.module.scss';
 import { useTranslateUI } from '@/locale';
 import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import Modal from '@/component/modal/modal';
 import { TabView } from '@/component/tabView';
+import { ContactSupport } from '@/component/shared/contact/ContactSupport';
 import {
     getAnnouncementDebugMode,
     setAnnouncementLastRead,
@@ -33,6 +35,7 @@ const AnnModal: React.FC<AnnModalProps> = ({ open, onClose, onChange, onHasUnrea
     const activeItem = announcements[activeIndex] ?? announcements[0];
     const isForceUnreadDebug = getAnnouncementDebugMode() === 'force-unread';
     const activeKey = activeItem?.id ?? announcements[0]?.id ?? '';
+    const markdown = activeItem?.content.trimEnd() ?? '';
 
     useEffect(() => {
         if (activeIndex >= announcements.length) {
@@ -69,6 +72,8 @@ const AnnModal: React.FC<AnnModalProps> = ({ open, onClose, onChange, onHasUnrea
             iconScale={0.8}
             size='full'
             keepMounted={true}
+            scrollFades={false}
+            contentClassName={styles.modalContent}
         >
             <div className={styles.body}>
                 {announcements.length === 0 ? (
@@ -90,9 +95,18 @@ const AnnModal: React.FC<AnnModalProps> = ({ open, onClose, onChange, onHasUnrea
                             }}
                         />
 
-                        <div className={styles.content} role='tabpanel'>
-                            <ReactMarkdown>{activeItem?.content || ''}</ReactMarkdown>
-                        </div>
+                        <Feed resetKey={activeKey} fadeSurfaceColor="var(--modal-bg)" footer={<ContactSupport announcement />}>
+                            <article className={styles.content}>
+                                <ReactMarkdown allowElement={(node, _index, parent) => {
+                                    if (node.tagName !== 'ul' || parent?.type !== 'root' ||
+                                        node.position?.end.offset !== markdown.length) return true;
+                                    // Older posts end with a hand-written contact directory in every locale.
+                                    const list = markdown.slice(node.position.start.offset);
+                                    return !(list.includes('](https://discord.gg/BFMAKZSUG7)') &&
+                                        list.includes('](mailto:support@opendfieldmap.org)'));
+                                }}>{markdown}</ReactMarkdown>
+                            </article>
+                        </Feed>
                     </>
                 )}
             </div>

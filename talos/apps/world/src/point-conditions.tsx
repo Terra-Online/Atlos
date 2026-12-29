@@ -1,13 +1,13 @@
-import { conditionVisible } from '@endfield-noclip/package-format/conditions';
+import { conditionVisible } from '@endfield/noclip-format/conditions';
 import type {
     Companion,
     Point,
     PointView,
-} from '@endfield-noclip/package-format/oem';
+} from '@endfield/noclip-format/oem';
 
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 
-import { Panel, useViewerState } from '@endfield-noclip/viewer/host';
+import { Panel, useViewerState } from '@endfield/noclip-viewer/host';
 import { useState } from 'react';
 import { InteractionPreview } from './interaction-preview';
 

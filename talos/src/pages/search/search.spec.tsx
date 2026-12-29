@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installPopover, installResizeObserver, setScrollMetrics } from '../../../test-support/browser';
 import { searchDocs } from '../../../test-support/search';
@@ -43,7 +43,7 @@ beforeEach(async () => {
     installResizeObserver();
     popover = installPopover();
     navigation.mockReset();
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(searchDocs), { headers: { 'Content-Type': 'application/json' } }))));
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(searchDocs))));
     Desktop = (await import('./search.desktop')).default;
     Mobile = (await import('./search.mobile')).default;
     marker = (await import('@/store/marker')).useMarkerStore;
@@ -174,8 +174,45 @@ it.each(['', 'a completely different query'])('does not publish an older in-flig
     expect(fetch).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: nextQuery } });
     // The first response arrives during the next query's debounce window.
-    await act(async () => { resolve(new Response(JSON.stringify(searchDocs))); await Promise.resolve(); });
+    await act(async () => { resolve(Response.json(searchDocs)); await Promise.resolve(); });
     await act(async () => { await vi.dynamicImportSettled(); });
     const panel = view.container.querySelector(`.${styles.searchResultPanel}`)!;
     expect(panel.querySelectorAll('button')).toHaveLength(0);
+});
+
+it('ranks results from the default v2 path and the revisioned Hong Kong alias identically', async () => {
+    const { useAdvancedSearch } = await import('./useAdvancedSearch');
+    const direct = renderHook(() => useAdvancedSearch('copper', 'en-US'));
+    await tick();
+    expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe('/search/docs/v2/en-US.json');
+    const expected = direct.result.current.results;
+    expect(expected.map(({ typeKey }) => typeKey)).toEqual(['ore', 'report']);
+    direct.unmount();
+
+    vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'zh-HK': { file: 'v2/zh-TW.json', revision: 'abc123' } });
+    const alias = renderHook(() => useAdvancedSearch('copper', 'zh-HK'));
+    await tick();
+    expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe('/search/docs/v2/zh-TW.json?v=abc123');
+    expect(alias.result.current.results).toEqual(expected);
+});
+
+it.each(['short column', 'out-of-bounds index'])('rejects a malformed v2 %s and retries the fetched shard', async (kind) => {
+    vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'en-US': { file: 'v2/en-US.json', revision: 'abc123' } });
+    const invalid = { ...searchDocs, c: [...searchDocs.c] };
+    invalid.c[11] = kind === 'short column' ? ['铜矿石'] : { d: ['铜矿石'], i: [0, 0, 1] };
+    vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json(invalid))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json(searchDocs));
+    const { useAdvancedSearch } = await import('./useAdvancedSearch');
+    const { result, rerender } = renderHook(({ query }) => useAdvancedSearch(query, 'en-US'), { initialProps: { query: 'copper' } });
+    await tick();
+    expect(result.current.results).toEqual([]);
+    rerender({ query: '矿石' });
+    await tick();
+    expect(result.current.results).toEqual([]);
+    rerender({ query: 'copper' });
+    await tick();
+    expect(result.current.results.map(({ typeKey }) => typeKey)).toEqual(['ore', 'report']);
+    expect(fetch).toHaveBeenCalledTimes(3);
 });

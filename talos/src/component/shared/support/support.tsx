@@ -1,9 +1,10 @@
 import React from 'react';
 import Modal from '@/component/modal/modal';
+import modalStyles from '@/component/modal/modal.module.scss';
 import { useTranslateUI } from '@/locale';
 import styles from '@/component/shared/support/support.module.scss';
 import parse from 'html-react-parser';
-import Button from '@/component/button/button';
+import { SquareButton } from '@/component/button/button';
 import Support from '@/assets/logos/support.svg?react';
 
 export interface SupportProps {
@@ -26,34 +27,19 @@ const SupportModal: React.FC<SupportProps> = ({ open, onClose, onChange }) => {
       iconScale={0.75}
     >
       <div className={styles.supportContainer}>
-        <div className={styles.beforeYouSupport}>{parse(t('support.content'))}</div>
+        <div className={modalStyles.modalCopy}>{parse(t('support.content'))}</div>
         <div className={styles.supportLinks}>
-          <Button
-            text={t('support.patreon')}
-            buttonStyle="square"
-            width="12rem"
-            height="3rem"
-            schema="light"
-            onClick={() => window.open('https://www.patreon.com/cirisus/', '_blank', 'noopener,noreferrer')}
-          />
-          <Button
-            text={t('support.kofi')}
-            buttonStyle="square"
-            width="12rem"
-            height="3rem"
-            schema="light"
-            onClick={() => window.open('https://ko-fi.com/cirisus', '_blank', 'noopener,noreferrer')}
-          />
-          <Button
-            text={t('support.afdian')}
-            buttonStyle="square"
-            width="12rem"
-            height="3rem"
-            schema="light"
-            onClick={() => window.open('https://afdian.com/a/cirisus', '_blank', 'noopener,noreferrer')}
-          />
+          <SquareButton onClick={() => window.open('https://www.patreon.com/cirisus/', '_blank', 'noopener,noreferrer')}>
+            {t('support.patreon')}
+          </SquareButton>
+          <SquareButton onClick={() => window.open('https://ko-fi.com/cirisus', '_blank', 'noopener,noreferrer')}>
+            {t('support.kofi')}
+          </SquareButton>
+          <SquareButton onClick={() => window.open('https://afdian.com/a/cirisus', '_blank', 'noopener,noreferrer')}>
+            {t('support.afdian')}
+          </SquareButton>
         </div>
-        <div className={styles.afterYouSupport}>{parse(t('support.hint'))}</div>
+        <div className={`${modalStyles.modalCopy} ${styles.afterYouSupport}`}>{parse(t('support.hint'))}</div>
       </div>
     </Modal>
   );

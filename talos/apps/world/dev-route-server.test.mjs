@@ -166,7 +166,7 @@ test(
             const actor = [6.25, 0.8, 0.5];
             const cap = (id, y) => ({
                 id,
-                vertices: floor.vertices.map(([x, _, z]) => [x, y, z]),
+                vertices: floor.vertices.map(([x, , z]) => [x, y, z]),
             });
             await writeFile(
                 join(directory, 'map01-interaction-points.json'),

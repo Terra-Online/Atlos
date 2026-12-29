@@ -8,6 +8,7 @@
 @use './pip.scss';
 @use './embed' as *;
 @use './themeTransition';
+@use './regionSummary';
 
 @media only screen and (min-width: $desktoper-bp) {
     html {
