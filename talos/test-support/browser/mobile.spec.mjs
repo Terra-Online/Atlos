@@ -66,6 +66,35 @@ test.describe('Mobile Safari with floating toolbars', () => {
         await expect(first).toBeInViewport({ ratio: 1 });
     });
 
+    test('TEST-BROWSER-MOBILE-MAP-006 Home Screen mode clears both safe areas without browser overscroll', async ({ page }) => {
+        await page.setViewportSize({ width: 402, height: 874 });
+        await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+        await page.goto('/');
+        await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black-translucent');
+        await expect(page.locator('html')).toHaveAttribute('data-safari-map', 'standalone');
+        // Playwright does not provide a physical status bar or home indicator.
+        await page.addStyleTag({ content: ':root[data-safari-map] { --map-safe-top: 62px; --map-safe-bottom: 34px; }' });
+        const drawer = page.locator('[data-drawer="panel"]');
+        const handle = drawer.locator('[data-drawer-handle]');
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        const map = await page.locator('#map').boundingBox();
+        expect(map.y).toBeCloseTo(0, 0);
+        expect(map.height).toBeCloseTo(874, 0);
+        const closed = await drawer.boundingBox();
+        expect(closed.y + closed.height).toBeLessThanOrEqual(874 - 34);
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '2');
+        const full = await drawer.boundingBox();
+        expect(full.y).toBeGreaterThan(62 + 46);
+        expect(full.y + full.height).toBeCloseTo(874, 0);
+        const list = drawer.locator('[data-sidebar-scroll]');
+        await list.evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }));
+        const end = await list.getByRole('button', { name: 'Suggestions' }).boundingBox();
+        expect(end.y + end.height).toBeLessThan(874 - 34);
+    });
+
     test('TEST-BROWSER-MOBILE-MAP-002 the map extends past both edges without displacing the controls', async ({ page }) => {
         await page.setViewportSize({ width: 402, height: 660 });
         await page.goto('/?r=VL');

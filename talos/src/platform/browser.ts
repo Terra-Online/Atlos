@@ -3,12 +3,15 @@
  */
 import { isIOS } from './platform';
 
-/** Target Safari's floating bars only in top-level mobile browser tabs. */
-export function hasSafariEdgeEffect(): boolean {
-  if (!isIOS() || window.top !== window || !window.matchMedia('(display-mode: browser)').matches) return false;
+/** Home Screen apps already own the full viewport and have no floating bars. */
+export function safariMapMode(): 'standalone' | 'browser' | undefined {
+  if (!isIOS() || window.top !== window) return;
+  if (window.matchMedia('(display-mode: standalone)').matches ||
+      ('standalone' in navigator && navigator.standalone === true)) return 'standalone';
+  if (!window.matchMedia('(display-mode: browser)').matches) return;
   // The iPhone OS token is frozen on recent iOS versions. Use Safari's version.
   const version = navigator.userAgent.match(/\bVersion\/(\d+)[\d.]* Mobile\/\S+ Safari\//);
-  return Number(version?.[1]) >= 26;
+  return Number(version?.[1]) >= 26 ? 'browser' : undefined;
 }
 
 /**
