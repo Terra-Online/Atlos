@@ -6,4 +6,5 @@ publish = false
 
 [dependencies]
 ganglia-kernel = { path = "../kernel" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = { version = "1", features = ["derive"] }

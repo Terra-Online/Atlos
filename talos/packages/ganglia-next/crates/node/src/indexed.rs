@@ -101,3 +101,130 @@ impl Task for Compile {
         Ok(output)
     }
 }
+
+use super::NativeMotion;
+use ganglia_indexed::{district::District, regional, regional_optimize};
+use ganglia_kernel::{Rules, world::World};
+use std::{cell::RefCell, collections::HashMap};
+#[napi]
+pub struct NativeNetwork {
+    settings: Arc<regional::Settings>,
+    districts: HashMap<String, Arc<District>>,
+    cancelled: RefCell<Arc<AtomicBool>>,
+}
+
+#[napi]
+impl NativeNetwork {
+    #[napi(constructor)]
+    pub fn new(settings: String) -> Result<Self> {
+        let settings = parse(&settings)?;
+        regional::validate(&settings).map_err(napi::Error::from_reason)?;
+        Ok(Self {
+            settings: Arc::new(settings),
+            districts: HashMap::new(),
+            cancelled: RefCell::default(),
+        })
+    }
+
+    #[napi]
+    pub fn install(&mut self, key: String, data: Buffer) -> Result<()> {
+        let graph: District =
+            serde_json::from_slice(&data).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        graph.validate().map_err(napi::Error::from_reason)?;
+        self.districts.insert(key, Arc::new(graph));
+        Ok(())
+    }
+
+    #[napi]
+    pub fn forget(&mut self, key: String) {
+        self.districts.remove(&key);
+    }
+
+    #[napi]
+    pub fn cancel(&self) {
+        // A new request can arrive before the cancelled task has drained.
+        // Never clear the flag still held by that task.
+        self.cancelled.take().store(true, Ordering::Relaxed);
+    }
+
+    #[napi]
+    pub fn refine(&self, access: &NativeMotion, request: String) -> Result<AsyncTask<Refine>> {
+        Ok(AsyncTask::new(Refine {
+            world: access.world.clone(),
+            rules: access.rules,
+            request: parse(&request)?,
+            cancelled: self.cancelled.borrow().clone(),
+        }))
+    }
+
+    #[napi]
+    pub fn search(
+        &self,
+        keys: Vec<String>,
+        request: String,
+        access: Option<&NativeMotion>,
+    ) -> Result<AsyncTask<RegionalSearch>> {
+        let graphs =
+            keys.into_iter()
+                .map(|key| {
+                    self.districts.get(&key).cloned().ok_or_else(|| {
+                        napi::Error::from_reason(format!("District not loaded: {key}"))
+                    })
+                })
+                .collect::<Result<_>>()?;
+        Ok(AsyncTask::new(RegionalSearch {
+            settings: self.settings.clone(),
+            graphs,
+            request: parse(&request)?,
+            access: access.map(|motion| motion.world.layout(&[])),
+            cancelled: self.cancelled.borrow().clone(),
+        }))
+    }
+}
+
+pub struct Refine {
+    world: World,
+    rules: Rules,
+    request: regional_optimize::Request,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Task for Refine {
+    type Output = String;
+    type JsValue = String;
+    fn compute(&mut self) -> Result<String> {
+        let report =
+            regional_optimize::refine(&self.world, self.rules, &self.request, &self.cancelled);
+        serde_json::to_string(&report).map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+    fn resolve(&mut self, _env: Env, output: String) -> Result<String> {
+        Ok(output)
+    }
+}
+
+pub struct RegionalSearch {
+    access: Option<World>,
+    settings: Arc<regional::Settings>,
+    graphs: Vec<Arc<District>>,
+    request: regional::Search,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Task for RegionalSearch {
+    type Output = String;
+    type JsValue = String;
+    fn compute(&mut self) -> Result<String> {
+        let result = regional::search(
+            &self.graphs,
+            &self.settings,
+            &self.request,
+            self.access.as_ref(),
+            &self.cancelled,
+        )
+        .map_err(napi::Error::from_reason)?;
+        serde_json::to_string(&result).map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+    fn resolve(&mut self, _env: Env, output: String) -> Result<String> {
+        Ok(output)
+    }
+}

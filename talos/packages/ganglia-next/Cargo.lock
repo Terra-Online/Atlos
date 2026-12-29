@@ -123,6 +123,7 @@ version = "0.1.0"
 dependencies = [
  "ganglia-kernel",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

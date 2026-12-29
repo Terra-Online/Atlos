@@ -3,6 +3,9 @@
 mod backbone;
 pub mod district;
 mod graph;
+mod region_flight;
+pub mod regional;
+pub mod regional_optimize;
 use ganglia_kernel::{devices, flight, geometry, locomotion, placement, types, world};
 use ganglia_kernel::{
     execute::{Action, Mode, Takeoff},

@@ -1,0 +1,501 @@
+import { isDeepStrictEqual } from 'node:util';
+
+import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+
+import { WindowLimit, type World } from '#@/src/data/world.ts';
+import { coverage } from '#@/src/indexed/corridor.ts';
+import { districtAt } from '#@/src/indexed/grid.ts';
+import type { Refinement } from '#@/src/indexed/native.ts';
+import { accessTo } from '#@/src/indexed/replay.ts';
+import { encode, nativeLibrary } from '#@/src/kernel/binary.ts';
+import type { Vec3, Plan, PhysicalInput, Execution, Rules } from '#@/src/kernel/types.ts';
+import type { Online, Outcome, Catalog } from '#@/src/solver.ts';
+type Terrain = Pick<World, 'withWindow' | 'span' | 'locomotion'> &
+  Pick<PhysicalInput, 'devices'> &
+  Catalog;
+interface Index {
+  rules: Rules;
+  manifest: { regions: readonly (Tile & { nodes: number; rawBytes: number; seams: number })[] };
+  load(tile: Tile, signal?: AbortSignal): Promise<Buffer>;
+}
+
+interface Search {
+  plans: Plan[];
+  gaps: { points: [Vec3, Vec3] }[];
+  bridges: number;
+  layouts: number;
+  validLayouts: number;
+  roofLaunches: number;
+  roofGoals: number;
+  forwardNodes: number;
+  ordinaryPath: boolean | null;
+  attached: number;
+  rejectedStarts: number;
+  missingStarts: number;
+  unattachedStarts: number;
+  limited: boolean;
+  terminals: number;
+  reachingGoal: number;
+  connectedStarts: number;
+  expanded: number;
+  conditional: number;
+  resources: number;
+  joins: number;
+  truncated: boolean;
+}
+
+type Offer = { plan: Plan; cost: number };
+
+export const regionalDefaults = {
+  maxRegions: 16,
+  detourRegions: 8,
+  repairPatches: 24,
+  layoutTrials: 24,
+  shortcuts: 256,
+  joins: 128,
+  gaits: 24,
+  maxExpanded: 60000,
+  proposals: 4,
+  cacheBytes: 384 * 1024 ** 2,
+} as const;
+
+export type RegionalLimits = Partial<Record<keyof typeof regionalDefaults, number>>;
+
+function prefix(plan: Plan, failure: Execution): Plan | undefined {
+  if (failure.status !== 'rejected' || failure.reason !== 'after-goal') return;
+  const length = failure.index + 1 < plan.actions.length ? failure.index + 1 : 0;
+  if (length >= plan.actions.length) return;
+  return { ...plan, actions: plan.actions.slice(0, length) };
+}
+
+export function prepareRegional(world: Terrain, index: Index, limits: RegionalLimits = {}) {
+  const config = { ...regionalDefaults, ...limits };
+  const { library } = nativeLibrary();
+  function create(locomotion: PhysicalInput['locomotion']) {
+    return new library.NativeNetwork(
+      encode({ rules: index.rules, locomotion, devices: world.devices?.devices ?? [] }),
+    );
+  }
+  let movement = world.locomotion;
+  let network = create(movement);
+  const anchors = new Map(world.anchors.map((a) => [a.id, a]));
+  // Charge uncompressed payload bytes. A hot query sees exactly its selected
+  // districts, independent of which additional graphs happen to be resident.
+  const resident = new Map<string, number>();
+  let bytes = 0;
+  const release = (key: string) => {
+    bytes -= resident.get(key)!;
+    resident.delete(key);
+    network.forget(key);
+  };
+
+  function clear() {
+    for (const key of resident.keys()) release(key);
+  }
+  async function solve({
+    query,
+    conditions,
+    signal,
+    publish,
+    partial,
+    deadline,
+  }: Online): Promise<Outcome> {
+    const effective = conditions.locomotion ?? world.locomotion;
+    if (!isDeepStrictEqual(effective, movement)) {
+      clear();
+      network = create(effective);
+      movement = effective;
+    }
+    const model = accessTo(world, index.rules, conditions, world.devices?.followingSupports);
+    const cancel = () => network.cancel();
+    signal.throwIfAborted();
+    signal.addEventListener('abort', cancel, { once: true });
+    const stats = {
+      available: query.starts.filter((s) => s.state === 'available').length,
+      attached: 0,
+      rejectedStarts: 0,
+      missingStarts: 0,
+      unattachedStarts: 0,
+      terminals: 0,
+      reachingGoal: 0,
+      connectedStarts: 0,
+      regions: 0,
+      detours: 0,
+      forwardNodes: 0,
+      ordinaryPath: null as boolean | null,
+      patches: 0,
+      bridges: 0,
+      layouts: 0,
+      validLayouts: 0,
+      roofLaunches: 0,
+      roofGoals: 0,
+      layoutMs: 0,
+      repairMs: 0,
+      expanded: 0,
+      limitedStages: 0,
+      joins: 0,
+      conditional: 0,
+      resources: 0,
+      attempts: 0,
+      failures: {} as Record<string, number>,
+      loadMs: 0,
+      searchMs: 0,
+      replayMs: 0,
+      refinement: undefined as (Omit<Refinement, 'plans'> & { ms: number }) | undefined,
+    };
+    let truncated = false,
+      limited = false,
+      cacheLimit = false;
+    let missing: string | undefined,
+      unsupported: string | undefined,
+      executionError: string | undefined;
+    let motionFailure: Exclude<Execution, { status: 'valid' }> | undefined;
+    const result = (reason?: string): Outcome => {
+      const { refinement, failures, ordinaryPath, ...counts } = stats;
+      const diagnostics: NonNullable<Outcome['diagnostics']> = {
+        ...counts,
+        truncated: truncated || limited,
+        cacheBytes: bytes,
+      };
+      if (ordinaryPath !== null) diagnostics.ordinaryPath = ordinaryPath;
+      if (stats.regions > 0) {
+        diagnostics.entryAttached = !!stats.attached;
+        diagnostics.exitAttached = !!stats.terminals;
+        diagnostics.connected = !!stats.connectedStarts;
+      }
+      if (refinement) {
+        diagnostics.refineMs = refinement.ms;
+        diagnostics.refineAttempts = refinement.replays;
+      }
+      if (motionFailure) {
+        diagnostics.failure = motionFailure.reason;
+        diagnostics.failureIndex = motionFailure.index;
+      }
+      for (const [key, n] of Object.entries(failures)) diagnostics['failure/' + key] = n;
+      if (!best && stats.terminals && stats.attached === 0) partial('goal-side attachment only');
+      return { reason, diagnostics };
+    };
+    let best: Offer | undefined;
+    const tried = new Set<string>();
+    // Native refinement proves shortcuts against the incumbent's window.
+    // Rebuild coverage from each proposed control sequence at delivery, just
+    // as for the initial search. A chord can cross tiles absent from a bend.
+    const select = async (plans: Plan[], best?: Offer, targetCost?: number) => {
+      for (const plan of plans) {
+        const key = JSON.stringify(plan);
+        if (tried.has(key)) continue;
+        tried.add(key);
+        const before = performance.now();
+        const outcome = await model.execute({ query, plan }, signal);
+        stats.replayMs += performance.now() - before;
+        stats.attempts++;
+        signal.throwIfAborted();
+        if (outcome.status !== 'valid') {
+          const shorter = prefix(plan, outcome);
+          if (shorter) {
+            plans.push(shorter);
+            continue;
+          }
+          motionFailure = outcome;
+          if (outcome.status === 'error') {
+            limited = true;
+            executionError = outcome.reason;
+            break;
+          }
+          if (outcome.status === 'missing') {
+            if (outcome.reason === 'window-capacity') limited = true;
+            else missing ??= outcome.reason;
+          }
+          if (outcome.status === 'unsupported') unsupported ??= outcome.reason;
+          const reason = outcome.status + '/' + outcome.reason;
+          stats.failures[reason] = (stats.failures[reason] ?? 0) + 1;
+          continue;
+        }
+        if (best && outcome.cost >= best.cost) continue;
+        best = { plan, cost: outcome.cost };
+        publish(plan);
+        signal.throwIfAborted();
+        // Refinement sends strict improvements in discovery order. Once
+        // the fastest one reproduces, older proposals cannot improve it.
+        if (targetCost !== undefined && outcome.cost <= targetCost) break;
+      }
+      return best;
+    };
+
+    async function refine(best: Offer) {
+      const { shortcuts, joins, gaits } = config;
+      if (!(shortcuts || joins || gaits) || !best.plan.actions.length) return best;
+      signal.throwIfAborted();
+      const before = performance.now();
+      const plan = best.plan;
+      const access = await model.prepare({ query, plan }, signal);
+      signal.throwIfAborted();
+      if (!access) {
+        limited = true;
+        return best;
+      }
+      const { plans, ...report } = JSON.parse(
+        await network.refine(access.native, encode({ query, plan, shortcuts, joins, gaits })),
+      ) as Refinement;
+      signal.throwIfAborted();
+      stats.refinement = { ...report, ms: performance.now() - before };
+      const { error, verification } = report;
+      limited ||=
+        report.shortcuts.limited || report.joins.limited || report.gaits.limited || !!error;
+      if (error) motionFailure = { status: 'error', ...error };
+      if (verification.status === 'unverified') {
+        limited = true;
+        return best;
+      }
+      return (await select(plans.reverse(), best, verification.bestCost)) ?? best;
+    }
+
+    try {
+      if (performance.now() >= deadline) return result('budget');
+      if (!stats.available) return result('no-available-start');
+      if (conditions.bounds) {
+        const { min, max } = conditions.bounds;
+        if (
+          !query.starts.some(
+            (s) =>
+              s.state === 'available' &&
+              s.position[0] >= min[0] &&
+              s.position[2] >= min[1] &&
+              s.position[0] <= max[0] &&
+              s.position[2] <= max[1],
+          )
+        )
+          return result('outside-coverage');
+      }
+      const destination = tileKey(districtAt(query.goal));
+      if (!index.manifest.regions.some((r) => tileKey(r) === destination))
+        return result('input-unavailable: goal district');
+      // A changed projection range or interaction needs a fresh physical
+      // attachment even when the position or the arrival ID is familiar.
+      const points = query.starts.flatMap((s) => {
+        if (s.state !== 'available') return [];
+        const a = anchors.get(s.id);
+        return a &&
+          isDeepStrictEqual(a.position, s.position) &&
+          isDeepStrictEqual(a.groundRange, s.groundRange)
+          ? []
+          : [s.position];
+      });
+      if (
+        !query.interaction ||
+        !world.targets.some(
+          (t) =>
+            isDeepStrictEqual(t.goal, query.goal) &&
+            isDeepStrictEqual(t.interaction, query.interaction),
+        )
+      )
+        points.push(query.goal);
+      const access = points.length ? await model.local(points, signal) : undefined;
+      const { order, direct, incomplete, omittedStart } = coverage(
+        query,
+        index.manifest.regions,
+        config.maxRegions,
+        config.detourRegions,
+      );
+      if (!order.length || !config.maxExpanded) {
+        truncated = true;
+        return result(order.length ? 'search-limit' : 'regional-coverage-limit');
+      }
+      const keys: string[] = [];
+      let loaded = 0;
+      let stage = 1;
+      while (loaded < order.length && stats.expanded < config.maxExpanded) {
+        signal.throwIfAborted();
+        const before = performance.now();
+        if (loaded >= direct && best) break;
+        const end = loaded < direct ? Math.min(direct, stage) : Math.min(order.length, loaded + 4);
+        stage *= 2;
+        while (loaded < end) {
+          const region = order[loaded++];
+          const key = tileKey(region);
+          signal.throwIfAborted();
+          if (!region.nodes) continue;
+          if (resident.has(key)) resident.delete(key);
+          else {
+            while (bytes + region.rawBytes > config.cacheBytes && resident.size) {
+              const first = resident.keys().next().value!;
+              if (keys.includes(first)) break;
+              release(first);
+            }
+            if (bytes + region.rawBytes > config.cacheBytes) {
+              truncated = cacheLimit = true;
+              break;
+            }
+            try {
+              const payload = await index.load(region, signal);
+              signal.throwIfAborted();
+              network.install(key, payload);
+            } catch (error) {
+              signal.throwIfAborted();
+              const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+              const reason = absent
+                ? 'input-unavailable: missing district '
+                : 'input-invalid: invalid district ';
+              if (!best) return result(reason + key + ' (' + String(error) + ')');
+              truncated = true;
+              stats.failures[reason + key] = 1;
+              break;
+            }
+            bytes += region.rawBytes;
+          }
+          resident.set(key, region.rawBytes);
+          keys.push(key);
+          if (loaded > direct) stats.detours++;
+        }
+        stats.loadMs += performance.now() - before;
+        stats.regions = keys.length;
+        if (truncated) break;
+        if (!keys.length) continue;
+        signal.throwIfAborted();
+        const started = performance.now();
+        // An overlapping halo may attach a start while hiding its only
+        // viable exit. Reserve expansions for the wider corridors. Unused
+        // work flows forward to the remaining search stages.
+        const remainingLoads =
+          Math.max(0, Math.ceil(Math.log2(direct / loaded))) +
+          Math.ceil((order.length - Math.max(loaded, direct)) / 4);
+        const request = {
+          query,
+          movable: conditions.movable,
+          count: config.proposals,
+          limit: Math.ceil((config.maxExpanded - stats.expanded) / (1 + remainingLoads)),
+        };
+        const probe = loaded === order.length && !best ? config.repairPatches : 0;
+        let report = JSON.parse(
+          await network.search(keys, encode({ ...request, probe }), access?.native),
+        ) as Search;
+        stats.searchMs += performance.now() - started;
+        signal.throwIfAborted();
+        stats.forwardNodes = report.forwardNodes;
+        stats.ordinaryPath = report.ordinaryPath;
+        const retry = async (
+          extra: { gaps: Search['gaps'] } | { layouts: number },
+          local: NonNullable<Awaited<ReturnType<typeof model.local>>>,
+        ) => {
+          signal.throwIfAborted();
+          const next = JSON.parse(
+            await network.search(
+              keys,
+              encode({
+                ...request,
+                ...extra,
+                limit: request.limit - report.expanded,
+              }),
+              local.native,
+            ),
+          ) as Search;
+          limited ||= report.limited || next.limited;
+          next.expanded += report.expanded;
+          next.resources += report.resources;
+          next.conditional += report.conditional;
+          next.joins += report.joins;
+          return next;
+        };
+        if (report.gaps.length && report.expanded < request.limit) {
+          // Only a disconnection in the final topology triggers more physics.
+          // Reuse neither overlay edges nor contact IDs in a later request.
+          const before = performance.now();
+          const gaps = report.gaps;
+          stats.patches = gaps.length;
+          const local = await model.local([...points, ...gaps.flatMap((g) => g.points)], signal);
+          if (local) {
+            const repaired = await retry({ gaps }, local);
+            stats.bridges = repaired.bridges;
+            if (repaired.bridges) report = repaired;
+          } else limited = true;
+          stats.repairMs += performance.now() - before;
+        }
+        if (
+          loaded === order.length &&
+          !best &&
+          config.layoutTrials &&
+          report.attached &&
+          !report.truncated &&
+          report.expanded < request.limit &&
+          !report.plans.length &&
+          query.interaction?.airborne
+        ) {
+          const before = performance.now();
+          const spawns = model.placementSpawns(query.goal);
+          if (spawns.length) {
+            const local = await model.local([...points, query.goal, ...spawns], signal);
+            signal.throwIfAborted();
+            if (local) {
+              const placed = await retry({ layouts: config.layoutTrials }, local);
+              stats.layouts = placed.layouts;
+              stats.validLayouts = placed.validLayouts;
+              stats.roofLaunches = placed.roofLaunches;
+              stats.roofGoals = placed.roofGoals;
+              if (placed.roofGoals || placed.plans.length || placed.expanded > report.expanded)
+                report = placed;
+            } else limited = true;
+          }
+          stats.layoutMs += performance.now() - before;
+        }
+        stats.attached = report.attached;
+        stats.rejectedStarts = report.rejectedStarts;
+        stats.missingStarts = report.missingStarts;
+        stats.unattachedStarts = report.unattachedStarts;
+        limited ||= report.limited;
+        stats.terminals = report.terminals;
+        stats.reachingGoal = report.reachingGoal;
+        stats.connectedStarts = report.connectedStarts;
+        stats.expanded += report.expanded;
+        stats.joins += report.joins;
+        stats.conditional += report.conditional;
+        stats.resources += report.resources;
+        if (report.truncated) {
+          stats.limitedStages++;
+          limited = true;
+          truncated = loaded === order.length || stats.expanded >= config.maxExpanded;
+        }
+        signal.throwIfAborted();
+        best = await select(report.plans, best);
+        if (executionError) break;
+        // An early local route is useful immediately. Other unlocked
+        // origins may still beat it, including through one-way transfers.
+        if (truncated || (best && stats.attached === stats.available)) break;
+      }
+      truncated ||=
+        loaded < direct ||
+        (stats.attached < stats.available && incomplete) ||
+        (!best && (incomplete || loaded < order.length));
+      if (best) {
+        if (!executionError) best = await refine(best);
+        return result();
+      }
+      if (executionError) return result('execution-error: ' + executionError);
+      if (cacheLimit) return result('regional-cache-limit');
+      if (missing) return result('input-unavailable: ' + missing);
+      if (unsupported) return result('unsupported-setup: ' + unsupported);
+      if (!stats.attached && (omittedStart || loaded < order.length)) {
+        truncated = true;
+        return result('regional-coverage-limit');
+      }
+      if (!keys.length) return result('input-unavailable: empty coverage');
+      if (!stats.attached && stats.missingStarts === stats.available)
+        return result('input-unavailable: no covered start');
+      if (!stats.attached) return result('start-attachment');
+      if (!stats.terminals) return result('goal-attachment');
+      if (stats.attempts) return result('route-execution');
+      if (!stats.connectedStarts) return result('regional-connectivity');
+      return result(truncated ? 'search-limit' : 'resource-or-conditional-edge');
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof WindowLimit) {
+        limited = true;
+        stats.failures['window-capacity'] = 1;
+        return result(best ? undefined : 'regional-window-limit');
+      }
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+  return { solve, clear };
+}
