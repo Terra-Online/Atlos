@@ -25,6 +25,25 @@ export function equivalent(label: string, a: Execution, b: Execution) {
     x.forEach((v, i) => close(name + '[' + i + ']', v, y[i], 1e-6));
   };
   point(label + ' arrival', a.arrival.position, b.arrival.position);
+  assert.equal(a.arrival.id, b.arrival.id, label);
+  assert.equal(a.boosts.length, b.boosts.length, label + ' pickups');
+  for (const [i, x] of a.boosts.entries()) {
+    const y: typeof x = b.boosts[i],
+      id = label + ' pickup ' + i + ' ';
+    assert.equal(x.id, y.id, id + 'id');
+    point(id + 'position', x.position, y.position);
+    for (const k of ['elapsed', 'duration', 'multiplier'] as const) close(id + k, x[k], y[k]);
+  }
+  assert.equal(a.supportBoxes.length, b.supportBoxes.length, label + ' support events');
+  for (const [i, x] of a.supportBoxes.entries()) {
+    const y: typeof x = b.supportBoxes[i],
+      id = label + ' support ' + i + ' ';
+    for (const k of ['device', 'family', 'role'] as const) assert.equal(x[k], y[k], id + k);
+    for (const k of ['min', 'max'] as const) point(id + k, x[k], y[k]);
+  }
+  const connections = (e: Extract<Execution, { status: 'valid' }>) =>
+    e.segments.flatMap((s) => (s.connection ? [[s.mode, s.connection]] : []));
+  assert.deepEqual(connections(a), connections(b), label + ' connections');
   assert.equal(a.steps.length, b.steps.length, label);
   for (const [i, x] of a.steps.entries()) {
     const id = label + ' action ' + i + ' ',
@@ -47,8 +66,10 @@ export function equivalent(label: string, a: Execution, b: Execution) {
       close(id + k, x.state[k]!, y.state[k]!);
     const left = x.state.previousDirection,
       right = y.state.previousDirection;
-    if (left && right) left.forEach((v, j) => close(id + 'direction', v, right[j]));
-    else assert.equal(left, right, id + 'direction');
+    if (left && right) {
+      assert.equal(left.length, right.length, id + 'direction');
+      left.forEach((v, j) => close(id + 'direction', v, right[j]));
+    } else assert.equal(left, right, id + 'direction');
   }
 }
 export function compare(physical: PhysicalInput, requests: Request[], label: string) {

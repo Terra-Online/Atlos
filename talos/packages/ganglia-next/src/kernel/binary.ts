@@ -17,9 +17,10 @@ export const encode = (value: unknown) =>
 type NativeInput = ReturnType<typeof nativeInput>;
 interface Library {
   NativeMotion: new (...args: NativeInput) => {
+    sweeps(paths: string): string;
     contacts(requests: string, placements?: string): string;
     rideEndpoints(connections: readonly string[]): string;
-    execute(requests: string): string;
+    execute(requests: string, prefix: boolean): string;
   };
 }
 

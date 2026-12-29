@@ -340,7 +340,7 @@ impl World {
             if corner.is_none() && self.contact_span_with([*a, end], index, triangles) {
                 continue;
             }
-            // A the configured footprint can follow a rounded rim between two samples.
+            // The configured footprint can follow a rounded rim between two samples.
             // Longer unsampled chords still require the ordinary tight proof.
             if (corner.is_none() && horizontal(*a, end) > self.walk_spacing() + 1e-9)
                 || !self.contact_span_with([*a, *a], index, triangles)

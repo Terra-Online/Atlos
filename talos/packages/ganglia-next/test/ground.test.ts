@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { Vec3, Request, PhysicalInput } from '#@/src/kernel/index.ts';
 import { compare } from '#@/test/conformance.ts';
-import { physical } from '#@/test/scene.ts';
+import { physical, step } from '#@/test/scene.ts';
 
 function walk(a: Vec3, b: Vec3): Request {
   return {
@@ -24,26 +24,6 @@ test('settle at the floor and price the start exactly once, including a zero-len
   assert(c.status === 'valid' && c.cost === 0.5);
 });
 
-function step(h: number): PhysicalInput {
-  const rect = (x: number, b: number, y: number): Vec3[] => [
-    [x, y, -2],
-    [x, y, 2],
-    [b, y, 2],
-    [b, y, -2],
-  ];
-  const surfaces = [rect(-2, 0, 0), rect(0, 2, h)].map((vertices, i) => ({
-    id: String(i),
-    vertices,
-  }));
-  return {
-    ...physical,
-    ground: { ...physical.ground, surfaces },
-    collision: {
-      positions: surfaces.flatMap((s) => s.vertices.flat()),
-      indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
-    },
-  };
-}
 test('the tangent foot clears a low rim, but cannot subdivide an excessive rise', () => {
   for (const h of [0.1, 0.135, 0.3, 0.35, 0.4]) {
     const p: Vec3 = [-1, 0.005, 0],
@@ -81,4 +61,24 @@ test('a wall between legal endpoints blocks the full sweep', () => {
     reason: 'collision',
     index: 0,
   });
+});
+
+test('an explicit arrival volume excludes a closer storey', () => {
+  const world = {
+    ...physical,
+    ground: {
+      ...physical.ground,
+      surfaces: [
+        {
+          id: 'upper',
+          vertices: physical.ground.surfaces[0].vertices.map(([x, , z]): Vec3 => [x, 3, z]),
+        },
+        ...physical.ground.surfaces,
+      ],
+    },
+  };
+  const request = walk([0, 3, 0], [2, 0.005, 0]);
+  request.query.starts[0].groundRange = [-0.1, 0.1];
+  const [outcome] = compare(world, [request], 'storeys');
+  assert(outcome.status === 'valid' && outcome.arrival.position[1] === 0.005);
 });

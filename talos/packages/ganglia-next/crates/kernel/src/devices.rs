@@ -28,6 +28,7 @@ fn endpoints(world: &World, device: &Device, goal: &Mark) -> Vec<Point> {
         })
         .collect();
     points.extend(world.goals(&Query {
+        initial: None,
         starts: Vec::new(),
         goal: goal.position,
         interaction: Some(goal.interaction.clone()),

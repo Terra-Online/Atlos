@@ -292,15 +292,21 @@ pub(crate) fn entry(
     goal: Point,
     interaction: &Interaction,
 ) -> Result<Option<(f64, Point)>, MotionError> {
-    let Some((fraction, point)) = hit(a, b, goal, interaction) else {
+    let Some((fraction, _)) = hit(a, b, goal, interaction) else {
         return Ok(None);
     };
+    // The root search clamps near misses to the end of the chord. Check
+    // the actual endpoint. Reconstructing it as a + (b - a) can put an
+    // exact contact on the wrong side of a facing plane.
+    if fraction == 1. {
+        return Ok(hit(b, b, goal, interaction).map(|_| (1., b)));
+    }
     let advanced = (fraction + 1e-8 / distance(a, b).max(1e-12)).min(1.);
     for t in [advanced, fraction]
         .into_iter()
         .chain((0..=12).map(|i| (fraction + f64::EPSILON * (1 << i) as f64).min(1.)))
     {
-        let p = if t == fraction { point } else { lerp(a, b, t) };
+        let p = if t == 1. { b } else { lerp(a, b, t) };
         if hit(p, p, goal, interaction).is_some() {
             return Ok(Some((t, p)));
         }

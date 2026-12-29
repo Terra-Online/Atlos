@@ -11,7 +11,7 @@ import { distance, trianglesOf, vector } from '../../../ganglia/src/model/placem
 
 export const clearance = 0.005;
 const interpolate = (a: Vec3, b: Vec3, t: number) => vector((i) => a[i] + (b[i] - a[i]) * t);
-function tessellate(surfaces: Surface[]) {
+export function tessellate(surfaces: Surface[]) {
   const positions: number[] = [],
     indices: number[] = [];
   for (const { vertices } of surfaces) {
@@ -24,14 +24,14 @@ function tessellate(surfaces: Surface[]) {
 type Floor = { feet: Vec3; surface: number };
 export type Terrain = ReturnType<typeof terrain>;
 
-export function terrain(input: PhysicalInput) {
+export function terrain(input: PhysicalInput, boxes: Vec3[][] = []) {
   const { ground, movement, collision } = input;
   const { profile, maxVertical } = ground.options;
   const { radius } = profile;
   const envelope = Math.max(0.02, (ground.build?.cellHeight ?? 0.1) * 3 + 0.01);
   const check = coverage(ground);
   const obstacles = mesh(collision);
-  const inside = solids(collision);
+  const inside = solids(collision, boxes);
   const walls = createWallChecker(input.roundedWalls ?? ground.options.walls, profile);
   const moving = input.devices?.movingSupports ?? [];
   const movingMesh = tessellate(moving.filter((s) => !s.circular).flatMap((s) => s.surfaces));
@@ -42,7 +42,8 @@ export function terrain(input: PhysicalInput) {
     !moving.length &&
     !input.devices?.followingSupports?.length;
   const supports = [obstacles, movingMesh];
-  if (rims.length) supports.push(tessellate(rims));
+  const rimMesh = rims.length ? tessellate(rims) : undefined;
+  if (rimMesh) supports.push(rimMesh);
   function sweepCapsule(a: Vec3, b: Vec3, body: Capsule) {
     const extra = body.inflation ?? 0;
     check(a, b, body.radius + extra);
@@ -140,10 +141,23 @@ export function terrain(input: PhysicalInput) {
         failure = e.message;
       }
     }
-    const nav = projectPoint(ground.surfaces, p, {
-      maxVertical: Math.max(Math.abs(min - p[1]), Math.abs(max - p[1])),
-    })?.position;
-    if (!nav || nav[1] < min || nav[1] > max) reject(failure);
+    const options = { maxVertical: Math.max(Math.abs(min - p[1]), Math.abs(max - p[1])) };
+    let nav = projectPoint(ground.surfaces, p, options)?.position;
+    // A nearer storey outside an asymmetric teleport volume cannot mask its floor.
+    if (nav && (nav[1] < min || nav[1] > max)) {
+      nav = undefined;
+      for (const surface of ground.surfaces) {
+        const hit = projectPoint([surface], p, options)?.position;
+        if (
+          hit &&
+          hit[1] >= min &&
+          hit[1] <= max &&
+          (!nav || Math.abs(p[1] - hit[1]) < Math.abs(p[1] - nav[1]))
+        )
+          nav = hit;
+      }
+    }
+    if (!nav) reject(failure);
     const floor = support([p[0], nav[1] + clearance, p[2]]);
     if (
       !floor ||
@@ -220,6 +234,8 @@ export function terrain(input: PhysicalInput) {
   return {
     input,
     check,
+    obstacles,
+    rimMesh,
     contact,
     project,
     arrival,

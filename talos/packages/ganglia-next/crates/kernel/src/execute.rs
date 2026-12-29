@@ -395,7 +395,10 @@ impl World {
     }
 
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
-        self.execute_plan(&request.query, &request.plan, rules, None)
+        self.execute_plan(&request.query, &request.plan, rules, None, true)
+    }
+    pub fn advance(&self, request: &Request, rules: Rules) -> Outcome {
+        self.execute_plan(&request.query, &request.plan, rules, None, false)
     }
 
     /// Execute alternative plans for one query. Only this immutable world's
@@ -414,7 +417,7 @@ impl World {
                 placements.clone_from(&plan.placements);
                 walks = Walks::default();
             }
-            self.execute_plan(query, plan, rules, Some(&mut walks))
+            self.execute_plan(query, plan, rules, Some(&mut walks), true)
         }
     }
 
@@ -424,6 +427,7 @@ impl World {
         plan: &Plan,
         rules: Rules,
         walks: Option<&mut Walks>,
+        require_goal: bool,
     ) -> Outcome {
         let placements = &plan.placements;
         let Ok(sources) = placement::sources(self) else {
@@ -433,7 +437,7 @@ impl World {
             };
         };
         if sources.is_empty() && placements.is_empty() {
-            return self.execute_layout(query, plan, rules, walks);
+            return self.execute_layout(query, plan, rules, walks, require_goal);
         }
         if placements.iter().any(|p| {
             sources
@@ -452,7 +456,7 @@ impl World {
             };
         }
         self.layout(placements)
-            .execute_layout(query, plan, rules, walks)
+            .execute_layout(query, plan, rules, walks, require_goal)
     }
 
     fn execute_layout(
@@ -461,6 +465,7 @@ impl World {
         plan: &Plan,
         rules: Rules,
         mut walks: Option<&mut Walks>,
+        require_goal: bool,
     ) -> Outcome {
         if query.interaction.as_ref().is_some_and(|g| !g.valid()) {
             return Outcome::Rejected {
@@ -491,6 +496,12 @@ impl World {
         };
         let mut timeline = Timeline::new(&self.physical, rules);
         let origin = position;
+        if timeline.initialize(query.initial.as_ref()).is_none() {
+            return Outcome::Rejected {
+                reason: "initial",
+                index: 0,
+            };
+        }
         timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
         // A dash or boost can split a step in mid-air. Check each original
@@ -521,7 +532,7 @@ impl World {
                 action,
                 &mut timeline,
                 query,
-                last,
+                last && require_goal,
                 walks.as_deref_mut(),
             );
             match step {
@@ -582,7 +593,7 @@ impl World {
                 .project(query.goal, self.physical.ground.options.max_vertical)
                 .is_some_and(|goal| distance(position, goal) <= 1e-6),
         };
-        if !reached {
+        if require_goal && !reached {
             return Outcome::Rejected {
                 reason: "goal",
                 index: plan.actions.len().saturating_sub(1),

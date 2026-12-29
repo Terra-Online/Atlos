@@ -11,7 +11,12 @@ import type { LocomotionState } from '@opendfieldmap/ganglia/model';
 
 export type { Vec3, Segment, LocomotionState };
 export type GroundArrival = BaseArrival & { groundRange?: [number, number] };
-export type RouteQuery = Omit<BaseQuery, 'starts'> & { starts: GroundArrival[] };
+export interface Initial {
+  energy?: number;
+  velocity?: Vec3;
+  boost?: { id: string; remaining: number };
+}
+export type RouteQuery = Omit<BaseQuery, 'starts'> & { starts: GroundArrival[]; initial?: Initial };
 export type PhysicalInput = BasePhysical & {
   ground: {
     build?: { tiles?: { x: number; z: number }[] } & BasePhysical['ground']['build'];
@@ -23,9 +28,14 @@ export type Rules = 'standard' | 'approach-speed';
 export type Contact =
   | { feet: Vec3 }
   | { reason: 'unloaded' | 'source-missing' | 'support' | 'collision' | 'start' };
+export type Sweep = [Vec3, Vec3];
+export type SweepResult = 'clear' | 'collision' | 'source-missing' | 'unloaded';
 export interface Motion {
+  sweeps(paths: readonly Sweep[]): SweepResult[];
   contacts(requests: readonly (GroundArrival | Vec3)[], placements?: Plan['placements']): Contact[];
   rideEndpoints(connections: readonly string[]): ([Vec3, Vec3] | null)[];
+  /** Search only. Validate prefixes without requiring arrival at the target. */
+  advance(requests: readonly Request[]): Execution[];
   execute(requests: readonly Request[]): Execution[];
 }
 export type PrepareMotion = (input: PhysicalInput) => Motion;

@@ -269,7 +269,19 @@ impl Interaction {
     }
 }
 #[derive(Clone, Deserialize)]
+pub struct InitialBoost {
+    pub id: String,
+    pub remaining: f64,
+}
+#[derive(Clone, Deserialize)]
+pub struct Initial {
+    pub energy: Option<f64>,
+    pub velocity: Option<Point>,
+    pub boost: Option<InitialBoost>,
+}
+#[derive(Clone, Deserialize)]
 pub struct Query {
+    pub initial: Option<Initial>,
     pub starts: Vec<Arrival>,
     pub goal: Point,
     pub interaction: Option<Interaction>,

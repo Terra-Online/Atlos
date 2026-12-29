@@ -1,4 +1,4 @@
-import type { PhysicalInput } from '#@/src/kernel/types.ts';
+import type { PhysicalInput, Vec3 } from '#@/src/kernel/types.ts';
 
 export const physical: PhysicalInput = {
   ground: {
@@ -39,3 +39,24 @@ export const physical: PhysicalInput = {
   },
   locomotion: { speed: 5, sprintSpeed: 7, sprintAcceleration: 10 },
 };
+
+export function step(h: number): PhysicalInput {
+  const rect = (x: number, b: number, y: number): Vec3[] => [
+    [x, y, -2],
+    [x, y, 2],
+    [b, y, 2],
+    [b, y, -2],
+  ];
+  const surfaces = [rect(-2, 0, 0), rect(0, 2, h)].map((vertices, i) => ({
+    id: String(i),
+    vertices,
+  }));
+  return {
+    ...physical,
+    ground: { ...physical.ground, surfaces },
+    collision: {
+      positions: surfaces.flatMap((s) => s.vertices.flat()),
+      indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+    },
+  };
+}

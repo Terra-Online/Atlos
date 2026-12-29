@@ -115,8 +115,18 @@ export function continuous(
 }
 
 // Triangle sweeps alone cannot detect a capsule entirely inside a solid box.
-export function solids({ records, indices, positions }: PhysicalInput['collision']) {
+export function solids(
+  { records, indices, positions }: PhysicalInput['collision'],
+  additional: Vec3[][],
+) {
   const boxes: { origin: Vec3; axes: Vec3[]; min: Vec3; max: Vec3 }[] = [];
+  for (const body of additional)
+    boxes.push({
+      origin: body[0],
+      axes: [1, 2, 4].map((i) => sub(body[i], body[0])),
+      min: vector((j) => Math.min(...body.map((p) => p[j]))),
+      max: vector((j) => Math.max(...body.map((p) => p[j]))),
+    });
   for (const { kind, first, count } of records ?? []) {
     if (kind !== 'box' || count !== 12) continue;
     const ids = [...new Set(indices.slice(3 * first, 3 * first + 36))].sort((a, b) => a - b);

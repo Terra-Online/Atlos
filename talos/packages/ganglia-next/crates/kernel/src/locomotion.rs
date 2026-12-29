@@ -297,6 +297,49 @@ impl<'a> Timeline<'a> {
         }
     }
 
+    // State belongs to the online request. A plan cannot supply energy or grant
+    // itself a boost without the corresponding authored source.
+    pub fn initialize(&mut self, initial: Option<&Initial>) -> Option<()> {
+        let Some(initial) = initial else {
+            return Some(());
+        };
+        if let Some(energy) = initial.energy {
+            if !(0.0..=self.model.stamina.as_ref()?.capacity).contains(&energy) {
+                return None;
+            }
+            self.state.energy = energy;
+            self.state.minimum = energy;
+        }
+        if let Some(active) = &initial.boost {
+            let index = self
+                .boosts
+                .sources
+                .iter()
+                .position(|s| s.usage.id == active.id)?;
+            let boost = self.boosts.sources[index].usage.clone();
+            if active.remaining <= 0. || active.remaining > boost.duration {
+                return None;
+            }
+            self.boosts.active = Some((boost, active.remaining));
+            self.boosts.consumed[index] = true;
+        }
+        if let Some(v) = initial.velocity {
+            let speed = dot(v, v).sqrt();
+            let base = self.model.speed * self.boosts.multiplier();
+            if speed
+                > self.model.sprint_speed.unwrap_or(self.model.speed) * self.boosts.multiplier()
+                    + EPSILON
+            {
+                return None;
+            }
+            self.state.direction = (speed > EPSILON).then(|| scale(v, 1. / speed));
+            self.state.sprinting = speed > base + EPSILON;
+            self.state.activated = self.state.sprinting;
+            self.state.velocity = speed.max(base);
+        }
+        Some(())
+    }
+
     /// Branch at an action boundary. Prior playback samples cannot change
     /// later movement; pickup consumption and the running clock can.
     pub fn branch(&self) -> Self {
@@ -736,5 +779,35 @@ impl<'a> Timeline<'a> {
             state: self.state,
             boosts: self.boosts.pickups,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inherited_boost_expires_once_and_stays_spent_across_branches() {
+        let model: Locomotion = serde_json::from_str(r#"{"speed":5,"sprintSpeed":7}"#).unwrap();
+        let pad: Device=serde_json::from_str(r#"{"id":"pad","kind":"accelerate","resolved":true,"unitScale":true,"duration":1,"boostMultiplier":2,"goal":{"position":[0,0,0],"interaction":{"radius":1}}}"#).unwrap();
+        let mut clock = Timeline::from_sources(&model, &[pad], Rules::Standard);
+        clock
+            .initialize(Some(&Initial {
+                velocity: Some([12., 0., 0.]),
+                energy: None,
+                boost: Some(InitialBoost {
+                    id: "pad".into(),
+                    remaining: 0.2,
+                }),
+            }))
+            .unwrap();
+        assert!(clock.sprinting());
+        let mut branch = clock.branch();
+        branch.elapsed = 0.2;
+        branch.enter([0.; 3]);
+        assert!(branch.active().is_none());
+        assert!(branch.consumed().next().is_none());
+        assert_eq!(clock.active().unwrap().1, 0.2);
+        assert!(!clock.same_resources(&branch));
     }
 }

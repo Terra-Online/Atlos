@@ -125,6 +125,19 @@ impl NativeMotion {
         serde_json::to_string(&results).map_err(|e| napi::Error::from_reason(e.to_string()))
     }
     #[napi]
+    pub fn sweeps(&self, paths: String) -> Result<String> {
+        let paths: Vec<[Point; 2]> = parse(&paths)?;
+        let result: Vec<_> = paths
+            .into_iter()
+            .map(|[a, b]| {
+                self.world
+                    .sweep(a, b, 0.)
+                    .map_or_else(|err| err.as_str(), |_| "clear")
+            })
+            .collect();
+        serde_json::to_string(&result).map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+    #[napi]
     pub fn ride_endpoints(&self, connections: Vec<String>) -> Result<String> {
         let points = connections
             .iter()
@@ -133,12 +146,13 @@ impl NativeMotion {
         serde_json::to_string(&points).map_err(|e| napi::Error::from_reason(e.to_string()))
     }
     #[napi]
-    pub fn execute(&self, requests: String) -> Result<String> {
+    pub fn execute(&self, requests: String, prefix: bool) -> Result<String> {
         // A malformed submission must not erase verdicts for its batch peers.
         let requests: Vec<serde_json::Value> = parse(&requests)?;
         let results: Vec<_> = requests
             .into_iter()
             .map(|value| match serde_json::from_value::<Request>(value) {
+                Ok(request) if prefix => self.world.advance(&request, self.rules),
                 Ok(request) => self.world.execute(&request, self.rules),
                 Err(_) => ganglia_kernel::execute::Outcome::Rejected {
                     reason: "malformed-plan",
