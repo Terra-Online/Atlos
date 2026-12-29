@@ -17,6 +17,7 @@
   ],
   "theme_color": "#f2f2eb",
   "background_color": "#f2f2eb",
+  "display_override": ["fullscreen", "standalone"],
   "display": "standalone",
   "start_url": ".",
   "scope": "."

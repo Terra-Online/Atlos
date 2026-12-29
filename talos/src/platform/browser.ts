@@ -1,7 +1,16 @@
 /**
  * Browser capability detection utilities
  */
-import { isIOS } from './platform';
+import { isIOS, isTouchDevice } from './platform';
+
+/** A rotated phone can pass the tablet breakpoint even in a short Safari tab. */
+export function isTouchLandscape(width: number, height: number, view?: Window | null) {
+  // A keyboard can also shrink a portrait viewport. Keep narrow layouts intact.
+  if (!view || width < 480 || width <= height || height > 500) return false;
+  // Some WebKit views expose a coarse primary pointer but zero touch points.
+  return (isTouchDevice() || view.document.documentElement.hasAttribute('data-mobile-map')) &&
+    Boolean(view.matchMedia?.('(pointer: coarse) and (hover: none)').matches);
+}
 
 /** Home Screen apps already own the full viewport and have no floating bars. */
 export function safariMapMode(): 'standalone' | 'browser' | undefined {

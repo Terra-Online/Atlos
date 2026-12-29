@@ -192,6 +192,11 @@ export const startFaviconSystemFollow = () => {
 };
 
 const updateThemeColor = (mode: Theme) => {
+    if (document.documentElement.dataset.safariMap === 'browser') {
+        // Let Safari sample the map at the notch instead of pinning the theme's solid tint.
+        document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.remove());
+        return;
+    }
     const fallbackColor = mode === 'dark' ? '#111111' : '#f2f2eb';
     const mapBackground = getComputedStyle(document.documentElement)
         .getPropertyValue('--map-bg')

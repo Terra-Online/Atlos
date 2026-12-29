@@ -80,7 +80,8 @@ function useSwitchLayout(snap: number | undefined) {
         const previous = group.dataset.snap;
         const view = group.ownerDocument.defaultView;
         const animate = ((previous === '0' && snap === 1) || (previous === '1' && snap === 0))
-            && group.ownerDocument.documentElement.hasAttribute('data-safari-map')
+            && !group.closest('[data-phone-landscape]')
+            && group.ownerDocument.documentElement.hasAttribute('data-mobile-map')
             && !view?.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const items = animate ? Array.from(group.children) : [];
         const from = items.map(item => item.getBoundingClientRect());

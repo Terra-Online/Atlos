@@ -34,9 +34,55 @@ test('TEST-BROWSER-MOBILE-MAP-001 search expands the drawer and Enter preserves 
     await attachment(page, testInfo, 'mobile-map-detail');
 });
 
+test.describe('Android edge-to-edge', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36' });
+
+    test('TEST-BROWSER-MOBILE-MAP-008 the map fills the viewport and the drawer clears gesture navigation', async ({ page }) => {
+        await page.goto('/');
+        await expect(page.locator('html')).not.toHaveAttribute('data-safari-map');
+        await page.addStyleTag({ content: ':root[data-mobile-map] { --map-safe-bottom: 28px; }' });
+        const drawer = page.locator('[data-drawer="panel"]');
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        const height = await page.evaluate(() => innerHeight);
+        const map = await page.locator('#map').boundingBox();
+        expect(map.y).toBeCloseTo(0, 0);
+        expect(map.height).toBeCloseTo(height, 0);
+        const box = await drawer.boundingBox();
+        expect(box.y + box.height).toBeLessThanOrEqual(height - 28);
+        await page.setViewportSize({ width: 915, height: 412 });
+        await expect.poll(async () => (await drawer.boundingBox()).width).toBeGreaterThan(440);
+        const rotated = await drawer.boundingBox();
+        expect(rotated.x + rotated.width / 2).toBeCloseTo(915 / 2, 0);
+    });
+});
+
 test.describe('Mobile Safari with floating toolbars', () => {
     // Exercise the real layout. Playwright does not paint Safari's native bars.
     test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
+
+    test('TEST-BROWSER-MOBILE-MAP-007 landscape centers the drawer and leaves the floor picker usable through rotation', async ({ page }) => {
+        await page.setViewportSize({ width: 874, height: 338 });
+        await page.goto('/?r=WL&mv=map');
+        const drawer = page.locator('[data-drawer="panel"]');
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        await drawer.locator('[data-drawer-handle]').tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        const panel = await drawer.boundingBox();
+        expect(panel.x + panel.width / 2).toBeCloseTo(437, 0);
+        expect(panel.width).toBeLessThan(480);
+        expect(panel.y).toBeGreaterThan(95);
+        expect(panel.height).toBeGreaterThan(200);
+        const switches = page.locator('[data-map-left-chrome]');
+        await expect(switches).toBeInViewport({ ratio: 1 });
+        await page.locator('[data-guide="layer-main-toggle"]').tap();
+        const last = page.getByRole('button', { name: 'Layer B4', exact: true });
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        await last.tap();
+        await page.setViewportSize({ width: 402, height: 660 });
+        await expect.poll(async () => (await drawer.boundingBox()).x).toBeLessThan(16);
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+    });
 
     test('TEST-BROWSER-MOBILE-MAP-005 Wuling floors scroll above the drawer at both stops', async ({ page }) => {
         await page.setViewportSize({ width: 402, height: 660 });

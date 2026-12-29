@@ -29,9 +29,14 @@ export function SwitchFlyout({ open, phase, selectedIndex, children }: Props) {
         let frame = 0;
         let lastHeight = -1;
         const position = () => {
-            const top = parseFloat(view.getComputedStyle(panel).getPropertyValue('--region-menu-top')) || 8;
+            const style = view.getComputedStyle(panel);
+            const top = parseFloat(style.getPropertyValue('--region-menu-top')) || 8;
+            const edge = view.innerHeight - (parseFloat(style.getPropertyValue('--region-menu-bottom')) || 0);
             const bar = bottomBar?.getBoundingClientRect();
-            const bottom = Math.min(view.innerHeight, bar?.height ? bar.top : view.innerHeight) - 8;
+            // The drawer can move beside an open picker during rotation.
+            const bounds = panel.getBoundingClientRect();
+            const overlaps = bar?.height && bar.left < bounds.right && bar.right > bounds.left;
+            const bottom = Math.min(edge, overlaps ? bar.top : edge) - 8;
             const limit = Math.max(0, Math.floor(bottom - top));
             const rect = anchor.getBoundingClientRect();
             const center = rect.top + rect.height / 2;

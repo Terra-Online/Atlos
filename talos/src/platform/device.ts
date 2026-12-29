@@ -6,6 +6,7 @@ import {
     subscribePictureInPictureState,
 } from '@/platform/pictureInPicture';
 import type { AppViewport } from '@/platform/pipViewport';
+import { isTouchLandscape } from './browser';
 
 export const MOBILE_BREAKPOINT = 768;
 export const TABLET_BREAKPOINT = 1024;
@@ -17,6 +18,7 @@ export type DeviceType = 'mobile' | 'tablet' | 'desktop' | 'desktoper' | 'deskto
 interface UseDeviceResult {
     type: DeviceType;
     isMobile: boolean;
+    isPhoneLandscape: boolean;
     isTablet: boolean;
     isDesktop: boolean;
     isDesktoper: boolean;
@@ -64,11 +66,15 @@ export function useDevice(
     desktopestBP: number = DESKTOPEST_BREAKPOINT,
 ): UseDeviceResult {
     const viewport = useAppViewport();
-    const deviceType = getDeviceType(viewport, mobileBP, tabletBP, desktoperBP, desktopestBP);
+    const doc = getAppDocument();
+    const isPhoneLandscape = !viewport.inPictureInPicture && doc.documentElement.hasAttribute('data-mobile-map') &&
+        isTouchLandscape(viewport.width, viewport.height, doc.defaultView);
+    const deviceType = isPhoneLandscape ? 'mobile' : getDeviceType(viewport, mobileBP, tabletBP, desktoperBP, desktopestBP);
 
     return {
         type: deviceType,
         isMobile: deviceType === 'mobile',
+        isPhoneLandscape,
         isTablet: deviceType === 'tablet',
         isDesktop: deviceType === 'desktop' || deviceType === 'desktoper' || deviceType === 'desktopest',
         isDesktoper: deviceType === 'desktoper' || deviceType === 'desktopest',

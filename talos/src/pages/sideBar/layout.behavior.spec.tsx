@@ -9,7 +9,7 @@ import mobileStyles from '@/component/shared/siteShell/sideBar.mobile.module.scs
 
 const state = vi.hoisted(() => ({ mobile: false, width: 1200, t: (key: string) => key }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => state.t }));
-vi.mock('@/platform/device', async (original) => ({ ...await original<typeof import('@/platform/device')>(), useDevice: () => ({ isMobile: state.mobile, width: state.width }), useAppViewport: () => ({ width: state.width, height: 800 }) }));
+vi.mock('@/platform/device', async (original) => ({ ...await original<typeof import('@/platform/device')>(), useDevice: () => ({ isMobile: state.mobile, width: state.width, height: 800 }), useAppViewport: () => ({ width: state.width, height: 800 }) }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document }));
 vi.mock('@/component/shared/siteShell/sideBar.frame', () => ({ AccountCard: () => null, SidebarFooter: () => null }));
 vi.mock('@/component/effects/AdaptiveLinearBlur', () => ({ default: () => null }));

@@ -13,6 +13,14 @@
     transform: none;
     pointer-events: none;
     z-index: 1000;
+    [data-phone-landscape] & {
+        left: max(50%, var(--switch-space) + 8.5rem);
+        right: auto;
+        transform: translateX(-50%);
+        bottom: var(--phone-bottom);
+        width: clamp(17rem, 51vw, min(30rem, 100vw - 2 * var(--switch-space)));
+        top: 32%;
+    }
     opacity: 1;
     transition: opacity 0.2s ease-out;
 
@@ -275,7 +283,7 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     overscroll-behavior-y: contain;
     scroll-padding-top: var(--search-row-height);
 
-    :root[data-safari-map] & {
+    :root[data-mobile-map] & {
         padding-bottom: calc(1.25rem + var(--drawer-bleed));
         scroll-padding-bottom: var(--drawer-bleed);
     }

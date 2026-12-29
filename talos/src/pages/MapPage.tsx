@@ -16,7 +16,7 @@ import { MetaHelper } from '@/pages/MetaHelper';
 import { useSidebarOpen, useSidebarWidth } from '@/store/uiPrefs';
 import { useDevice } from '@/platform/device';
 import { getAppDocument } from '@/platform/pictureInPicture';
-import { isTouchDevice } from '@/platform/platform';
+import { isTouchLandscape } from '@/platform/browser';
 import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
 import { useLocator } from '@/pages/map/useLocator';
 import { useHeatmap } from '@/pages/heatmap/useHeatmap';
@@ -41,7 +41,6 @@ import { useTranslateUI } from '@/locale';
 import mapStyles from '@/pages/map/Map.module.scss';
 
 const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
-const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;
 const HEATMAP_VIEWER_ENABLED = import.meta.env.VITE_HEATMAP_VIEWER === '1' || import.meta.env.VITE_HEATMAP_VIEWER === 'true';
 const resolveLayersRegionView = (regionKey: string) => resolveRegionView(regionKey, 'layers');
 function rememberLayerMode(regionKey: string, mode: PreviewMode) {
@@ -77,7 +76,7 @@ function MapPage({ initialLayerScope, initialWarmup, initialPlanar }: MapPagePro
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
     const sidebarWidth = useSidebarWidth();
-    const { isDesktop, isMobile, isPictureInPicture, width, height } = useDevice();
+    const { isDesktop, isMobile, isPhoneLandscape, isPictureInPicture, width, height } = useDevice();
     const initialGuideMobile = useRef(isMobile).current;
     const [layerScope, setLayerScope] = useState(initialLayerScope);
     const [layerVisit, setLayerVisit] = useState(0);
@@ -106,8 +105,7 @@ function MapPage({ initialLayerScope, initialWarmup, initialPlanar }: MapPagePro
     const cancelTileWarmup = useRef<() => void>(undefined);
     useEffect(() => () => cancelTileWarmup.current?.(), []);
     const compactLayers = isLayers && (isMobile || (
-        !isPictureInPicture && width > height && height <= LANDSCAPE_LAYERS_MAX_HEIGHT && isTouchDevice() &&
-        Boolean(getAppDocument().defaultView?.matchMedia?.('(pointer: coarse) and (hover: none)').matches)
+        !isPictureInPicture && isTouchLandscape(width, height, getAppDocument().defaultView)
     ));
     const activateView = useCallback((view: MapView, scope: MapScope, remember: boolean, syncLayerScope = false) => {
         cancelTileWarmup.current?.();
@@ -346,6 +344,7 @@ function MapPage({ initialLayerScope, initialWarmup, initialPlanar }: MapPagePro
                 </>
             )}
             <div className='app theme-transition-scope' data-map-renderer={isLayers ? 'layers' : 'map'}
+                data-phone-landscape={isPhoneLandscape || undefined}
                 data-map-ui-hidden={!uiVisible} style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
                 {UserGuide && (
                     <ErrorBoundary>

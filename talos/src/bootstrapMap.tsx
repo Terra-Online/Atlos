@@ -9,6 +9,7 @@ import ReleaseBanner from './component/banner/releaseBanner';
 import { fontLoader } from './locale/fontLoader.ts';
 import { initTheme } from '@/platform/theme';
 import { safariMapMode } from '@/platform/browser';
+import { isAndroid, isIOS } from '@/platform/platform';
 import { i18nInitPromise, preloadMapFonts } from '@/locale';
 import { loadDevTools } from '@/devtools/loadDevTool';
 import { applyUrlParams, resolveInitialRegion, parseUrlState } from '@/services/routing';
@@ -31,14 +32,18 @@ import { layerEntryScope } from '@/services/map/layerEntry';
 export async function bootstrapMap(defaultView: MapView = 'map') {
     const rootElement = document.getElementById('root');
     if (!rootElement) throw new Error('Root element #root was not found');
+    // Set the viewport policy before the first paint, including the loading screen.
+    const html = document.documentElement;
+    if (window.top === window && !document.getElementById('region-summary') && (isIOS() || isAndroid())) {
+        const mode = safariMapMode();
+        html.dataset.mobileMap = '';
+        if (mode) html.dataset.safariMap = mode;
+    }
     initTheme();
     const root = import.meta.env.PROD ? createRoot(rootElement) : undefined;
     const banner = root && <ReleaseBanner entry={defaultView === 'layers' ? '/layer/' : '/'} />;
     root?.render(<>{banner}</>);
     const renderMap = (page: ReactElement) => {
-        // Regional landing pages have a scrollable article after the map.
-        const mode = safariMapMode();
-        if (mode && !document.getElementById('region-summary')) document.documentElement.dataset.safariMap = mode;
         if (root) root.render(<>{banner}{page}</>);
         else createRoot(rootElement).render(page);
     };

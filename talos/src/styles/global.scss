@@ -83,6 +83,10 @@ body,
     scroll-snap-type: y mandatory;
     scroll-behavior: auto;
 
+    // Safari can sample the page canvas for the status bar during startup.
+    // Leave the backing color to the overscanned map itself.
+    &, body, #root { background-color: transparent; }
+
     body {
         height: auto;
         // A modal locks body overflow, which would isolate a snap target
@@ -110,19 +114,34 @@ body,
     }
 }
 
-:root[data-safari-map='standalone'] {
+:root[data-mobile-map] {
+    --region-menu-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-mobile-map]:where(:not([data-safari-map='browser'])) {
     --map-bleed: 0px;
     --map-bottom-bleed: 0px;
     --map-safe-top: env(safe-area-inset-top, 0px);
     --map-safe-bottom: env(safe-area-inset-bottom, 0px);
     --region-menu-top: var(--map-safe-top);
+}
 
+:root[data-safari-map='standalone'] {
     // On a Home Screen reload WebKit can subtract the translucent status bar
     // from 100dvh even though the page still starts behind it.
     height: 100lvh;
     overflow: hidden;
 
     .app { height: 100lvh; }
+}
+
+.app[data-phone-landscape] {
+    --phone-left: max(.75rem, env(safe-area-inset-left, 0px) + .375rem);
+    --phone-right: max(.75rem, env(safe-area-inset-right, 0px) + .375rem);
+    --phone-top: max(.5rem, env(safe-area-inset-top, 0px));
+    --phone-bottom: max(.5rem, env(safe-area-inset-bottom, 0px));
+    // RGN, LYR and the open picker, including the gaps between columns.
+    --switch-space: calc(var(--phone-left) + 3 * var(--mobile-switch-width) + 1.5rem);
 }
 
 * {

@@ -169,11 +169,11 @@ ol.bindStep {
     transform: translateX(0);
 }
 
-:root[data-safari-map] .mobileLocatorShell {
+:root[data-mobile-map] .mobileLocatorShell {
     --locator-cell: max(44px, var(--mobile-switch-width) - 2px);
 
-    top: env(safe-area-inset-top, 0px);
-    left: max(.75rem, env(safe-area-inset-left, 0px));
+    top: var(--phone-top, env(safe-area-inset-top, 0px));
+    left: var(--phone-left, max(.75rem, env(safe-area-inset-left, 0px)));
     width: calc(var(--locator-cell) + 2px);
     padding: 0;
     border-width: 1px;
@@ -192,6 +192,13 @@ ol.bindStep {
             height: 1.625rem;
             transform: none;
         }
+    }
+}
+
+@media (height < 282px) {
+    :root[data-mobile-map] [data-phone-landscape][data-map-renderer='map'] .mobileLocatorShell {
+        left: auto;
+        right: calc(var(--phone-right) + var(--mobile-switch-width) + .5rem);
     }
 }
 
