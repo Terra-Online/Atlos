@@ -1,4 +1,4 @@
-/* global localStorage, document, window, GPUCanvasContext, GPUDevice, GPUAdapter, GPU */
+/* global localStorage, document, window, GPUCanvasContext, GPUDevice, GPUAdapter, GPU, HTMLCanvasElement */
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hash } from 'node:crypto';
@@ -26,6 +26,7 @@ const { values } = parseArgs({
         headed: { type: 'boolean' },
         'core-limits': { type: 'boolean' },
         'core-features': { type: 'boolean' },
+        webgl2: { type: 'boolean' },
         size: { type: 'string', default: '1440x920' },
         dpr: { type: 'string', default: '1' },
     },
@@ -44,8 +45,10 @@ if (
     !['out', 'return', 'city', 'roam', 'indoor', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60] [--core-limits] [--core-features]',
+        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60] [--core-limits] [--core-features] [--webgl2]',
     );
+if (values.webgl2 && (values['core-limits'] || values['core-features']))
+    throw new Error('WebGPU core limits and features do not apply to --webgl2');
 if (
     !Number.isSafeInteger(rounds) ||
     rounds < 1 ||
@@ -240,75 +243,28 @@ async function cityFlight(page, flight, sample) {
     return turns;
 }
 
-function installProbe({ coreLimits, coreFeatures }) {
-    if (coreFeatures) {
-        // Narrow what the viewer discovers. Keep validation and shader
-        // compilation on the real device without granting optional features.
-        const select = GPU.prototype.requestAdapter;
-        GPU.prototype.requestAdapter = async function (options) {
-            const adapter = await select.call(this, options);
-            if (adapter) {
-                const features = new Set([...adapter.features].filter(
-                    (name) => name === 'core-features-and-limits',
-                ));
-                Object.defineProperty(adapter, 'features', { value: features });
-            }
-            return adapter;
-        };
-    }
-    let gpuError;
-    // Inspect the actual device. A second requestAdapter() can select a
-    // different GPU and gives no information about the granted limits.
-    let gpu;
-    const request = GPUAdapter.prototype.requestDevice;
-    GPUAdapter.prototype.requestDevice = async function (options) {
-        const device = await request.call(
-            this, coreLimits ? { ...options, requiredLimits: {} } : options,
-        );
-        const { info } = this;
-        device.addEventListener('uncapturederror', ({ error }) => {
-            gpuError ??= error.message || String(error);
-        });
-        gpu = {
-            features: [...device.features],
-            adapter: info?.vendor,
-            architecture: info?.architecture,
-            fallback: info?.isFallbackAdapter,
-            limits: Object.fromEntries(Object.keys(options?.requiredLimits ?? {})
-                .map((key) => [key, device.limits[key]])),
-        };
-        return device;
-    };
+function installProbe({ coreLimits, coreFeatures, webgl2 }) {
     localStorage.removeItem('world-view');
     performance.setResourceTimingBufferSize(10000);
     const frames = [];
-    let raster;
-    const create = GPUDevice.prototype.createTexture;
-    GPUDevice.prototype.createTexture = function (descriptor) {
-        const texture = create.call(this, descriptor);
-        if (texture.label === 'gbuffer emission')
-            raster = [texture.width, texture.height];
-        return texture;
-    };
-    // An overlay may acquire the same swap-chain image again. Count each
-    // image only once and exclude refreshes skipped by the GPU queue.
-    const acquire = GPUCanvasContext.prototype.getCurrentTexture;
-    const seen = new WeakSet();
+    let raster, gpuError, gpu, gl;
     let repeated = 0;
-    GPUCanvasContext.prototype.getCurrentTexture = function () {
-        const result = acquire.call(this);
-        if (seen.has(result)) repeated++;
-        else {
-            seen.add(result);
-            frames.push(performance.now());
-        }
-        return result;
-    };
     window.previewProbe = {
-        get gpu() { return gpu; },
         frames,
+        get gpu() {
+            if (webgl2) {
+                if (!gl || !frames.length) throw new Error('No WebGL2 presentations');
+                const error = gl.getError();
+                if (error) throw new Error('WebGL2 error 0x' + error.toString(16));
+            }
+            return gpu;
+        },
         sample() {
             if (gpuError) throw new Error(gpuError);
+            if (webgl2) {
+                const alert = document.querySelector('[role="alert"]');
+                if (alert) throw new Error(alert.textContent);
+            }
             const labels = [...document.querySelectorAll('.stats dl div')];
             const hud = Object.fromEntries(
                 labels.map((row) => [
@@ -346,6 +302,118 @@ function installProbe({ coreLimits, coreFeatures }) {
                 hud,
             };
         },
+    };
+
+    if (webgl2) {
+        // Reproduce an exposed WebGPU API that cannot supply any adapter.
+        // Only observe the viewer's canvas. The minimap also uses WebGL.
+        if (navigator.gpu) GPU.prototype.requestAdapter = async () => null;
+        const get = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+            const context = get.call(this, kind, ...args);
+            if (kind !== 'webgl2' || !context || context === gl || !this.classList.contains('viewport'))
+                return context;
+            gl = context;
+            gpu = {
+                backend: 'webgl2',
+                limits: {
+                    maxDrawBuffers: gl.getParameter(gl.MAX_DRAW_BUFFERS),
+                    maxTextureImageUnits: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
+                },
+            };
+            this.addEventListener('webglcontextlost', () => { gpuError = 'WebGL2 context lost'; });
+            // Both the native and packed G-buffers attach scene depth and
+            // at least four colors. Track the viewport on those passes.
+            const depth = new WeakSet(), scene = new WeakSet();
+            let draw, read;
+            const bind = gl.bindFramebuffer, attach = gl.framebufferTexture2D;
+            const buffers = gl.drawBuffers, viewport = gl.viewport, blit = gl.blitFramebuffer;
+            gl.bindFramebuffer = function (target, fb) {
+                if (target !== gl.READ_FRAMEBUFFER) draw = fb;
+                if (target !== gl.DRAW_FRAMEBUFFER) read = fb;
+                return bind.call(this, target, fb);
+            };
+            gl.framebufferTexture2D = function (target, slot, ...rest) {
+                if (draw && (slot === gl.DEPTH_ATTACHMENT || slot === gl.DEPTH_STENCIL_ATTACHMENT))
+                    depth.add(draw);
+                return attach.call(this, target, slot, ...rest);
+            };
+            gl.drawBuffers = function (list) {
+                if (list.length >= 4 && depth.has(draw)) scene.add(draw);
+                return buffers.call(this, list);
+            };
+            gl.viewport = function (x, y, w, h) {
+                if (scene.has(draw)) raster = [w, h];
+                return viewport.call(this, x, y, w, h);
+            };
+            // The final color blit to the default framebuffer presents a
+            // frame. Shadow copies and streaming-only ticks never count.
+            gl.blitFramebuffer = function (...args) {
+                const result = blit.apply(this, args);
+                if (read && draw === null && (args[8] & gl.COLOR_BUFFER_BIT))
+                    frames.push(performance.now());
+                return result;
+            };
+            return context;
+        };
+        return;
+    }
+
+    if (coreFeatures) {
+        // Narrow what the viewer discovers. Keep validation and shader
+        // compilation on the real device without granting optional features.
+        const select = GPU.prototype.requestAdapter;
+        GPU.prototype.requestAdapter = async function (options) {
+            const adapter = await select.call(this, options);
+            if (adapter) {
+                const features = new Set([...adapter.features].filter(
+                    (name) => name === 'core-features-and-limits',
+                ));
+                Object.defineProperty(adapter, 'features', { value: features });
+            }
+            return adapter;
+        };
+    }
+    // Inspect the actual device. A second requestAdapter() can select a
+    // different GPU and gives no information about the granted limits.
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (options) {
+        const device = await request.call(
+            this, coreLimits ? { ...options, requiredLimits: {} } : options,
+        );
+        const { info } = this;
+        device.addEventListener('uncapturederror', ({ error }) => {
+            gpuError ??= error.message || String(error);
+        });
+        gpu = {
+            features: [...device.features],
+            adapter: info?.vendor,
+            architecture: info?.architecture,
+            fallback: info?.isFallbackAdapter,
+            limits: Object.fromEntries(Object.keys(options?.requiredLimits ?? {})
+                .map((key) => [key, device.limits[key]])),
+        };
+        return device;
+    };
+    const create = GPUDevice.prototype.createTexture;
+    GPUDevice.prototype.createTexture = function (descriptor) {
+        const texture = create.call(this, descriptor);
+        if (texture.label === 'gbuffer emission')
+            raster = [texture.width, texture.height];
+        return texture;
+    };
+    // An overlay may acquire the same swap-chain image again. Count each
+    // image only once and exclude refreshes skipped by the GPU queue.
+    const acquire = GPUCanvasContext.prototype.getCurrentTexture;
+    const seen = new WeakSet();
+    GPUCanvasContext.prototype.getCurrentTexture = function () {
+        const result = acquire.call(this);
+        if (seen.has(result)) repeated++;
+        else {
+            seen.add(result);
+            frames.push(performance.now());
+        }
+        return result;
     };
 }
 
@@ -426,6 +494,7 @@ function flightStats(samples, frames) {
         frames: times.length,
         repeated: last.repeated - first.repeated,
         fps: times.length / seconds,
+        p50Ms: gaps[Math.ceil(0.5 * gaps.length) - 1],
         p95Ms: gaps[Math.ceil(0.95 * gaps.length) - 1],
         p99Ms: gaps[Math.ceil(0.99 * gaps.length) - 1],
         maxMs: gaps.at(-1),
@@ -485,6 +554,7 @@ async function run(context, round, cache, point) {
             result.warnings.push(m.text());
     });
     await page.addInitScript(installProbe, {
+        webgl2: !!values.webgl2,
         coreLimits: !!values['core-limits'],
         coreFeatures: !!values['core-features'],
     });

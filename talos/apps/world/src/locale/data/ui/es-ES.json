@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Abre la página mediante HTTPS. WebGPU necesita una conexión segura.",
-        "api": "Este navegador no ofrece acceso a WebGPU. WebGL por sí solo no basta para la vista previa 3D. Actualiza el navegador y el sistema operativo.",
+        "api": "No se pudo abrir la vista previa con WebGPU ni con WebGL2. Actualiza el navegador y el sistema operativo o prueba otro dispositivo.",
+        "webgl": "No se pudo iniciar WebGL2. Comprueba la conexión, cierra las demás pestañas con contenido 3D y vuelve a intentarlo.",
         "runtime": "Faltan funciones para leer o decodificar las escenas. Actualiza el navegador o abre el enlace en el navegador del sistema.",
-        "adapter": "No se encontró un adaptador WebGPU disponible. Cierra las demás pestañas 3D. La vista previa no funciona si un controlador o una política bloquea WebGPU.",
+        "adapter": "El navegador no encontró un adaptador WebGPU válido. Cierra las demás pestañas con contenido 3D.",
         "browser": "Usa {browser} {version} o posterior en un dispositivo compatible con las funciones básicas de WebGPU.",
-        "compatibility": "Solo está disponible el modo de compatibilidad de WebGPU. La vista previa 3D requiere las funciones básicas de WebGPU. Prueba con otra GPU u otro dispositivo.",
+        "compatibility": "Solo está disponible el modo de compatibilidad de WebGPU. Prueba un dispositivo compatible con las funciones básicas de WebGPU o con WebGL2.",
         "device": "El navegador detectó una GPU, pero no pudo iniciar el dispositivo WebGPU. Reinicia el navegador y actualiza el controlador gráfico. Si tienes varias GPU, asigna otra al navegador en la configuración gráfica del sistema.",
         "removed": "Windows ha perdido la conexión con la GPU antes de empezar a renderizar. Cierra por completo el navegador, vuelve a abrirlo y actualiza el controlador gráfico. Si tienes varias GPU, selecciona otra para el navegador en la configuración de gráficos de Windows.",
-        "renderer": "El renderizado de WebGPU se detuvo. Actualiza el navegador, el sistema y el controlador gráfico. Si el dispositivo dejó de responder, cierra esta pestaña y evita repetir el intento.",
-        "acceleration": "Activa la aceleración gráfica en {settings}, reinicia el navegador y consulta el estado de WebGPU en {diagnostics}."
+        "renderer": "El renderizado de {backend} se detuvo. Actualiza el navegador, el sistema y el controlador gráfico. Si el dispositivo dejó de responder, cierra esta pestaña y evita repetir el intento.",
+        "acceleration": "Activa la aceleración gráfica en {settings}, reinicia el navegador y consulta el estado de {backend} en {diagnostics}."
       },
       "title": "No se puede abrir la vista previa en 3D",
       "retry": "Reintentar",

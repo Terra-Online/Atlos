@@ -29,16 +29,22 @@ export function failureHelp(
     problem?: ReturnType<typeof startupProblem>,
     graphics?: GraphicsInfo,
 ) {
-    const stage = problem ?? (graphics?.compatibilityOnly ? 'compatibility' : graphics?.stage);
+    const webgl = graphics?.backend === 'webgl2';
+    const stage = problem ?? (webgl && graphics.failure === 'unsupported' ? 'api' :
+        graphics?.compatibilityOnly ? 'compatibility' : graphics?.stage);
     if (!stage) return '';
     if (stage === 'decoder') return help.runtime;
+    if (stage === 'renderer') return help.renderer.replace('{backend}', webgl ? 'WebGL2' : 'WebGPU');
+    if (webgl && stage === 'adapter') return help.webgl;
     if (stage === 'device' && graphics?.failure === 'device-removed') return help.removed;
     if (stage !== 'api' && stage !== 'adapter' && stage !== 'compatibility') return help[stage];
-    const explanation = browserAdvice(help, navigator.userAgent) ?? help[stage];
+    const browser = browserAdvice(help, navigator.userAgent);
+    const explanation = stage === 'api' && browser ? help.api + ' ' + browser : browser ?? help[stage];
     if (stage === 'compatibility') return explanation;
     const settings = settingsPath(navigator.userAgent);
     if (!settings) return explanation;
     const instructions = help.acceleration
+        .replace('{backend}', stage === 'api' ? 'WebGPU / WebGL2' : 'WebGPU')
         .replace('{settings}', settings[0])
         .replace('{diagnostics}', settings[1]);
     return explanation + ' ' + instructions;

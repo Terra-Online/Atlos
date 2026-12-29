@@ -32,12 +32,20 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const adapter = [info?.vendor, info?.architecture, info?.device, info?.description,
         info?.isFallbackAdapter ? 'fallback' : null].filter(Boolean).join(' ');
     const limits = graphics?.limits;
-    const metrics = limits && [
-        `colorBytes=${limits.maxColorAttachmentBytesPerSample}`, `attachments=${limits.maxColorAttachments}`,
-        `textures=${limits.maxSampledTexturesPerShaderStage}`, `storage=${limits.maxStorageBuffersPerShaderStage}`,
-        `storageBytes=${limits.maxStorageBufferBindingSize}`, `bufferBytes=${limits.maxBufferSize}`,
-        `layers=${limits.maxTextureArrayLayers}`, `texture2D=${limits.maxTextureDimension2D}`,
-    ];
+    // The WebGL2 backend also has internal budgets for its buffer pools.
+    // Only report limits supplied by the browser, never those budgets.
+    const activeGL = graphics?.backend === 'webgl2' && graphics.stage !== 'adapter';
+    const metrics = limits && {
+        ...(!activeGL && {
+            colorBytes: limits.maxColorAttachmentBytesPerSample,
+            storage: limits.maxStorageBuffersPerShaderStage,
+            storageBytes: limits.maxStorageBufferBindingSize, bufferBytes: limits.maxBufferSize,
+        }),
+        attachments: limits.maxColorAttachments, textures: limits.maxSampledTexturesPerShaderStage,
+        layers: limits.maxTextureArrayLayers,
+        texture2D: limits.maxTextureDimension2D,
+        ...(activeGL && { texture3D: limits.maxTextureDimension3D }),
+    };
     const memory = 'deviceMemory' in navigator && typeof navigator.deviceMemory === 'number'
         ? `, ~${navigator.deviceMemory} GiB` : '';
     // Identify the actual renderer bundle even when only the error chunk loaded.
@@ -47,7 +55,8 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const progress = typeof graphics?.progress === 'number'
         ? `submitted=${graphics.progress}` : graphics?.progress;
     const failure = graphics?.compatibilityOnly ? 'compatibility-only' : graphics?.failure;
-    const details = [stage, graphics?.preference ?? 'unknown', progress, graphics?.reduced && 'reduced', failure];
+    const details = [stage, !activeGL && (graphics?.preference ?? 'unknown'), graphics?.fallbackFrom,
+        graphics?.backend, progress, graphics?.reduced && 'reduced', failure];
     return {
         submissionId: crypto.randomUUID(),
         body: clean(reason).trim().slice(0, 1200) || 'World startup failed',
@@ -59,7 +68,8 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
             display: field(`${screen.width}×${screen.height} @${devicePixelRatio}x, ${screen.colorDepth} bit, viewport ${innerWidth}×${innerHeight}`, 128),
             stage: field(details.filter(Boolean).join(' / '), 64),
             adapter: field(adapter, 256),
-            limits: field(metrics?.join(', ') ?? '', 320),
+            limits: field(Object.entries(metrics ?? {}).filter(([, n]) => Number.isFinite(n))
+                .map(([name, n]) => name + '=' + n).join(', '), 320),
             features: field(graphics?.features?.join(', ') ?? '', 384),
         },
     };

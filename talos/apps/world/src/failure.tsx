@@ -54,7 +54,8 @@ export function Failure({ reason, retry, reduced, graphics, scene, problem, stop
     const { failure } = useWorld();
     const { notice, send: sendLabel } = failure;
     const unsupported = !scene && (problem === 'api' || problem === 'runtime' ||
-        graphics?.compatibilityOnly || graphics?.failure === 'no-adapter');
+        graphics?.compatibilityOnly || graphics?.failure === 'no-adapter' ||
+        graphics?.failure === 'no-api' || graphics?.failure === 'unsupported');
     const heading = unsupported ? failure.unsupported : failure.title;
     // A power preference can pick the same lost GPU even after a manual retry.
     const stopped = !scene && graphics?.failure === 'device-removed' && graphics.reduced;

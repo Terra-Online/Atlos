@@ -6,8 +6,8 @@ changes, follow the [Ganglia development rules](../packages/ganglia/AGENTS.md).
 
 ## Prepare the workspace
 
-Use Node 26, the package manager pinned by `talos/package.json`, and a WebGPU-capable
-browser for World. Run installation from `talos`: invoking pnpm inside generated
+Use Node 26, the package manager pinned by `talos/package.json`, and a browser
+with WebGPU or WebGL2 for World. Run installation from `talos`. Invoking pnpm inside generated
 noclip can select its nested workspace and modify the cache's lockfile.
 
 ```sh
@@ -440,7 +440,8 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
-World starts on the browser's available WebGPU adapter. Browser versions,
+World prefers WebGPU. If discovery or device creation fails before rendering,
+World can load the WebGL2 backend on the same canvas. Browser versions,
 vendor strings (including empty values on Firefox) and software fallback
 flags do not request confirmation or override the selected graphics options.
 After device removal, an explicit lower-load retry enables the queue watchdog
@@ -448,11 +449,13 @@ and reduces canvas and residency limits. See the [GPU recovery guide](../apps/wo
 for adapter discovery, platform requirements and device failures.
 The drawing buffer respects the adapter's texture limit. The normal
 two-frame queue and shared shader compilation queue pace GPU submissions.
-Actual device loss or allocation failure still stops the current viewer and
-offers an explicit retry.
+Losing an active device or context stops the current viewer and requires a
+deliberate retry.
 
-The opaque, cutout and water color passes compare against the prepass
-with exact depth equality. Keep `@invariant` on the position outputs of
+WebGL2 draws ordinary opaque geometry front to back with depth writes
+enabled. It keeps the separate depth pass for fades, stencil masks and
+cutouts. Whenever a color pass tests for exact equality with a prepass,
+keep `@invariant` on the position outputs of
 both vertex stages, including compact lighting and LOD fades. Leave it off
 fragment inputs. To check a shader change, compare the two light-colored
 floor plates and the doorway at Dijiang point `0Xn5Ku1` in Firefox and
@@ -462,8 +465,13 @@ and the page reports no validation errors.
 Production builds run the TypeGPU transform for fixed programs in
 `apps/world/shader-programs.ts`. The Vite plugin stores shared WGSL
 declarations once and restores the original source and line numbers on
-demand. Keep device-dependent layouts in the runtime path. WebGPU still
-compiles pipelines for the active adapter. To check a program change,
+demand. Keep device-dependent layouts in the runtime path. WebGPU compiles
+pipelines for the active adapter. The WebGL2 path translates the same WGSL
+and adapts storage bindings and compute passes in `apps/world/src/webgl`.
+Its GLSL transforms depend on the pinned Naga output. When changing the
+translator or shader generators, exercise rain, snow, depth of field and
+streamed lighting in addition to the initial scene.
+To check a program change,
 build the same revision with and without the `world-shader-programs`
 plugin and compare the WGSL passed to `createShaderModule` by label,
 including repeated modules.
@@ -797,7 +805,7 @@ replacing catalogs or route inputs.
 
 With ports 5173 and 5199 serving assets, build World against the chosen catalog
 and use Vite preview on 5176. Run the probe in a second terminal from `talos`.
-It needs the local Chrome installation and WebGPU.
+The probe uses the local Chrome installation and measures WebGPU by default.
 
 ```sh
 VITE_WORLD_CATALOG_URL="http://127.0.0.1:5176/oem/$RELEASE_ID/index.json" \
@@ -808,7 +816,16 @@ pnpm --filter @atlos/world exec vite preview --host 127.0.0.1 --port 5176 --stri
 ```sh
 node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0uQGf5a \
   --out ../.local/research/world-flight --mbps 50 --rounds 3 --flight out --trim 23.3
+
+node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0uQGf5a \
+  --out ../.local/research/world-flight-gl --mbps 50 --rounds 3 --flight out --trim 23.3 --webgl2
 ```
+
+`--webgl2` makes WebGPU adapter requests return null before the app loads.
+This tests automatic fallback on the installed GPU. The WebGPU-only options
+`--core-features` and `--core-limits` cannot be combined with `--webgl2`.
+Run paired flights serially with the same release, point, graphics settings
+and output size, keeping separate results for each backend.
 
 For a Dijiang release, use the named catalog and delivery directory described
 under Immutable CDN shards. The indoor flight alternates lateral movement for
@@ -822,8 +839,9 @@ node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0XX9Dcv \
 ```
 
 `--size` specifies physical pixels. The probe checks the canvas and G-buffer,
-then counts unique swap-chain textures acquired during motion. This measures
-render throughput in Chrome. It cannot measure physical monitor scanout.
+then counts unique WebGPU swap-chain textures or final WebGL2 color transfers
+to the viewer canvas during motion. This measures render throughput in Chrome.
+It cannot measure physical monitor scanout.
 Use `--size 3840x2160 --dpr 2` for a separate 4K run. Default runs use
 1440 × 920 at DPR 1 and 30 ms latency. Each round opens an isolated context.
 The warm visit retains HTTP and IndexedDB caches and clears the last

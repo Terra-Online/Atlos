@@ -1,6 +1,6 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo } from '@endfield/noclip-viewer/host';
+import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo, type OpenFallback } from '@endfield/noclip-viewer/host';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
@@ -11,6 +11,11 @@ import { Panel } from './panel';
 import type { Scenes } from './services/scene';
 
 const search = new URL(location.href).searchParams;
+const fallback: OpenFallback = async (canvas, signal, stopped) => {
+    if (typeof WebGL2RenderingContext === 'undefined')
+        throw new DOMException('WebGL2 is unavailable in this browser.', 'NotSupportedError');
+    return (await import('./webgl/device')).open(canvas, signal, stopped);
+};
 const BenchmarkRoute =
     import.meta.env.DEV && search.has('benchmark')
         ? lazy(() => import('./route-inspection'))
@@ -33,6 +38,7 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
         <StrictMode>
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
+                    fallback={fallback}
                     graphics={(info) => { graphics = info; }}
                     failureView={(reason, retry, reduced) => (
                         <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} stop={stop} />
@@ -67,7 +73,7 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
         </StrictMode>,
     );
     // The region menu subscribes to the locale store. Loading its labels and
-    // fonts can overlap WebGPU device allocation and pipeline compilation.
+    // fonts can overlap device allocation and pipeline compilation.
     try {
         await i18nInitPromise;
     } catch (error) {

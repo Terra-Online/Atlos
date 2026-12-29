@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Buka halaman ini melalui HTTPS. WebGPU memerlukan koneksi aman.",
-        "api": "WebGPU tidak tersedia di browser ini. WebGL saja tidak cukup untuk menjalankan pratinjau 3D. Perbarui browser dan sistem operasi.",
+        "api": "Pratinjau tidak dapat dibuka dengan WebGPU maupun WebGL2. Perbarui browser dan sistem operasi atau coba perangkat lain.",
+        "webgl": "WebGL2 tidak dapat dimulai. Periksa koneksi, tutup tab 3D lain, lalu coba lagi.",
         "runtime": "Browser tidak memiliki fitur yang diperlukan untuk membaca atau mendekode adegan. Perbarui browser atau buka tautan di browser sistem.",
-        "adapter": "Browser tidak menemukan adaptor WebGPU yang dapat digunakan. Tutup tab 3D lainnya. Pratinjau tidak dapat dijalankan jika driver atau kebijakan browser memblokir WebGPU.",
+        "adapter": "Browser tidak menemukan adaptor WebGPU yang dapat digunakan. Tutup tab 3D lain.",
         "browser": "Gunakan {browser} {version} atau yang lebih baru di perangkat yang mendukung fitur inti WebGPU.",
-        "compatibility": "Hanya mode kompatibilitas WebGPU yang tersedia. Pratinjau 3D memerlukan fitur inti WebGPU. Coba GPU atau perangkat lain.",
+        "compatibility": "Hanya mode kompatibilitas WebGPU yang tersedia. Coba perangkat yang mendukung fitur inti WebGPU atau WebGL2.",
         "device": "Browser menemukan GPU, tetapi tidak dapat memulai perangkat WebGPU. Mulai ulang browser dan perbarui driver grafis. Jika ada beberapa GPU, pilih GPU lain untuk browser di pengaturan grafis sistem.",
         "removed": "Windows kehilangan koneksi ke GPU sebelum proses render dimulai. Tutup browser sepenuhnya, buka kembali, lalu perbarui driver grafis. Jika ada beberapa GPU, pilih GPU lain untuk browser di pengaturan grafis Windows.",
-        "renderer": "Rendering WebGPU terhenti. Perbarui browser, sistem, dan driver grafis. Jika perangkat macet, tutup tab ini dan hindari mencoba berulang kali.",
-        "acceleration": "Aktifkan akselerasi grafis di {settings}, mulai ulang browser, lalu periksa status WebGPU di {diagnostics}."
+        "renderer": "Rendering {backend} terhenti. Perbarui browser, sistem, dan driver grafis. Jika perangkat macet, tutup tab ini dan hindari mencoba berulang kali.",
+        "acceleration": "Aktifkan akselerasi grafis di {settings}, mulai ulang browser, lalu periksa status {backend} di {diagnostics}."
       },
       "title": "Pratinjau 3D tidak dapat dibuka",
       "retry": "Coba lagi",

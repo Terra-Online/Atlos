@@ -16,7 +16,8 @@
     "@fontsource-variable/noto-sans-kr": "5.3.2",
     "@fontsource-variable/noto-sans-thai": "5.3.1",
     "@opendfieldmap/ganglia": "workspace:*",
-    "core-js": "3.52.0"
+    "core-js": "3.52.0",
+    "naga-wasm": "31.1.0"
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.74",

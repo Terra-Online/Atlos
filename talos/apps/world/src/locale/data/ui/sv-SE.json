@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Öppna sidan via HTTPS. WebGPU kräver en säker anslutning.",
-        "api": "Webbläsaren ger inte tillgång till WebGPU. Enbart WebGL räcker inte för 3D-förhandsvisningen. Uppdatera webbläsaren och operativsystemet.",
+        "api": "Förhandsvisningen kunde inte starta med vare sig WebGPU eller WebGL2. Uppdatera webbläsaren och operativsystemet eller prova en annan enhet.",
+        "webgl": "WebGL2 kunde inte starta. Kontrollera anslutningen, stäng andra 3D-flikar och försök igen.",
         "runtime": "Webbläsaren saknar funktioner som behövs för att läsa eller avkoda scener. Uppdatera den eller öppna länken i systemets webbläsare.",
-        "adapter": "Ingen användbar WebGPU-adapter hittades. Stäng andra 3D-flikar. Förhandsvisningen fungerar inte om en drivrutin eller policy blockerar WebGPU.",
+        "adapter": "Webbläsaren hittade ingen användbar WebGPU-adapter. Stäng andra 3D-flikar.",
         "browser": "Använd {browser} {version} eller senare på en enhet med stöd för WebGPU:s kärnfunktioner.",
-        "compatibility": "Bara WebGPU:s kompatibilitetsläge är tillgängligt. 3D-förhandsvisningen kräver WebGPU:s kärnfunktioner. Prova ett annat grafikkort eller en annan enhet.",
+        "compatibility": "Endast kompatibilitetsläget för WebGPU är tillgängligt. Prova en enhet med stöd för WebGPU:s kärnfunktioner eller WebGL2.",
         "device": "Webbläsaren hittade ett grafikkort men kunde inte starta WebGPU-enheten. Starta om webbläsaren och uppdatera grafikdrivrutinen. Om du har flera grafikkort kan du välja ett annat för webbläsaren i systemets grafikinställningar.",
         "removed": "Windows tappade kontakten med grafikkortet innan renderingen började. Avsluta webbläsaren helt, starta den igen och uppdatera grafikdrivrutinen. Om du har flera grafikkort kan du välja ett annat för webbläsaren i grafikinställningarna i Windows.",
-        "renderer": "WebGPU-renderingen har stoppats. Uppdatera webbläsaren, systemet och grafikdrivrutinen. Om enheten låste sig bör du stänga fliken och undvika upprepade försök.",
-        "acceleration": "Aktivera grafikacceleration i {settings}, starta om webbläsaren och kontrollera WebGPU i {diagnostics}."
+        "renderer": "{backend}-renderingen har stoppats. Uppdatera webbläsaren, systemet och grafikdrivrutinen. Om enheten låste sig bör du stänga fliken och undvika upprepade försök.",
+        "acceleration": "Aktivera grafikacceleration i {settings}, starta om webbläsaren och kontrollera {backend} i {diagnostics}."
       },
       "title": "Det går inte att öppna 3D-vyn",
       "retry": "Försök igen",

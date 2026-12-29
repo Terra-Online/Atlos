@@ -12,6 +12,10 @@ it('distinguishes insecure pages, missing APIs and hosts that only lack optional
     expect(startupProblem()).toBe('insecure');
     vi.stubGlobal('isSecureContext', true);
     expect(startupProblem()).toBe('api');
+    vi.stubGlobal('WebGL2RenderingContext', class {});
+    vi.stubGlobal('Worker', class {});
+    expect(startupProblem()).toBeUndefined();
+    vi.stubGlobal('WebGL2RenderingContext', undefined);
     const requestAdapter = vi.fn();
     vi.stubGlobal('navigator', { gpu: { requestAdapter } });
     vi.stubGlobal('Worker', undefined);
@@ -77,4 +81,13 @@ it('recommends an Android browser with WebGPU instead of desktop settings', () =
     const advice = failureHelp(world.failure.help, 'api');
     expect(advice).toContain('Chrome 121');
     expect(advice).not.toContain('chrome://');
+});
+
+it('names the active renderer on context loss and still identifies decoder failures', () => {
+    const help = world.failure.help;
+    const gl = { backend: 'webgl2', stage: 'renderer', preference: 'default' } as const;
+    expect(failureHelp(help, undefined, gl)).toContain('WebGL2 rendering stopped');
+    expect(failureHelp(help, undefined, { ...gl, stage: 'decoder' })).toBe(help.runtime);
+    expect(failureHelp(help, undefined, { stage: 'renderer', preference: 'default' }))
+        .toContain('WebGPU rendering stopped');
 });

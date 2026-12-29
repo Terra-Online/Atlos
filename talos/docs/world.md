@@ -29,6 +29,10 @@ All six generated packages join the pnpm workspace. Game keys and exported game 
 outside the Atlos build and repository. See [the integration workflow](../integrations/noclip/README.md).
 World consumes the viewer's host interface. React is deduplicated in the World bundle; type checking
 resolves the same Atlos React types. World uses TypeScript 7 to match the renderer's platform types.
+The hosted viewer prefers WebGPU and can load a WebGL2 backend during startup.
+Both use the same scene packages, camera, controls and frame graph. See the
+[GPU recovery guide](../apps/world/docs/gpu-recovery.md) for capability checks,
+fallback conditions and diagnostic fields.
 
 ## Links and communication
 
