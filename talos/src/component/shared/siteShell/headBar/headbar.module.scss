@@ -166,20 +166,23 @@
 
 // Mobile collapsible headbar
 .headbarMobile {
+    --headbar-cell: 48px;
+    --headbar-grid-size: calc(3 * var(--headbar-cell) + 8px);
+
     position: relative;
     display: flex;
     justify-content: flex-end;
     align-items: flex-start;
     transition: width 0.3s $moderato-curve, height 0.3s $moderato-curve;
     .toggleIcon {
-        width: 48px;
-        height: 48px;
+        width: var(--headbar-cell);
+        height: var(--headbar-cell);
     }
 
     &.collapsed {
         --toggleRotate: rotate(135deg);
-        width: 48px;
-        height: 48px;
+        width: var(--headbar-cell);
+        height: var(--headbar-cell);
 
         .toggleIcon {
             transition: transform 0.35s $standard-curve;
@@ -222,15 +225,15 @@
 
     &.expanded {
         --toggleRotate: rotate(0deg);
-        width: 152px; // 3 * 48px + 2 * 4px gap
-        height: 152px; // 3 * 48px + 2 * 4px gap
+        width: var(--headbar-grid-size);
+        height: var(--headbar-grid-size);
 
         // The toggle and up to two actions fill one row.
         &:not(:has(.headbarItem:nth-of-type(4))) {
-            height: 48px;
+            height: var(--headbar-cell);
 
             .headbarGrid {
-                grid-template-rows: 48px;
+                grid-template-rows: var(--headbar-cell);
             }
         }
 
@@ -246,14 +249,14 @@
 
         .headbarGrid {
             gap: 4px;
-            grid-template-columns: repeat(3, 48px);
+            grid-template-columns: repeat(3, var(--headbar-cell));
             transition: gap 0.15s $moderato-curve, grid-template-columns 0.15s $moderato-curve;
         }
 
         // All items expand to full size with staggered timing
         .headbarItem {
-            width: 48px;
-            height: 48px;
+            width: var(--headbar-cell);
+            height: var(--headbar-cell);
             opacity: 1;
             overflow: visible;
             pointer-events: auto;
@@ -277,20 +280,20 @@
     }
 
     &.visibilityOnly {
-        width: 48px;
-        height: 48px;
+        width: var(--headbar-cell);
+        height: var(--headbar-cell);
 
         .headbarGrid {
-            grid-template-columns: 48px;
-            grid-template-rows: 48px;
+            grid-template-columns: var(--headbar-cell);
+            grid-template-rows: var(--headbar-cell);
             gap: 0;
         }
 
         .headbarItem:not(.compactHidden) {
             grid-column: 1;
             grid-row: 1;
-            width: 48px;
-            height: 48px;
+            width: var(--headbar-cell);
+            height: var(--headbar-cell);
             opacity: 1;
             overflow: visible;
             pointer-events: auto;
@@ -336,35 +339,30 @@
 :root[data-safari-map] :is(.glassShell, .headbarFallback):has(.headbarMobile) {
     --headbar-top: env(safe-area-inset-top, 0px);
     --headbar-right: max(.75rem, env(safe-area-inset-right, 0px));
-    --headbar-closed-padding: 2px;
+    --headbar-closed-padding: 1px;
+    --headbar-open-padding: 8px;
 }
 
-:root[data-safari-map] .headbarFallback:has(.headbarMobile.collapsed) {
-    padding: 1px;
+:root[data-safari-map] .headbarFallback:has(.headbarMobile) {
+    padding: calc(var(--headbar-closed-padding) - 1px);
     border-width: 1px;
+
+    &:has(.expanded) {
+        padding: calc(var(--headbar-open-padding) - 1px);
+    }
 }
 
-:root[data-safari-map] .headbarMobile.collapsed {
-    &,
-    .toggleIcon,
-    &.visibilityOnly .headbarItem:not(.compactHidden) {
-        width: 44px;
-        height: 44px;
-    }
+:root[data-safari-map] .headbarMobile {
+    --headbar-cell: max(44px, var(--mobile-switch-width) - 2 * var(--headbar-closed-padding));
 
-    .headbarItem {
+    &.collapsed .headbarItem {
         padding-inline: 0;
     }
 
-    &.visibilityOnly .headbarGrid {
-        grid-template-columns: 44px;
-        grid-template-rows: 44px;
-    }
-
     .toggleIcon svg,
-    &.visibilityOnly .headbarIcon svg {
-        width: 1.5rem;
-        height: 1.5rem;
+    .headbarIcon svg {
+        width: 1.625rem;
+        height: 1.625rem;
     }
 }
 

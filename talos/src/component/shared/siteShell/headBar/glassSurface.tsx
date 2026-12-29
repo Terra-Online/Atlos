@@ -20,7 +20,9 @@ export default function GlassSurface({ children, mobile = false, expanded = fals
                 aberrationIntensity={2}
                 elasticity={0.1}
                 cornerRadius={mobile ? 36 : 50}
-                padding={mobile ? (expanded ? '12px' : 'var(--headbar-closed-padding, 8px)') : (compact ? '8px' : '8px 16px')}
+                padding={mobile
+                    ? (expanded ? 'var(--headbar-open-padding, 12px)' : 'var(--headbar-closed-padding, 8px)')
+                    : (compact ? '8px' : '8px 16px')}
                 mode='standard'
                 overLight={false}
                 positioning='top-right'

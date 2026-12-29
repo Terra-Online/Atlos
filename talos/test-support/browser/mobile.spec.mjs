@@ -38,6 +38,63 @@ test.describe('Mobile Safari with floating toolbars', () => {
     // Exercise the real layout. Playwright does not paint Safari's native bars.
     test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
 
+    test('TEST-BROWSER-MOBILE-MAP-005 Wuling floors scroll above the drawer at both stops', async ({ page }) => {
+        await page.setViewportSize({ width: 402, height: 660 });
+        await page.goto('/?r=WL&mv=map');
+        const drawer = page.locator('[data-drawer="panel"]');
+        const layers = page.locator('[data-guide="layer-main-toggle"]');
+        const first = page.getByRole('button', { name: 'Layer L6', exact: true });
+        const last = page.getByRole('button', { name: 'Layer B4', exact: true });
+        const clearance = async () => {
+            const box = await last.boundingBox();
+            return (await drawer.boundingBox()).y - box.y - box.height;
+        };
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        await layers.tap();
+        await expect(first).toBeInViewport({ ratio: 1 });
+        await expect.poll(clearance).toBeGreaterThan(8);
+        await drawer.locator('[data-drawer-handle]').tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await layers.tap();
+        await expect(page.getByRole('button', { name: 'Layer M', exact: true })).toBeInViewport({ ratio: 1 });
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        await expect.poll(clearance).toBeGreaterThan(8);
+        await last.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await first.scrollIntoViewIfNeeded();
+        await expect(first).toBeInViewport({ ratio: 1 });
+    });
+
+    test('TEST-BROWSER-MOBILE-MAP-006 Home Screen mode clears both safe areas without browser overscroll', async ({ page }) => {
+        await page.setViewportSize({ width: 402, height: 874 });
+        await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+        await page.goto('/');
+        await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black-translucent');
+        await expect(page.locator('html')).toHaveAttribute('data-safari-map', 'standalone');
+        // Playwright does not provide a physical status bar or home indicator.
+        await page.addStyleTag({ content: ':root[data-safari-map] { --map-safe-top: 62px; --map-safe-bottom: 34px; }' });
+        const drawer = page.locator('[data-drawer="panel"]');
+        const handle = drawer.locator('[data-drawer-handle]');
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        const map = await page.locator('#map').boundingBox();
+        expect(map.y).toBeCloseTo(0, 0);
+        expect(map.height).toBeCloseTo(874, 0);
+        const closed = await drawer.boundingBox();
+        expect(closed.y + closed.height).toBeLessThanOrEqual(874 - 34);
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '2');
+        const full = await drawer.boundingBox();
+        expect(full.y).toBeGreaterThan(62 + 46);
+        expect(full.y + full.height).toBeCloseTo(874, 0);
+        const list = drawer.locator('[data-sidebar-scroll]');
+        await list.evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }));
+        const end = await list.getByRole('button', { name: 'Suggestions' }).boundingBox();
+        expect(end.y + end.height).toBeLessThan(874 - 34);
+    });
+
     test('TEST-BROWSER-MOBILE-MAP-002 the map extends past both edges without displacing the controls', async ({ page }) => {
         await page.setViewportSize({ width: 402, height: 660 });
         await page.goto('/?r=VL');

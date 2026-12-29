@@ -1,5 +1,5 @@
 import IconButton from '@/component/button/IconButton';
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import classNames from 'classnames';
 import styles from './regionSwitch.module.scss';
 import PopoverTooltip from '@/component/popover/popover';
@@ -8,6 +8,7 @@ import { REGION_DICT, SUBREGION_DICT } from '@/data/map';
 import { useForceRegionSubOpen } from '@/store/uiPrefs';
 import { useDevice } from '@/platform/device';
 import { useSwitchMenu } from './useSwitchMenu';
+import { SwitchFlyout } from './SwitchFlyout';
 import { usePresence } from '@/lib/dom/usePresence';
 import { getSubregionName } from '@/services/map/subregionLabel';
 import { plainRubyText, rubyFontText } from '@/lib/i18n/ruby.js';
@@ -75,84 +76,58 @@ const SubregionSwitch: React.FC<SubregionSwitchProps> = ({
     isMobile = false,
 }) => {
     const { present, phase } = usePresence({ open, exitDuration: 200 });
-    const container = useRef<HTMLDivElement>(null);
-    useLayoutEffect(() => {
-        const element = container.current;
-        if (!present || !element) return;
-        const update = () => {
-            element.style.translate = 'none';
-            const top = parseFloat(getComputedStyle(element).getPropertyValue('--region-menu-top')) || 8;
-            const rect = element.getBoundingClientRect();
-            const shift = Math.max(top - rect.top, Math.min(0, innerHeight - 8 - rect.bottom));
-            element.style.translate = `0 ${shift}px`;
-        };
-        update();
-        window.addEventListener('resize', update);
-        return () => window.removeEventListener('resize', update);
-    }, [present, items.length, isMobile]);
     if (!present) return null;
     return (
-        <div
-            ref={container}
-            className={styles.subregionSwitchContainer}
-            data-state={phase}
-            inert={!open}
-            aria-hidden={!open}
-            onClick={(e) => {
-                e.stopPropagation();
-            }}
-        >
-            <div className={styles.subregionSwitch}>
-                {showIndicator && (
-                    <div
+        <SwitchFlyout open={open} phase={phase} selectedIndex={selectedIndex}>
+            {showIndicator && (
+                <div
+                    className={classNames(
+                        styles.indicator,
+                        selectedIndex < 0 && styles.hidden,
+                    )}
+                    style={getContainerStyle(selectedIndex, false, isMobile)}
+                ></div>
+            )}
+            {items.map((item) => {
+                const Icon = item.icon;
+                const button = (
+                    <button
                         className={classNames(
-                            styles.indicator,
-                            selectedIndex < 0 && styles.hidden,
+                            styles.subregItem,
+                            item.selected && styles.selected,
                         )}
-                        style={getContainerStyle(selectedIndex, false, isMobile)}
-                    ></div>
-                )}
-                {items.map((item) => {
-                    const Icon = item.icon;
-                    const button = (
-                        <button
-                            className={classNames(
-                                styles.subregItem,
-                                item.selected && styles.selected,
-                            )}
-                            onClick={item.onClick}
-                            aria-label={item.ariaLabel}
-                            type="button"
-                        >
-                            {Icon ? (
-                                <div className={styles.subregIcon}>
-                                    <Icon />
-                                </div>
-                            ) : (
-                                <div className={styles.subregName}>{item.label}</div>
-                            )}
-                        </button>
-                    );
+                        onClick={item.onClick}
+                        aria-label={item.ariaLabel}
+                        type="button"
+                    >
+                        {Icon ? (
+                            <div className={styles.subregIcon}>
+                                <Icon />
+                            </div>
+                        ) : (
+                            <div className={styles.subregName}>{item.label}</div>
+                        )}
+                    </button>
+                );
 
-                    if (!item.tooltip) {
-                        return <React.Fragment key={item.key}>{button}</React.Fragment>;
-                    }
+                if (!item.tooltip) {
+                    return <React.Fragment key={item.key}>{button}</React.Fragment>;
+                }
 
-                    const tooltipText = typeof item.tooltip === 'string' ? item.tooltip : undefined;
-                    const fontText = tooltipText && rubyFontText(tooltipText);
-                    return (
-                        <PopoverTooltip
-                            key={item.key}
-                            content={tooltipText && fontText !== tooltipText ? <RubyText text={tooltipText} /> : item.tooltip}
-                            fontText={fontText}
-                            placement="right"
-                        >
-                            {button}
-                        </PopoverTooltip>
-                    );
-                })}
-            </div>
-        </div>
+                const tooltipText = typeof item.tooltip === 'string' ? item.tooltip : undefined;
+                const fontText = tooltipText && rubyFontText(tooltipText);
+                return (
+                    <PopoverTooltip
+                        key={item.key}
+                        content={tooltipText && fontText !== tooltipText ? <RubyText text={tooltipText} /> : item.tooltip}
+                        fontText={fontText}
+                        placement="right"
+                    >
+                        {button}
+                    </PopoverTooltip>
+                );
+            })}
+        </SwitchFlyout>
     );
 };
 

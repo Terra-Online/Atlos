@@ -281,7 +281,11 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     }
 
     [data-drawer='panel'][data-expanded='false'] & {
-        display: none;
+        // Keep the prepared rows laid out so opening the drawer doesn't
+        // remeasure every filter during the switch animation.
+        visibility: hidden;
+        overflow: clip;
+        pointer-events: none;
     }
 }
 

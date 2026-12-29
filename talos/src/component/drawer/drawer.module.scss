@@ -104,10 +104,16 @@
     // scrollport downwards at the last stop without moving the handle.
     :root[data-safari-map] & {
         --drawer-lift: -.25rem;
-        --drawer-bleed: max(0px, var(--map-bottom-bleed) * (1 - 5 * var(--inset-progress)));
+        --bottom-inset: var(--map-safe-bottom, 0px);
+        --drawer-bleed: max(0px, (var(--map-bottom-bleed) + var(--bottom-inset)) * (1 - 5 * var(--inset-progress)));
 
-        margin-bottom: calc(-1 * var(--drawer-bleed));
+        margin-bottom: calc(var(--bottom-inset) - var(--drawer-bleed));
         overflow: clip;
+    }
+
+    // The standalone viewport also includes the status bar and home indicator.
+    :root[data-safari-map='standalone'] & {
+        max-height: calc(100lvh - var(--map-safe-top) - var(--mobile-switch-width) - 1rem - var(--bottom-inset) + var(--drawer-bleed));
     }
 
     .content {

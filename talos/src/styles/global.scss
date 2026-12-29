@@ -73,7 +73,7 @@ body,
 
 // Safari paints the document under its bars, but clips fixed layers to the
 // viewport. Keep the controls at 100dvh and snap that box into view on load.
-:root[data-safari-map] {
+:root[data-safari-map='browser'] {
     // Allow for the collapsed bar (~58px) plus the toolbar's travel. The
     // safe-area insets can both be zero even with the toolbar fully visible.
     --map-bleed: min(160px, 60px + 100lvh - 100svh);
@@ -108,6 +108,21 @@ body,
         --map-bottom-bleed: 0px;
         scroll-snap-type: none;
     }
+}
+
+:root[data-safari-map='standalone'] {
+    --map-bleed: 0px;
+    --map-bottom-bleed: 0px;
+    --map-safe-top: env(safe-area-inset-top, 0px);
+    --map-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --region-menu-top: var(--map-safe-top);
+
+    // On a Home Screen reload WebKit can subtract the translucent status bar
+    // from 100dvh even though the page still starts behind it.
+    height: 100lvh;
+    overflow: hidden;
+
+    .app { height: 100lvh; }
 }
 
 * {
