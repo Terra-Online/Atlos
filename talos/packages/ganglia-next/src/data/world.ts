@@ -133,7 +133,10 @@ export async function openWorld({
     const region = loader.describe({ ...window, tiles: loaded });
     return loader
       .withWindow({ ...region.bounds, tiles: region.tiles }, signal, async (raw) => {
-        if (empty && !raw.ground.surfaces.length && !raw.collision.indices.length) return empty();
+        if (!raw.collision.indices.length) {
+          if (empty) return empty();
+          throw new WindowLimit('No collision geometry in physical window');
+        }
         const build = { ...settings, bounds: region.bounds, tiles: region.tiles };
         const identity = { scene, source, selection, coverage: raw.collision.coverage };
         const values = new Map<string, unknown>([

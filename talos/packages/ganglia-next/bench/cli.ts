@@ -1,0 +1,163 @@
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { z } from 'zod';
+
+import { build, environment, run, dispatched, type Experiment } from '#@/bench/experiment.ts';
+import { save } from '#@/bench/io.ts';
+import type { Task } from '#@/bench/tasks/types.ts';
+import { selection } from '#@/bench/tasks/workload.ts';
+
+const string = { type: 'string' } as const;
+const { values: v } = parseArgs({
+  options: {
+    help: { type: 'boolean', short: 'h' },
+    scene: string,
+    pack: string,
+    extractor: string,
+    travel: string,
+    runs: string,
+    rules: string,
+    solver: string,
+    workload: string,
+    variant: string,
+    sample: string,
+    seed: string,
+    'budget-ms': string,
+    'memory-mib': string,
+    index: string,
+    output: string,
+    limit: string,
+    case: string,
+    options: string,
+    build: { type: 'boolean' },
+    list: { type: 'boolean' },
+  },
+});
+if (v.help) {
+  console.log(`Run in the package directory after pnpm native. Requires a compatible physical pack.
+  --pack PATH         GANGLIA_PACK (root containing input-index.json and routing)
+  --extractor PATH    GANGLIA_EXTRACTOR (noclip checkout)
+  --travel PATH       GANGLIA_TRAVEL (travel-points.json)
+  --runs PATH         GANGLIA_RUNS or .local/runs
+  --scene NAME        map01 or map02 (default)
+  --rules NAME        standard (default) or approach-speed
+  --memory-mib N      map reader budget per process (default 2048)
+  --solver NAME       local, indexed or a path to an adapter module
+  --index PATH        prepared directory, defaults to RUNS/solver/scene
+  --options JSON      scalar adapter settings
+  --build             run only offline preparation (up to two hours)
+  --list              generate a task inventory without starting a solver
+  --workload NAME     collection, navigation, local-50 (default), mechanisms or negative
+  --sample NAME       development (default), census or holdout
+  --variant NAME      all (default), bases, partial, few, single or nearest-disabled
+  --seed TEXT         unlock seed (default gameplay)
+  --budget-ms N       per-query budget, default 1000
+  --case ID           a single query, with no future queries in the solver process
+  --limit N           first N cases
+  --output FILE       compact JSON, always written outside the index`);
+  process.exit(0);
+}
+const positive = z.coerce.number().int().positive();
+const scene = z.enum(['map01', 'map02']).parse(v.scene ?? 'map02');
+const path = (arg: string | undefined, key: string) =>
+  resolve(
+    z
+      .string()
+      .min(1)
+      .parse(arg ?? process.env['GANGLIA_' + key]),
+  );
+const rules = z.enum(['standard', 'approach-speed']).parse(v.rules ?? 'standard');
+const runs = resolve(v.runs ?? process.env.GANGLIA_RUNS ?? '.local/runs');
+const solver = v.solver ?? 'local';
+const name = ['indexed', 'local'].includes(solver) ? solver : 'external';
+const index = resolve(v.index ?? join(runs, name, scene));
+const output = v.output && resolve(v.output);
+if (output && (output === index || output.startsWith(index + '/')))
+  throw new Error('Keep harness outputs outside the solver index');
+const env = await environment(
+  {
+    scene,
+    dataRoot: path(v.pack, 'PACK'),
+    extractor: path(v.extractor, 'EXTRACTOR'),
+    memoryBytes: positive.parse(v['memory-mib'] ?? 2048) * 1024 ** 2,
+  },
+  path(v.travel, 'TRAVEL'),
+  rules,
+);
+try {
+  const emit = async (result: unknown, summary: unknown = result) => {
+    if (output) await save(output, result);
+    console.log(JSON.stringify(summary, null, 2));
+  };
+  const participant = env.participant(
+    solver,
+    index,
+    v.options
+      ? z
+          .record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
+          .parse(JSON.parse(v.options))
+      : undefined,
+  );
+  if (v.build) await emit(await build(participant, 2 * 60 * 60 * 1000));
+  else {
+    const kind = z
+      .enum(['collection', 'navigation', 'local-50', 'mechanisms', 'negative'])
+      .parse(v.workload ?? 'local-50');
+    const settings: Experiment = {
+      kind,
+      seed: v.seed ?? 'gameplay',
+      budgetMs: positive.parse(v['budget-ms'] ?? 1000),
+    };
+    if (kind === 'collection')
+      settings.selection = selection.parse({
+        group: v.sample === 'development' ? 'pilot' : v.sample,
+        variant: v.variant,
+        seed: v.seed,
+      });
+    let tasks = await env.tasks(kind, settings.selection);
+    if (v.case) tasks = tasks.filter((t) => t.id === v.case);
+    if (v.limit) tasks = tasks.slice(0, positive.parse(v.limit));
+    if (!tasks.length) throw new Error('No matching cases on ' + scene);
+    if (v.list) {
+      const summary = {
+        scene,
+        kind,
+        inputs: env.data.summary,
+        count: tasks.length,
+        unavailable: tasks
+          .filter((t) => t.unavailable)
+          .map(({ id, unavailable }) => ({ id, ...unavailable })),
+      };
+      await emit(
+        {
+          ...summary,
+          tasks: tasks.map((t: Task) => ({
+            id: t.id,
+            key: env.key(t),
+            group: t.group,
+            mechanism: t.mechanism,
+          })),
+        },
+        summary,
+      );
+    } else {
+      const report = await run(env, participant, settings, tasks);
+      const trials = report.rows.filter(dispatched);
+      await emit(report, {
+        scene,
+        kind,
+        requests: tasks.length,
+        dispatched: trials.length,
+        valid: trials.filter((t) => t.best).length,
+        errors: report.rows.filter((t) => t.status === 'error' || t.status === 'preparation-failed')
+          .length,
+        wallMs: report.wallMs,
+      });
+      if (report.rows.some((t) => t.status === 'preparation-failed' || t.status === 'error'))
+        process.exitCode = 1;
+    }
+  }
+} finally {
+  await env.world.close();
+}
