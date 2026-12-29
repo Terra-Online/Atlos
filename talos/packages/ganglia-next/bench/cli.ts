@@ -4,9 +4,15 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import { build, environment, run, dispatched, type Experiment } from '#@/bench/experiment.ts';
-import { read, save } from '#@/bench/io.ts';
+import { digest, read, save } from '#@/bench/io.ts';
 import { revalidate, freeze, type Candidate, type Library } from '#@/bench/reference.ts';
+import { cacheStudy } from '#@/bench/research/cache.ts';
+import { expand } from '#@/bench/research/connectivity.ts';
+import { sampling } from '#@/bench/research/discovery.ts';
+import { inspect } from '#@/bench/research/inspect.ts';
+import { generateWitnesses } from '#@/bench/research/witness.ts';
 import { score, compare } from '#@/bench/score.ts';
+import { validate } from '#@/bench/tasks/suite.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { selection } from '#@/bench/tasks/workload.ts';
 
@@ -33,6 +39,10 @@ const { values: v } = parseArgs({
     compare: string,
     evidence: string,
     output: string,
+    inspect: string,
+    plan: string,
+    study: string,
+    witnesses: string,
     limit: string,
     case: string,
     options: string,
@@ -61,6 +71,10 @@ if (v.help) {
   --budget-ms N       per-query budget, default 1000
   --case ID           a single query, with no future queries in the solver process
   --limit N           first N cases
+  --study NAME        witnesses, discovery, cache or expand (requires a bounded case)
+  --witnesses FILE    use generated, unseen-region or unseen-state tasks from a study
+  --inspect PATH      view one case (.html or .png), optionally with --plan FILE
+  --plan FILE         candidate array from --evidence
   --reference FILE    revalidate frozen references before the run
   --freeze FILE       replay a candidate array and freeze the valid minima into --output
   --compare FILE      compare this experiment to an earlier compatible run
@@ -84,7 +98,7 @@ const name = ['indexed', 'local'].includes(solver) ? solver : 'external';
 const index = resolve(v.index ?? join(runs, name, scene));
 const output = v.output && resolve(v.output);
 if (
-  [output, v.evidence && resolve(v.evidence)].some(
+  [output, v.inspect && resolve(v.inspect), v.evidence && resolve(v.evidence)].some(
     (f) => f && (f === index || f.startsWith(index + '/')),
   )
 )
@@ -113,10 +127,49 @@ try {
           .parse(JSON.parse(v.options))
       : undefined,
   );
+  const study = z.enum(['witnesses', 'discovery', 'cache', 'expand']).optional().parse(v.study);
   if (v.build) await emit(await build(participant, 2 * 60 * 60 * 1000));
-  else {
+  else if (study === 'witnesses') {
+    if (!output) throw new Error('Specify a witness file with --output');
+    const result = await generateWitnesses(
+      env,
+      await env.tasks('navigation'),
+      await env.tasks('collection', { group: 'census' }),
+      v.seed ?? 'witnesses',
+      positive.parse(v.limit ?? 8),
+    );
+    await emit(result, {
+      groups: Object.fromEntries(
+        Object.entries(result.groups).map(([k, list]) => [k, list.length]),
+      ),
+      excluded: result.excluded,
+    });
+  } else if (study === 'discovery')
+    await emit(await sampling(env, await env.tasks('navigation'), v.seed ?? 'discovery'));
+  else if (study === 'cache') {
+    const [warmup, ...tasks] = await env.tasks('collection');
+    await emit(
+      await cacheStudy(
+        env,
+        participant,
+        tasks.slice(0, positive.parse(v.limit ?? 4)),
+        warmup,
+        positive.parse(v['budget-ms'] ?? 1000),
+        v.seed ?? 'cache',
+      ),
+    );
+  } else {
     const kind = z
-      .enum(['collection', 'navigation', 'local-50', 'mechanisms', 'negative'])
+      .enum([
+        'collection',
+        'navigation',
+        'local-50',
+        'mechanisms',
+        'negative',
+        'generated',
+        'unseen-region',
+        'unseen-state',
+      ])
       .parse(v.workload ?? 'local-50');
     const settings: Experiment = {
       kind,
@@ -129,11 +182,31 @@ try {
         variant: v.variant,
         seed: v.seed,
       });
-    let tasks = await env.tasks(kind, settings.selection);
+    let tasks: Task[];
+    if (kind === 'generated' || kind === 'unseen-region' || kind === 'unseen-state') {
+      if (!v.witnesses) throw new Error('Choose a saved --witnesses file');
+      const generated = await read<Awaited<ReturnType<typeof generateWitnesses>>>(v.witnesses);
+      if (digest(generated.binding) !== digest(env.binding) || generated.catalog !== env.catalog)
+        throw new Error('Incompatible witness data');
+      settings.seed = generated.seed;
+      tasks = validate(generated.groups[kind]);
+    } else tasks = await env.tasks(kind, settings.selection);
     if (v.case) tasks = tasks.filter((t) => t.id === v.case);
     if (v.limit) tasks = tasks.slice(0, positive.parse(v.limit));
     if (!tasks.length) throw new Error('No matching cases on ' + scene);
-    if (v.freeze) {
+    if (study === 'expand') {
+      if (tasks.length !== 1) throw new Error('Select one --case');
+      await emit(await expand(env, participant, tasks[0], settings.budgetMs));
+    } else if (v.inspect) {
+      if (tasks.length !== 1) throw new Error('Select one --case');
+      const task = tasks[0],
+        key = env.key(task);
+      const candidate = v.plan
+        ? (await read<Candidate[]>(v.plan)).find((c) => c.key === key)
+        : undefined;
+      if (v.plan && !candidate) throw new Error('No matching controls in this world');
+      await emit(await inspect(env, task, [resolve(v.inspect)], { candidate }));
+    } else if (v.freeze) {
       if (!output) throw new Error('Choose a frozen library path with --output');
       const { library, ...summary } = await freeze(env, tasks, await read<Candidate[]>(v.freeze));
       await emit(library, { ...summary, id: library.id });

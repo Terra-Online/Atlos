@@ -134,7 +134,8 @@ export async function start(
           finish(
             {
               status: ms > budgetMs ? 'timeout' : deliveries.length ? 'published' : 'empty',
-              ...event.outcome,
+              reason: event.outcome?.reason,
+              diagnostics: event.outcome?.diagnostics,
               usage: event.usage,
             },
             ms,

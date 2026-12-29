@@ -109,6 +109,35 @@ export function dispatched(row: TrialRow): row is TrialRow & RecordOfTrial {
   return 'deliveries' in row;
 }
 export type Series = Awaited<ReturnType<typeof run>>;
+export function settingsFor(
+  env: Environment,
+  participant: Participant,
+  experiment: Experiment,
+  tasks: Task[],
+  warmup?: Task,
+) {
+  return {
+    ...experiment,
+    cache: experiment.cache ?? 'prepared',
+    binding: env.binding,
+    protocol: env.protocol,
+    catalog: env.catalog,
+    scene: env.world.scene,
+    memoryBytes: participant.config.map.memoryBytes ?? 512 * 1024 ** 2,
+    warmup: warmup ? env.key(warmup) : null,
+    workers: 1,
+    order: digest(tasks.map((t) => [t.id, env.key(t), t.group, t.mechanism, t.unavailable])),
+    host: {
+      os: process.platform,
+      release: release(),
+      arch: process.arch,
+      cpu: cpus()[0].model,
+      cores: cpus().length,
+      memory: totalmem(),
+      node: process.version,
+    },
+  };
+}
 export async function run(
   env: Environment,
   participant: Participant,
@@ -123,27 +152,7 @@ export async function run(
   } = {},
 ) {
   const { budgetMs, cache = 'prepared' } = experiment;
-  const settings = {
-    ...experiment,
-    cache,
-    binding: env.binding,
-    protocol: env.protocol,
-    catalog: env.catalog,
-    scene: env.world.scene,
-    memoryBytes: participant.config.map.memoryBytes ?? 512 * 1024 ** 2,
-    warmup: opts.warmup ? env.key(opts.warmup) : null,
-    workers: 1,
-    order: digest(tasks.map((t) => [t.id, env.key(t), t.group, t.mechanism, t.unavailable])),
-    host: {
-      os: process.platform,
-      release: release(),
-      arch: process.arch,
-      cpu: cpus()[0].model,
-      cores: cpus().length,
-      memory: totalmem(),
-      node: process.version,
-    },
-  };
+  const settings = settingsFor(env, participant, experiment, tasks, opts.warmup);
   if (!tasks.length || new Set(tasks.map((t) => t.id)).size !== tasks.length)
     throw new Error('Expected unique, nonempty task set');
   const rows: TrialRow[] = [];
