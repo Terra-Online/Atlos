@@ -19,6 +19,7 @@ import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 import { useSwitchMenu } from '@/component/regionSwitch/useSwitchMenu';
+import { SwitchFlyout } from '@/component/regionSwitch/SwitchFlyout';
 import { preparePlanar } from '@/services/map/preparePlanar';
 import { usePresence } from '@/lib/dom/usePresence';
 const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
@@ -164,51 +165,41 @@ export const LayerSwitch: React.FC<{
                             <div className={styles.icon}><Icon /></div>
                         </IconButton>
                         {menuKey && submenu.present && (
-                            <div
-                                className={styles.subregionSwitchContainer}
-                                data-state={submenu.phase}
-                                inert={!open}
-                                aria-hidden={!open}
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <div className={styles.subregionSwitch}>
-                                    <div
+                            <SwitchFlyout open={open} phase={submenu.phase} selectedIndex={selectedIndex}>
+                                <div
+                                    className={classNames(
+                                        styles.indicator,
+                                        selectedIndex < 0 && styles.hidden,
+                                    )}
+                                    style={getContainerStyle(selectedIndex, isMobile)}
+                                ></div>
+                                {opensTheme ? (['light', 'dark'] as const).map((mode, index) => (
+                                    <IconButton key={mode} label={t(`settings.theme.${mode}`)}
+                                        title={t(`settings.theme.${mode}`)}
+                                        className={classNames(styles.subregItem, selectedIndex === index && styles.selected)}
+                                        pressed={selectedIndex === index}
+                                        onClick={() => {
+                                            useUiPrefsStore.setState({ satelliteOverride: mode });
+                                            if (!selected) switchView('satellite');
+                                        }}>
+                                        <span className={styles.subregIcon} data-pref={mode}><ThemeIcon /></span>
+                                    </IconButton>
+                                )) : availableLayers.map((layer) => (
+                                    <button
+                                        type="button"
+                                        key={layer}
                                         className={classNames(
-                                            styles.indicator,
-                                            selectedIndex < 0 && styles.hidden,
+                                            styles.subregItem,
+                                            currentLayer === layer && styles.selected,
                                         )}
-                                        style={getContainerStyle(selectedIndex, isMobile)}
-                                    ></div>
-                                    {opensTheme ? (['light', 'dark'] as const).map((mode, index) => (
-                                        <IconButton key={mode} label={t(`settings.theme.${mode}`)}
-                                            title={t(`settings.theme.${mode}`)}
-                                            className={classNames(styles.subregItem, selectedIndex === index && styles.selected)}
-                                            pressed={selectedIndex === index}
-                                            onClick={() => {
-                                                useUiPrefsStore.setState({ satelliteOverride: mode });
-                                                if (!selected) switchView('satellite');
-                                            }}>
-                                            <span className={styles.subregIcon} data-pref={mode}><ThemeIcon /></span>
-                                        </IconButton>
-                                    )) : availableLayers.map((layer) => (
-                                        <button
-                                            type="button"
-                                            key={layer}
-                                            className={classNames(
-                                                styles.subregItem,
-                                                currentLayer === layer && styles.selected,
-                                            )}
-                                            data-guide='layer-switch-item'
-                                            onClick={() => setCurrentLayer(layer)}
-                                            aria-label={`Layer ${layer}`}
-                                        >
-                                            <div className={styles.subregName}>{layer}</div>
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
+                                        data-guide='layer-switch-item'
+                                        onClick={() => setCurrentLayer(layer)}
+                                        aria-label={`Layer ${layer}`}
+                                    >
+                                        <div className={styles.subregName}>{layer}</div>
+                                    </button>
+                                ))}
+                            </SwitchFlyout>
                         )}
                     </div>
                 </PopoverTooltip>;

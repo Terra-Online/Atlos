@@ -38,6 +38,34 @@ test.describe('Mobile Safari with floating toolbars', () => {
     // Exercise the real layout. Playwright does not paint Safari's native bars.
     test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
 
+    test('TEST-BROWSER-MOBILE-MAP-005 Wuling floors scroll above the drawer at both stops', async ({ page }) => {
+        await page.setViewportSize({ width: 402, height: 660 });
+        await page.goto('/?r=WL&mv=map');
+        const drawer = page.locator('[data-drawer="panel"]');
+        const layers = page.locator('[data-guide="layer-main-toggle"]');
+        const first = page.getByRole('button', { name: 'Layer L6', exact: true });
+        const last = page.getByRole('button', { name: 'Layer B4', exact: true });
+        const clearance = async () => {
+            const box = await last.boundingBox();
+            return (await drawer.boundingBox()).y - box.y - box.height;
+        };
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        await layers.tap();
+        await expect(first).toBeInViewport({ ratio: 1 });
+        await expect.poll(clearance).toBeGreaterThan(8);
+        await drawer.locator('[data-drawer-handle]').tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await layers.tap();
+        await expect(page.getByRole('button', { name: 'Layer M', exact: true })).toBeInViewport({ ratio: 1 });
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        await expect.poll(clearance).toBeGreaterThan(8);
+        await last.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        await first.scrollIntoViewIfNeeded();
+        await expect(first).toBeInViewport({ ratio: 1 });
+    });
+
     test('TEST-BROWSER-MOBILE-MAP-002 the map extends past both edges without displacing the controls', async ({ page }) => {
         await page.setViewportSize({ width: 402, height: 660 });
         await page.goto('/?r=VL');

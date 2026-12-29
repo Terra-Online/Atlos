@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useModuleImport, withModuleRecovery } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Banner from '@/component/banner/banner';
@@ -69,6 +69,48 @@ interface UIOverlayProps {
     heatmapControls?: Omit<React.ComponentProps<typeof HeatmapControls>, 'visible' | 'mobile'>;
 }
 
+// Flex direction switches discretely. Measure each control on both sides
+// of the change so the layer picker can move around the region picker.
+function useSwitchLayout(snap: number | undefined) {
+    const ref = useRef<HTMLDivElement>(null);
+    const playing = useRef<Animation[]>([]);
+    useLayoutEffect(() => {
+        const group = ref.current;
+        if (!group) return;
+        const previous = group.dataset.snap;
+        const view = group.ownerDocument.defaultView;
+        const animate = ((previous === '0' && snap === 1) || (previous === '1' && snap === 0))
+            && group.ownerDocument.documentElement.hasAttribute('data-safari-map')
+            && !view?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const items = animate ? Array.from(group.children) : [];
+        const from = items.map(item => item.getBoundingClientRect());
+        playing.current.forEach(animation => animation.cancel());
+        if (snap === undefined) delete group.dataset.snap;
+        else group.dataset.snap = String(snap);
+        const to = items.map(item => item.getBoundingClientRect());
+        playing.current = items.map((item, i) => {
+            const x = from[i].left - to[i].left;
+            const y = from[i].top - to[i].top;
+            const path: Keyframe[] = [{ transform: `translate3d(${x}px, ${y}px, 0)` }];
+            if (x) path.push(snap === 1
+                ? { transform: `translate3d(0, ${y * .85}px, 0)`, offset: .35 }
+                : { transform: `translate3d(${x}px, ${y * .15}px, 0)`, offset: .65 });
+            path.push({ transform: 'translate3d(0, 0, 0)' });
+            const animation = item.animate(path, { duration: 280, easing: 'cubic-bezier(.3, 0, .2, 1)' });
+            animation.pause();
+            return animation;
+        });
+        if (!view || !playing.current.length) return undefined;
+        // WebKit can spend the first frame laying out a newly opened drawer.
+        // Start the clock after that paint so the switches don't skip the move.
+        let frame = view.requestAnimationFrame(() => {
+            frame = view.requestAnimationFrame(() => playing.current.forEach(animation => animation.play()));
+        });
+        return () => view.cancelAnimationFrame(frame);
+    }, [snap]);
+    return ref;
+}
+
 const UIOverlay: React.FC<UIOverlayProps> = ({
     map,
     isSidebarOpen,
@@ -119,6 +161,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     const setIsAnnouncementOpen = useUiPrefsStore((s) => s.setIsAnnouncementOpen);
     const setAnnouncementFlowReady = useUiPrefsStore((s) => s.setAnnouncementFlowReady);
     const mobileDrawerSnapIndex = useMobileDrawerSnapIndex();
+    const switchArea = useSwitchLayout(mobileLayout && !compactLayers ? mobileDrawerSnapIndex ?? 0 : undefined);
     const [autoOpenedOnce, setAutoOpenedOnce] = useState(false);
     const [suppressInitialAutoOpen] = useState(shouldSuppressInitialAutoOverlays);
     const autoRequestAnnouncement = visible && announcementChecked && !announcementUnavailable && userGuideReady &&
@@ -299,7 +342,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 )}
                 {mobileLayout && (
                     <div data-layer-fit data-map-left-chrome={!compactLayers ? '' : undefined} className={compactLayers ? `${styles.switchArea} ${styles.compactLayerSwitchArea}` : styles.switchArea}
-                        data-snap={compactLayers ? undefined : mobileDrawerSnapIndex ?? 0}>
+                        ref={switchArea}>
                         {mapControls ? mapControls(false) : <>
                             <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />

@@ -170,24 +170,26 @@ ol.bindStep {
 }
 
 :root[data-safari-map] .mobileLocatorShell {
+    --locator-cell: max(44px, var(--mobile-switch-width) - 2px);
+
     top: env(safe-area-inset-top, 0px);
     left: max(.75rem, env(safe-area-inset-left, 0px));
-    width: 48px;
-    padding: 1px;
+    width: calc(var(--locator-cell) + 2px);
+    padding: 0;
     border-width: 1px;
     &[data-expanded='true'] {
-        width: 96px;
+        width: calc(2 * var(--locator-cell) + 6px);
     }
 
     .mobileLocatorButton,
     .mobileLocatorConfigButton {
-        flex-basis: 44px;
-        width: 44px;
-        height: 44px;
+        flex-basis: var(--locator-cell);
+        width: var(--locator-cell);
+        height: var(--locator-cell);
 
         svg {
-            width: 1.5rem;
-            height: 1.5rem;
+            width: 1.625rem;
+            height: 1.625rem;
             transform: none;
         }
     }

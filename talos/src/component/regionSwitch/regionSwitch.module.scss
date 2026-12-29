@@ -29,6 +29,11 @@ $indicator-height: 0.75rem;
 $mobile-item-height: 2.25rem;
 $mobile-item-gap: 0.4rem;
 $mobile-indicator-height: 0.48rem;
+$switch-padding: 5px;
+
+:root[data-safari-map] {
+    --mobile-switch-width: calc(#{$mobile-item-height} + #{2 * $switch-padding});
+}
 
 .regswitch {
     position: relative;
@@ -37,7 +42,7 @@ $mobile-indicator-height: 0.48rem;
     gap: $item-gap;
     background-color: transparent;
     border-radius: 3px;
-    padding: 5px;
+    padding: $switch-padding;
     box-shadow: 0 0 5px rgba($black-0, 0.6);
     z-index: 900;
     &::before {
@@ -177,14 +182,20 @@ $mobile-indicator-height: 0.48rem;
         gap: $item-gap;
         background-color: var(--regswitch-bg);
         border-radius: 3px;
-        padding: 5px;
+        padding: $switch-padding;
         box-shadow: 0 0 5px rgba($black-0, 0.6);
         overflow-y: auto;
+        overscroll-behavior-y: contain;
+        scroll-behavior: auto;
+        touch-action: pan-y;
         max-height: calc(100dvh - var(--region-menu-top, 8px) - 16px);
         backdrop-filter: blur(8px);
         opacity: 1;
         transition: opacity 0.2s ease-in-out;
         will-change: opacity, backdrop-filter;
+
+        &[data-fade-top='true'] { --scroll-fade-top: 1rem; }
+        &[data-fade-bottom='true'] { --scroll-fade-bottom: 1rem; }
     }
 }
 
@@ -202,6 +213,7 @@ $mobile-indicator-height: 0.48rem;
 
 .subregItem {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     width: $item-height;
@@ -266,6 +278,11 @@ $mobile-indicator-height: 0.48rem;
 
 .regswitch.mobile {
     gap: $mobile-item-gap;
+
+    // Once RGN and LYR are side by side, open either picker in the next column.
+    :root[data-safari-map] [data-snap='1'] > &:first-child:has(+ .regswitch) .subregionSwitchContainer {
+        left: calc(100% + var(--mobile-switch-width) + .5rem);
+    }
 
     .regLabel {
         width: $mobile-item-height;

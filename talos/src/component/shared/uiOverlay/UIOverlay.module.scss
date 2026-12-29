@@ -177,7 +177,7 @@
 // room for the header alone, and a half-open drawer fits two short columns.
 :root[data-safari-map] .uiOverlay.mobile .switchArea {
     &[data-snap="1"] {
-        top: 4rem;
+        top: calc(4rem + var(--map-safe-top, 0px));
         transform: none;
         flex-direction: row;
         align-items: flex-start;
