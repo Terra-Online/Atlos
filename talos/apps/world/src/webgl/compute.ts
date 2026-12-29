@@ -135,7 +135,10 @@ export class Kernel {
         gl.uniform3i(this.#extent, width, height, layers);
         if (this.#entry === 'csIrradianceUpdate') {
             this.#volume ??= new Volume(images);
-            this.#volume.update(program, input, image, colors[1].image, x * 4, y * 4, z * 4);
+            // origin.w stores workgroup padding so the raster pass only reads back the copied box.
+            const pad = input.groups[0].buffer(0).words[15];
+            this.#volume.update(program, input, image, colors[1].image,
+                x * 4 - (pad & 3), y * 4 - ((pad >> 2) & 3), z * 4 - ((pad >> 4) & 3));
             return;
         }
         gl.viewport(0, 0, width, height);

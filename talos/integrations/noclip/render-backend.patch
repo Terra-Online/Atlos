@@ -413,6 +413,382 @@ index 4b5ded7e..7acacc75 100644
  				}
  			}
  			span.count = at - span.first;
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+index 50d3d214..9fac5aaa 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+@@ -38,6 +38,50 @@ it('updates every changed physical texel in both directions, including negative
+ 	}
+ });
+ 
++it('splits entering bands at physical seams only within the three available dispatches', () => {
++	const inputs = { shifted: true, cells: [], cellSide: 64, coarse: [] };
++	for (const [axis, side] of SIZE.entries()) {
++		const previous: Vec3 = [0, 0, 0];
++		const next: Vec3 = [0, 0, 0];
++		previous[axis] = -side / 2 - 3;
++		next[axis] = -side / 2 + 2;
++		for (const slices of [irradianceSlices(previous, next, inputs), irradianceSlices(next, previous, inputs)]) {
++			assert.equal(slices.length, 2);
++			for (let i = 0; i < side; i++) {
++				const changed = world(i, side, previous[axis]) !== world(i, side, next[axis]);
++				assert.equal(slices.some(({ origin, size }) => i >= origin[axis] && i < origin[axis] + size[axis]), changed);
++			}
++		}
++	}
++	const full = [{ origin: [0, 0, 0], size: [...SIZE] }];
++	assert.equal(irradianceSlices([-67, 0, 0], [-62, 1, 0], inputs).length, 3);
++	assert.deepEqual(irradianceSlices([-67, -35, 0], [-62, -30, 0], inputs), full);
++	assert.deepEqual(irradianceSlices([-67, 0, 0], [61, 0, 0], inputs), full);
++});
++
++it('propagates coarse writes across the clamped B seam and skips unreachable rows', () => {
++	const center: Vec3 = [0, -33, 0];
++	const rows = (y: number) => irradianceSlices(center, center, {
++		cells: [],
++		cellSide: 32,
++		coarse: [{ origin: [0, y, 0], size: [128, 1, 128] }],
++	});
++	// At i = -2, fract((i/4 + 0.5)/64) = 0. B clamps to the first centre,
++	// whose normalised coordinate can round just inside its second row.
++	assert.ok(rows(1).some(({ origin, size }) => origin[1] <= 62 && origin[1] + size[1] > 62));
++	assert.deepEqual(rows(20), []);
++});
++
++it('clips opposite cells sharing one physical block, including an unused window edge', () => {
++	const center: Vec3 = [-1, 0, 0];
++	const cells: Vec3[] = [[-80, 0, 0], [48, 0, 0], [0, 32, 0]];
++	const slices = irradianceSlices(center, center, { cells, cellSide: 16, coarse: [] });
++	assert.deepEqual(slices, [
++		{ origin: [63, 0, 0], size: [1, 16, 16] },
++		{ origin: [48, 0, 0], size: [15, 16, 16] },
++	]);
++});
++
+ it('copies the changed probes to all three B bands and both wrapped A borders only where needed', () => {
+ 	const [width, height, depth] = SIZE;
+ 	const check = (level: number, previous: Vec3 | null, next: Vec3) => {
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+index fa84c1fa..159d5345 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+@@ -5,28 +5,65 @@ import { IRRADIANCE_SLAB } from './irradiance-clipmap.ts';
+ /** physical resolution of each toroidal clipmap */
+ export const SIZE = [128, 64, 128] as const;
+ 
+-interface Slice {
++/** physical box within one toroidal level */
++export interface Slice {
+ 	origin: Vec3;
+ 	size: Vec3;
+ }
+ 
+ const FULL: readonly Slice[] = [{ origin: [0, 0, 0], size: [...SIZE] }];
+ 
++interface Inputs {
++	/** the new window table covers both parts of a wrapped entering band */
++	shifted?: boolean;
++	/** first world probe of each changed cell in the current window */
++	cells: readonly Vec3[];
++	cellSide: number;
++	coarse: readonly Slice[];
++}
++
++// The shader wraps (i/4 + 0.5) before B clamps to edge centres. Include
++// both neighbours of that nearest texel: even a clamped centre can round
++// towards either neighbour after normalising the slab coordinates. A's
++// repeated borders are the same texels modulo the coarse side.
++const fallback = (center: Vec3, coarse: Slice): Slice | null => {
++	const origin: Vec3 = [...SIZE];
++	const size: Vec3 = [0, 0, 0];
++	for (let axis = 0; axis < 3; axis++) {
++		const side = SIZE[axis];
++		const low = center[axis] - side / 2;
++		let end = 0;
++		for (let i = low; i < low + side; i++) {
++			const offset = (((i + 2) >> 2) - coarse.origin[axis] + 1) & (side - 1);
++			if (offset < coarse.size[axis] + 2) {
++				const texel = i & (side - 1);
++				origin[axis] = Math.min(origin[axis], texel);
++				end = Math.max(end, texel + 1);
++			}
++		}
++		if (end === 0) {
++			return null;
++		}
++		size[axis] = end - origin[axis];
++	}
++	return { origin, size };
++};
++
+ /**
+- * A retained world probe stays at the same physical texel as the volume scrolls. Only the
+- * entering bands change. Dispatch each axis separately, so intersections get the same value
+- * twice without concurrent stores in one dispatch.
++ * A retained world probe stays at the same physical texel as the volume scrolls.
++ * Dispatch entering bands and changed inputs separately so intersections get the
++ * same value twice without concurrent stores in one dispatch.
+  *
+- * @param previous centre in the last encoded frame, or null if any input changed
++ * @param previous centre in the last encoded frame, or null for a full rebuild
+  * @param center next centre, in integral probe coordinates
++ * @param inputs changes to retained cells and physical writes to the next coarser level
+  * @returns up to three physical slices, or the whole volume for a rebuild
+  */
+-export const irradianceSlices = (previous: Vec3 | null, center: Vec3): readonly Slice[] => {
++export const irradianceSlices = (previous: Vec3 | null, center: Vec3, inputs?: Inputs): readonly Slice[] => {
+ 	if (!previous) {
+ 		return FULL;
+ 	}
+ 	const slices: Slice[] = [];
+-	let fraction = 0;
+ 	for (let axis = 0; axis < 3; axis++) {
+ 		const count = Math.abs(center[axis] - previous[axis]);
+ 		if (!count) {
+@@ -35,19 +72,51 @@ export const irradianceSlices = (previous: Vec3 | null, center: Vec3): readonly
+ 		const side = SIZE[axis];
+ 		const low = Math.min(center[axis], previous[axis]) - side / 2;
+ 		const start = low & (side - 1);
+-		fraction += Math.ceil(count / 4) * 4 / side;
+-		// A wrap also crosses a cell boundary in the current layout. Never issue an
+-		// out-of-bounds copy even if this changes, or many moves accumulated between draws.
+-		if (start + count > side || fraction >= 1) {
++		if (count >= side || (start + count > side && !inputs?.shifted)) {
+ 			return FULL;
+ 		}
+ 		const origin: Vec3 = [0, 0, 0];
+ 		const size: Vec3 = [...SIZE];
+ 		origin[axis] = start;
+-		size[axis] = count;
++		size[axis] = Math.min(count, side - start);
+ 		slices.push({ origin, size });
++		if (start + count > side) {
++			const tail: Vec3 = [...SIZE];
++			tail[axis] = start + count - side;
++			slices.push({ origin: [0, 0, 0], size: tail });
++		}
++	}
++	if (inputs) {
++		const { cells, cellSide, coarse } = inputs;
++		// Aligned cells divide each physical side. Clip in world space first:
++		// opposite boundary cells can share a physical block, or be empty.
++		for (const cell of cells) {
++			const origin: Vec3 = [0, 0, 0];
++			const size: Vec3 = [0, 0, 0];
++			for (let axis = 0; axis < 3; axis++) {
++				const side = SIZE[axis];
++				const low = Math.max(cell[axis], center[axis] - side / 2);
++				origin[axis] = low & (side - 1);
++				size[axis] = Math.min(cell[axis] + cellSide, center[axis] + side / 2) - low;
++			}
++			if (size.every((n) => n > 0)) {
++				slices.push({ origin, size });
++			}
++		}
++		for (const parent of coarse) {
++			const affected = fallback(center, parent);
++			if (affected) {
++				slices.push(affected);
++			}
++		}
++	}
++	// Each dispatch needs its own uniform until submission. Avoid dispatching
++	// overlapping boxes when the padded work would exceed a full rebuild.
++	let probes = 0;
++	for (const { size: [x, y, z] } of slices) {
++		probes += Math.ceil(x / 4) * Math.ceil(y / 4) * Math.ceil(z / 4) * 64;
+ 	}
+-	return slices;
++	return slices.length > 3 || probes >= SIZE[0] * SIZE[1] * SIZE[2] ? FULL : slices;
+ };
+ 
+ interface Copy {
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+index 39bda540..9e7a2bbe 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+@@ -17,7 +17,7 @@ export const IrradianceUpdateSchema = d.struct({
+ 	window: d.vec4i,
+ 	/** xyz: window size in cells, w: how many of `regions` apply */
+ 	windowSize: d.vec4i,
+-	/** xyz: physical origin of this dispatch in the toroidal level */
++	/** xyz: physical origin, w: unused lanes of the last 4³ workgroup (2 bits per axis, x first) for WebGL */
+ 	origin: d.vec4i,
+ });
+ 
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
+index f0b1726c..f93e56eb 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
+@@ -14,8 +14,8 @@ import { boxInFrustum, type Plane } from '../../scene/camera.ts';
+ import type { StreamManager } from '../../streaming/stream-manager.ts';
+ import type { ResidentIrradiance } from '../core/resident.ts';
+ 
+-import { IRRADIANCE_SLAB as SLAB } from './irradiance-clipmap.ts';
+-import { irradianceCopies, irradianceSlices, SIZE } from './irradiance-slices.ts';
++import { IRRADIANCE_DEPTH, IRRADIANCE_SLAB as SLAB } from './irradiance-clipmap.ts';
++import { irradianceCopies, irradianceSlices, SIZE, type Slice } from './irradiance-slices.ts';
+ import {
+ 	IrradianceRegionSchema,
+ 	IrradianceUpdateSchema,
+@@ -57,9 +57,13 @@ interface Level {
+ 	slots: Uint32Array;
+ 	/** the window's first word in the windows buffer */
+ 	windowBase: number;
+-	/** re-evaluate the overlapping probes too when inputs change */
++	/** window table moved since the last encode, even if no retained cell changed */
++	shifted: boolean;
++	/** full invalidation on releases, region changes and ambiguous input history */
+ 	dirty: boolean;
+-	/** each of the three possible entering bands needs a separate origin until submit */
++	/** changed cells accumulated across prepares until the next encode */
++	changed: Vec3[];
++	/** each of the three possible slices needs a separate origin until submit */
+ 	uniforms: GPUBuffer[];
+ 	groups: TgpuBindGroup[];
+ }
+@@ -144,7 +148,9 @@ export class IrradianceVolume {
+ 				windowSize: windowSizes[level],
+ 				slots: new Uint32Array(windowWords[level]),
+ 				windowBase,
++				shifted: false,
+ 				dirty: true,
++				changed: [],
+ 				uniforms: SIZE.map((_, axis) =>
+ 					createUniformBuffer(device, `irradiance update ${level}/${axis}`, UPDATE_WORDS * 4),
+ 				),
+@@ -190,7 +196,9 @@ export class IrradianceVolume {
+ 			level.encoded = null;
+ 			level.windowMin = [0, 0, 0];
+ 			level.slots.fill(0);
++			level.shifted = false;
+ 			level.dirty = true;
++			level.changed.length = 0;
+ 		}
+ 		this.#rebindLevels();
+ 	}
+@@ -304,11 +312,20 @@ export class IrradianceVolume {
+ 			const step = 1 << (2 * index);
+ 			const shift = 6 + index;
+ 			const min = vec3From((axis) => ((center[axis] - SIZE[axis] / 2) * step + ORIGIN) >> shift);
+-			if (min.some((v, axis) => v !== level.windowMin[axis])) {
++			const [sx, sy, sz] = level.windowSize;
++			const dx = min[0] - level.windowMin[0];
++			const dy = min[1] - level.windowMin[1];
++			const dz = min[2] - level.windowMin[2];
++			const previous = level.slots;
++			if (dx || dy || dz) {
++				// A second scroll before encode may reintroduce cells dropped by the first.
++				if (level.shifted) {
++					level.dirty = true;
++				}
++				level.shifted = true;
+ 				level.windowMin = min;
+-				level.dirty = true;
++				level.slots = new Uint32Array(previous.length);
+ 			}
+-			const [sx, sy, sz] = level.windowSize;
+ 			for (let z = 0; z < sz; z++) {
+ 				const cz = (min[2] + z) << index;
+ 				for (let y = 0; y < sy; y++) {
+@@ -347,9 +364,24 @@ export class IrradianceVolume {
+ 							}
+ 						}
+ 						const at = x + y * sx + z * sx * sy;
+-						if (level.slots[at] !== slot) {
+-							level.slots[at] = slot;
+-							level.dirty = true;
++						// Compare by world cell. A new cell outside the previous window
++						// only contributes probes in the entering bands.
++						let before = previous[at];
++						if (previous !== level.slots) {
++							const px = x + dx;
++							const py = y + dy;
++							const pz = z + dz;
++							before = px >= 0 && px < sx && py >= 0 && py < sy && pz >= 0 && pz < sz
++								? previous[px + py * sx + pz * sx * sy] : slot;
++						}
++						if (previous !== level.slots || before !== slot) level.slots[at] = slot;
++						if (before !== slot) {
++							if (level.changed.length === level.uniforms.length) {
++								level.dirty = true;
++							} else if (!level.dirty) {
++								const cell = [cx, cy, cz];
++								level.changed.push(vec3From((axis) => (cell[axis] * 64 - ORIGIN) / step));
++							}
+ 						}
+ 					}
+ 				}
+@@ -411,8 +443,7 @@ export class IrradianceVolume {
+ 	}
+ 
+ 	/**
+-	 * scrolls unchanged levels in place. A changed cell, region or coarser fallback
+-	 * invalidates the whole level, including all finer levels that sample it.
++	 * scrolls levels in place and propagates changes through the coarse sampling footprint.
+ 	 *
+ 	 * @param encoder this frame's encoder, before the main pass
+ 	 */
+@@ -426,28 +457,40 @@ export class IrradianceVolume {
+ 			this.#rebindLevels();
+ 		}
+ 		// coarse to fine, since finer levels copy coarser ones
+-		let coarserChanged = false;
++		let coarse: readonly Slice[] = [];
+ 		for (let index = this.#levels.length - 1; index >= 0; index--) {
+ 			const level = this.#levels[index];
+-			const rebuild = coarserChanged || level.dirty;
+-			if (level.center === null || (!rebuild && level.encoded === level.center)) {
++			const inputsChanged = level.dirty || level.shifted || level.changed.length > 0 || coarse.length > 0;
++			if (level.center === null || (!inputsChanged && level.encoded === level.center)) {
+ 				continue;
+ 			}
+-			const slices = irradianceSlices(rebuild ? null : level.encoded, level.center);
+-			level.encoded = level.center;
+-			level.dirty = false;
+-			if (!slices.length) {
+-				continue;
+-			}
+-			coarserChanged = true;
++			// Folded B packs levels along Y without guard rows. Keep full invalidation
++			// there, and outside the range where quarter-probe f32 coordinates are exact.
++			const rebuild = level.dirty || (inputsChanged && (
++				device.limits.maxTextureDimension3D < IRRADIANCE_DEPTH || level.center.some((v) => Math.abs(v) >= 2 ** 22)
++			));
++			const slices = irradianceSlices(rebuild ? null : level.encoded, level.center, {
++				shifted: level.shifted,
++				cells: level.changed,
++				cellSide: 64 >> index,
++				coarse,
++			});
+ 			const [sx, sy, sz] = level.windowSize;
+ 			const regions = index === 0 ? this.#appliedCount : 0;
+-			if (rebuild) {
++			if (level.dirty || level.shifted || level.changed.length) {
+ 				device.queue.writeBuffer(this.#windows, level.windowBase * 4, level.slots);
+ 				if (regions > 0) {
+ 					device.queue.writeBuffer(this.#regionBuffer, 0, this.#applied);
+ 				}
+ 			}
++			coarse = slices;
++			level.encoded = level.center;
++			level.shifted = false;
++			level.dirty = false;
++			level.changed.length = 0;
++			if (!slices.length) {
++				continue;
++			}
+ 			const update = this.#update;
+ 			update.set(level.center, 0);
+ 			update[3] = index;
+@@ -460,6 +503,7 @@ export class IrradianceVolume {
+ 			const pass = encoder.beginComputePass({ label: `irradiance update ${index}` });
+ 			for (const [i, { origin, size }] of slices.entries()) {
+ 				update.set(origin, 12);
++				update[15] = (-size[0] & 3) | ((-size[1] & 3) << 2) | ((-size[2] & 3) << 4);
+ 				device.queue.writeBuffer(level.uniforms[i], 0, update);
+ 				pipeline
+ 					.with(level.groups[i])
 diff --git a/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts b/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts
 index d622371b..96ea93d4 100644
 --- a/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts

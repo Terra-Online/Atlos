@@ -86,6 +86,11 @@ export class Volume {
     }
 
     update(program: Program, pass: Bindings, a: Texture, b: Texture, w: number, h: number, d: number) {
+        const params = pass.groups[0].buffer(0).words;
+        const x = params[12], y = params[13], z = params[14];
+        const width = Math.min(w, a.width - x), height = Math.min(h, a.height - y);
+        const depth = Math.min(d, a.depthOrArrayLayers - z);
+        if (width <= 0 || height <= 0 || depth <= 0) return;
         const gl = this.#images.gl;
         if (!this.#targets.length) {
             for (const { format } of [a, b, b, b]) {
@@ -105,10 +110,6 @@ export class Volume {
             a.source = new Source(this.#strips, a.height, 0);
             b.source = new Source(this.#strips, a.height, 1);
         }
-        const params = pass.groups[0].buffer(0).words;
-        const x = params[12], y = params[13], z = params[14];
-        const width = Math.min(w, a.width - x), height = Math.min(h, a.height - y);
-        const depth = Math.min(d, a.depthOrArrayLayers - z);
         const planes = this.#pool[this.#strips.length] ??= this.#targets.map((_, i) => ({
             data: gl.createBuffer(), capacity: 0,
             bytes: i ? 4 : this.#half ? 8 : 16,
