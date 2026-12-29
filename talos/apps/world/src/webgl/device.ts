@@ -138,6 +138,9 @@ class Device {
     }
 
     readonly queue = {
+        // Transfers consume the supplied view immediately. A mapped staging
+        // buffer would add a second copy in JS before the same GL call.
+        directUploads: true,
         writeBuffer: (buffer: Buffer, offset: number, data: Bytes, start?: number, size?: number) =>
             buffer.write(offset, bytes(data, start, size)),
         writeTexture: (dst: Copy, data: Bytes, layout: GPUTexelCopyBufferLayout, size: GPUExtent3D) =>

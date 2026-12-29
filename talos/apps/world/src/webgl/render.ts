@@ -130,6 +130,7 @@ export class Pipeline {
     readonly descriptor: GPURenderPipelineDescriptor;
     readonly targets;
     readonly attributes: Attribute[];
+    readonly arrays = new WeakMap<Buffer, WeakMap<Buffer, WebGLVertexArrayObject>>();
     readonly instanced: boolean;
     readonly split?: ReturnType<typeof splitTargets>;
     readonly rain?: () => Rain;
@@ -179,6 +180,8 @@ export class Raster {
     readonly packed?: GBuffer;
     readonly indexed: OES_draw_buffers_indexed | null;
     readonly #vao: WebGLVertexArrayObject;
+    #paged = false;
+    #indices?: WebGLBuffer;
     readonly #sources: WebGLBuffer[] = [];
     readonly #formats: Attribute[] = [];
     readonly #offsets: number[] = [];
@@ -221,6 +224,7 @@ export class Raster {
     begin() {
         const gl = this.gl;
         this.#previous = undefined;
+        this.#paged = false;
         gl.bindVertexArray(this.#vao);
         gl.disable(gl.SCISSOR_TEST);
         gl.colorMask(true, true, true, true);
@@ -258,8 +262,51 @@ export class Raster {
         this.#previous = pipeline;
     }
 
-    vertices(pipeline: Pipeline, sources: Buffer[], offsets: number[], base: number, first: number) {
+    vertices(pipeline: Pipeline, sources: Buffer[], offsets: number[], base: number, first: number, indices?: Buffer) {
         const gl = this.gl;
+        const positions = sources[0];
+        if (base === 0 && !pipeline.instanced && positions?.page && indices?.page && pipeline.attributes.length) {
+            // The position page owns one immutable set of companion streams.
+            // A VAO also references its element buffer, so either page can
+            // retire it. Standalone geometry keeps the shared mutable VAO.
+            let pages = pipeline.arrays.get(positions);
+            if (!pages) {
+                pages = new WeakMap<Buffer, WebGLVertexArrayObject>();
+                pipeline.arrays.set(positions, pages);
+            }
+            const bound = pages.get(indices);
+            this.#paged = true;
+            if (bound) {
+                gl.bindVertexArray(bound);
+                return;
+            }
+            const vao = gl.createVertexArray();
+            pages.set(indices, vao);
+            gl.bindVertexArray(vao);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices.gpu!);
+            for (const attr of pipeline.attributes) {
+                gl.enableVertexAttribArray(attr.location);
+                gl.bindBuffer(gl.ARRAY_BUFFER, sources[attr.slot].gpu!);
+                gl.vertexAttribPointer(attr.location, attr.width, attr.type, attr.normalized, attr.stride, offsets[attr.slot] + attr.offset);
+            }
+            const release = () => {
+                positions.page!.delete(release);
+                indices.page!.delete(release);
+                pages.delete(indices);
+                gl.deleteVertexArray(vao);
+            };
+            positions.page.add(release);
+            indices.page.add(release);
+            return;
+        }
+        if (this.#paged) {
+            gl.bindVertexArray(this.#vao);
+            this.#paged = false;
+        }
+        if (indices && this.#indices !== indices.gpu) {
+            this.#indices = indices.gpu;
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices.gpu!);
+        }
         let mask = 0, divisors = 0;
         for (const attr of pipeline.attributes) {
             const { location } = attr;
@@ -347,6 +394,7 @@ export class Pass extends Bindings {
     readonly #vertices: Buffer[] = [];
     readonly #offsets: number[] = [];
     #indexType = 0;
+    #indices?: Buffer;
     #indexOffset = 0;
     #pipeline!: Pipeline;
     #dirty = true;
@@ -412,7 +460,8 @@ export class Pass extends Bindings {
 
     setIndexBuffer(buffer: Buffer, format: GPUIndexFormat, offset = 0) {
         const gl = this.#gl;
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer.gpu!);
+        if (this.#indices !== buffer) this.#lastBase = NaN;
+        this.#indices = buffer;
         this.#indexType = format === 'uint16' ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
         this.#indexOffset = offset;
     }
@@ -433,7 +482,7 @@ export class Pass extends Bindings {
         if (this.#lastBase === base && (!pipeline.instanced || this.#lastFirst === first)) return;
         this.#lastBase = base;
         this.#lastFirst = first;
-        this.#raster.vertices(pipeline, this.#vertices, this.#offsets, base, first);
+        this.#raster.vertices(pipeline, this.#vertices, this.#offsets, base, first, this.#indices);
     }
 
     #split(draw: () => void) {

@@ -335,6 +335,9 @@ export class Images {
                 const from = i * stride + j * step;
                 raw.set(source.subarray(from, from + row), (i * rows + j) * row);
             }
+        } else if (format && type !== gl.UNSIGNED_BYTE && raw.byteOffset % (type === gl.HALF_FLOAT ? 2 : 4)) {
+            // The decoded view may start at an unaligned blob offset.
+            raw = raw.slice();
         }
         this.edit(image.target, texture);
         // Compressed and RGB9_E5 levels cannot be attached to a framebuffer.
