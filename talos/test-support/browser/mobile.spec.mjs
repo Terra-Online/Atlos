@@ -67,10 +67,28 @@ test.describe('Mobile Safari with floating toolbars', () => {
         await handle.tap();
         await expect(drawer).toHaveAttribute('data-snap', '2');
         expect((await bounds(drawer)).bottom).toBeCloseTo(frame.bottom, 0);
+        await expect(page.locator('[data-guide="layer-main-toggle"]')).toBeHidden();
         const scroller = drawer.locator('[data-sidebar-scroll]');
+        expect((await bounds(scroller)).bottom).toBeCloseTo(height, 0);
         await scroller.evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }));
         const footer = scroller.getByRole('link', { name: 'GitHub' });
         await expect.poll(async () => (await bounds(footer)).bottom).toBeLessThanOrEqual(height);
+    });
+
+    test('TEST-BROWSER-MOBILE-MAP-003 account sheets fit each form and keep the last link reachable', async ({ page }) => {
+        await page.goto('/');
+        await page.locator('[data-guide="headbar"] button').first().tap();
+        await page.locator('[data-guide="auth"]').tap();
+        const dialog = page.getByRole('dialog').filter({ has: page.locator('#access-email') });
+        const terms = dialog.getByRole('link', { name: 'Terms of Service' });
+        await expect(terms).toBeInViewport({ ratio: 1 });
+        const registerHeight = await dialog.evaluate(node => node.offsetHeight);
+        await dialog.getByRole('button', { name: 'Sign in here.' }).tap();
+        await expect.poll(() => dialog.evaluate(node => node.offsetHeight)).toBeLessThan(registerHeight);
+        await page.setViewportSize({ width: 390, height: 390 });
+        await terms.scrollIntoViewIfNeeded();
+        await expect(terms).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
     });
 });
 

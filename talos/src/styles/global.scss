@@ -103,7 +103,8 @@ body,
 
     // Let Safari bring the focused field above the keyboard. Stop at the
     // bottom of the UI so the extra map pixels don't push the field higher.
-    &:has(:focus:read-write) {
+    // A fitted modal already resizes its own scroller above the keyboard.
+    &:has(:focus:read-write):not(:has([data-fit-content]:focus-within)) {
         --map-bottom-bleed: 0px;
         scroll-snap-type: none;
     }

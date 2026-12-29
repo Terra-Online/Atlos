@@ -158,6 +158,8 @@ export const useMobileGuideSteps = (map?: L.Map) => {
             content: parse(t('guide.regionSwitch')),
             placement: 'right',
             disableBeacon: true,
+            // Help can start with the drawer covering the map controls.
+            onBefore: () => setDrawerSnapIndex(0),
             onNext: () => {
                 setForceLayerSubOpen(false);
                 setForceRegionSubOpen(true);

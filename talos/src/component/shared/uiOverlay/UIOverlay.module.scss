@@ -173,6 +173,21 @@
    } 
 }
 
+// Keep the switchers clear of the locator. The fully open drawer leaves
+// room for the header alone, and a half-open drawer fits two short columns.
+:root[data-safari-map] .uiOverlay.mobile .switchArea {
+    &[data-snap="1"] {
+        top: 5.25rem;
+        transform: none;
+        flex-direction: row;
+        align-items: flex-start;
+
+        > :has([data-state='open']) { z-index: 901; }
+    }
+
+    &[data-snap="2"] { visibility: hidden; }
+}
+
 @media (orientation: landscape) {
     .compactLayerSwitchArea {
         left: max(1rem, env(safe-area-inset-left));

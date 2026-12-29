@@ -103,9 +103,10 @@
     // Keep both floating stops intact. During the last fifth of expansion,
     // extend only the lower edge so the handle stays under the user's finger.
     :root[data-safari-map] & {
-        --drawer-bleed: max(0px, var(--map-bleed) * (1 - 5 * var(--inset-progress)));
+        --drawer-bleed: max(0px, var(--map-bottom-bleed) * (1 - 5 * var(--inset-progress)));
 
         margin-bottom: calc(-1 * var(--drawer-bleed));
+        padding-bottom: var(--drawer-bleed);
     }
 
     .content {
