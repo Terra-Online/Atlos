@@ -13,6 +13,11 @@ import { Shader } from './shader.ts';
 import { Images, sampler, extent, type Copy, type Texture } from './texture.ts';
 
 type GL = WebGL2RenderingContext;
+// Not yet in all versions of lib.dom.
+interface ProvokingVertex {
+    readonly FIRST_VERTEX_CONVENTION_WEBGL: GLenum;
+    provokingVertexWEBGL(mode: GLenum): void;
+}
 type Transfer = GPUTexelCopyBufferLayout & { buffer: Buffer };
 
 // World writes each draw's inputs before encoding it. WebGL records those
@@ -104,11 +109,15 @@ class Device {
             this.features.add('texture-compression-bc');
         this.features.add('depth32float-stencil8');
         this.features.add('rg11b10ufloat-renderable');
+        // WGSL defaults to the first vertex for flat varyings. Matching
+        // that convention also avoids index rewriting on ANGLE Metal.
+        const flat = gl.getExtension('WEBGL_provoking_vertex') as ProvokingVertex | null;
+        flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
         if (gl.getExtension('OES_texture_float_linear')) this.features.add('float32-filterable');
         this.#anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
         this.images = new Images(gl, maxTextureDimension3D < 390);
-        this.timeline = new Timeline(gl);
         this.programs = new Programs(this.images, new Tables(gl));
+        this.timeline = new Timeline(this.programs);
         this.raster = new Raster(this.programs);
         this.limits = {
             maxBufferSize: 256 * 1024 * 1024,
@@ -142,6 +151,7 @@ class Device {
             gl.disable(gl.SCISSOR_TEST);
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+            this.timeline.present();
             gl.blitFramebuffer(0, 0, width, height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
             this.#present = false;
         },
@@ -213,7 +223,8 @@ class Device {
     destroy() {
         if (this.timeline.stopped) return;
         this.canvas.removeEventListener('webglcontextlost', this.#onLoss);
-        this.timeline.stopped = this.programs.stopped = true;
+        this.timeline.stop();
+        this.programs.stopped = true;
         this.#end.resolve({ reason: 'destroyed', message: 'World viewer closed' });
         this.gl.getExtension('WEBGL_lose_context')?.loseContext();
     }

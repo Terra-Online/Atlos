@@ -7,6 +7,7 @@ import lines from '../route-lines.wgsl?raw';
 import { Shader } from './shader';
 import { fragmentKernel } from './kernel-shader';
 import { reduceMips } from './readback';
+import { packedWidth, unpack, type Rect } from './feedback-data';
 import { dryLighting, waterLighting } from './lighting';
 import { foldIrradiance } from './irradiance';
 
@@ -88,4 +89,25 @@ it('replaces mip feedback atomics with unsigned records and folds repeated sampl
     // Two material slots followed by the terrain bitset. Ignore a stale third slot.
     reduceMips(Uint32Array.of(0x830e0001, 0x86040001, 0x81020002, 1, 33, 0), result, 2);
     expect([...result]).toEqual([0, 0, 8, 7, 1, 1]);
+});
+
+it('decodes stacked feedback without losing flag bits, and rejects a damaged row', () => {
+    // A 1261-pixel surface produces 631 records per half-resolution row.
+    expect(packedWidth(631)).toBeLessThanOrEqual(1261);
+    const rects: Rect[] = [[4, 1], [2, 1]];
+    const layout = { offset: 8, stride: 48 };
+    const pixels = new Uint8Array(104);
+    // Bottom-up BGRA with a separate marker on either side of each row.
+    pixels.set([
+        165, 238, 17, 255, 3, 2, 1, 255, 6, 5, 132, 255, 9, 8, 7, 255, 255, 11, 10, 255,
+        13, 12, 0, 255, 0, 0, 14, 255, 0, 0, 0, 255, 0, 0, 0, 255, 90, 17, 238, 255,
+    ], layout.offset + layout.stride);
+    pixels.set([
+        165, 225, 30, 255, 0, 0, 7, 255, 4, 2, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 90, 30, 225, 255,
+    ], layout.offset);
+    const [mips, weights] = unpack(pixels, layout, false, rects);
+    expect([...mips]).toEqual([0x84030201, 0x08070605, 0xff0b0a09, 0x0e0d0c00]);
+    expect([...weights]).toEqual([7, 1026]);
+    pixels[layout.offset + 20] ^= 1;
+    expect(() => unpack(pixels, layout, false, rects)).toThrow();
 });
