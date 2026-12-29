@@ -23,6 +23,13 @@
 @mixin map-surface {
     background-color: var(--map-bg);
 
+    // Grow the actual renderer equally on both sides to keep its camera
+    // center aligned with the center of the controls.
+    :root[data-safari-map] & {
+        inset-block: calc(-1 * var(--map-bleed));
+        height: auto;
+    }
+
     &::before {
         content: '';
         position: absolute;

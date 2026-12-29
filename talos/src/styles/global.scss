@@ -71,6 +71,44 @@ body,
     }
 }
 
+// Safari paints the document under its bars, but clips fixed layers to the
+// viewport. Keep the controls at 100dvh and snap that box into view on load.
+:root[data-safari-map] {
+    // Allow for the collapsed bar (~58px) plus the toolbar's travel. The
+    // safe-area insets can both be zero even with the toolbar fully visible.
+    --map-bleed: min(160px, 60px + 100lvh - 100svh);
+    --map-bottom-bleed: var(--map-bleed);
+
+    overflow: hidden;
+    scroll-snap-type: y mandatory;
+    scroll-behavior: auto;
+
+    body {
+        height: auto;
+        // A modal locks body overflow, which would isolate a snap target
+        // inside it. Snap the body itself, excluding the two painted margins.
+        scroll-snap-align: start;
+        scroll-margin-block: calc(-1 * var(--map-bleed));
+    }
+
+    #root {
+        height: auto;
+        padding-block: var(--map-bleed) var(--map-bottom-bleed);
+        overflow: clip;
+    }
+
+    .app {
+        overflow: visible;
+    }
+
+    // Let Safari bring the focused field above the keyboard. Stop at the
+    // bottom of the UI so the extra map pixels don't push the field higher.
+    &:has(:focus:read-write) {
+        --map-bottom-bleed: 0px;
+        scroll-snap-type: none;
+    }
+}
+
 * {
     overscroll-behavior: none;
     transform-origin: center;

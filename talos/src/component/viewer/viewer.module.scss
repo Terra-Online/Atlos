@@ -1,6 +1,7 @@
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 @use '@/styles/size.scss' as *;
+@use '@/styles/backdrop' as *;
 
 :root, :root[data-theme='light'] {
     --viewer-bg: #{$light-1};
@@ -31,8 +32,7 @@
 }
 
 .viewerOverlay {
-    position: fixed;
-    inset: 0;
+    @include viewport-backdrop;
     background: rgba($black-0, 0.6);
     z-index: 1000;
     display: flex;

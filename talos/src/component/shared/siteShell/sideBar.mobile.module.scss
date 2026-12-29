@@ -248,7 +248,9 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     container: sidebar / inline-size;
     display: flex;
     flex-direction: column;
-    padding: 0 1rem 2rem;
+    // Content can pass under Safari's toolbar, but the last row must scroll clear of it.
+    padding: 0 1rem calc(2rem + var(--drawer-bleed, 0px));
+    scroll-padding-bottom: var(--drawer-bleed, 0px);
     gap: 0.5rem;
     overflow-x: hidden;
     overflow-y: auto;

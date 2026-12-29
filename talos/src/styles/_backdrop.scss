@@ -1,0 +1,15 @@
+// Body portals must shade the entire document behind Safari's floating bars.
+// Keep the flex content box at viewport height so the dialog stays centered.
+@mixin viewport-backdrop {
+    position: fixed;
+    inset: 0;
+
+    :root[data-safari-map] & {
+        position: absolute;
+        bottom: auto;
+        box-sizing: content-box;
+        height: 100dvh;
+        padding-block: var(--map-bleed) var(--map-bottom-bleed);
+        overflow: clip;
+    }
+}

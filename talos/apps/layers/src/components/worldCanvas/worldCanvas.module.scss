@@ -3,7 +3,7 @@
 
 .worldLoading {
     position: absolute;
-    top: 4.6rem;
+    top: calc(4.6rem + var(--map-bleed, 0px));
     left: 50%;
     translate: -50% 0;
     padding: .25rem .6rem;

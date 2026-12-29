@@ -308,6 +308,11 @@
       inset 0 0 0 0 var(--auth-text);
     transition: box-shadow 180ms ease;
 
+    // Safari otherwise auto-zooms on focus and leaves the map cropped on close.
+    :root[data-safari-map] & {
+      font-size: max(1rem, 16px);
+    }
+
     &:hover {
       box-shadow:
         0 1.5px 0 0 var(--auth-text),

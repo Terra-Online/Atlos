@@ -9,6 +9,11 @@
     width: 100%; /* Default full screen */
     height: 100%;
     pointer-events: none;
+    // Drawer motion can push the region switch past the top of the viewport.
+    :root[data-safari-map] & {
+        overflow: clip;
+    }
+
     // Only left-anchored controls move. Animating this viewport's width forces
     // every overlay descendant through layout during the map's camera animation.
     &.sidebarOpen {

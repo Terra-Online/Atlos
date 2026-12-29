@@ -8,6 +8,7 @@ import ReleaseBanner from './component/banner/releaseBanner';
 
 import { fontLoader } from './locale/fontLoader.ts';
 import { initTheme } from '@/platform/theme';
+import { hasSafariEdgeEffect } from '@/platform/browser';
 import { i18nInitPromise, preloadMapFonts } from '@/locale';
 import { loadDevTools } from '@/devtools/loadDevTool';
 import { applyUrlParams, resolveInitialRegion, parseUrlState } from '@/services/routing';
@@ -35,6 +36,10 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     const banner = root && <ReleaseBanner entry={defaultView === 'layers' ? '/layer/' : '/'} />;
     root?.render(<>{banner}</>);
     const renderMap = (page: ReactElement) => {
+        // Regional landing pages have a scrollable article after the map.
+        if (!document.getElementById('region-summary') && hasSafariEdgeEffect()) {
+            document.documentElement.setAttribute('data-safari-map', '');
+        }
         if (root) root.render(<>{banner}{page}</>);
         else createRoot(rootElement).render(page);
     };
