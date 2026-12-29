@@ -89,7 +89,7 @@ export async function build(participant: Participant, timeoutMs: number) {
 }
 
 export interface Experiment {
-  kind: Workload;
+  kind: Workload | 'reference';
   seed: string;
   selection?: Selection;
   budgetMs: number;
@@ -100,6 +100,7 @@ export type TrialRow = {
   key: string;
   group: Task['group'];
   mechanism?: Task['mechanism'];
+  unavailable?: Task['unavailable'];
 } & (
   | RecordOfTrial
   | { status: 'unavailable' | 'not-dispatched' | 'preparation-failed'; reason: string }
@@ -116,7 +117,8 @@ export async function run(
   opts: {
     onPlan?: (task: Task, plan: Plan, cost: number) => void;
     warmup?: Task;
-    progress?: (row: TrialRow, index: number) => void;
+    frozen?: string;
+    progress?: (row: TrialRow, index: number) => void | Promise<void>;
     until?: number;
   } = {},
 ) {
@@ -156,6 +158,7 @@ export async function run(
         key: env.key(task),
         group: task.group,
         mechanism: task.mechanism,
+        unavailable: task.unavailable,
       };
       let row: TrialRow;
       if (task.unavailable)
@@ -193,13 +196,14 @@ export async function run(
         if (cache === 'cold') await worker?.close();
       }
       rows.push(row);
-      opts.progress?.(row, index);
+      await opts.progress?.(row, index);
     }
   } finally {
     await worker?.close();
   }
   return {
     settings,
+    frozen: opts.frozen,
     revision: env.revision,
     solver: participant.module,
     options: participant.config.options,

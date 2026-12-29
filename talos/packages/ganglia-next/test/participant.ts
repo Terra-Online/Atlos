@@ -6,7 +6,7 @@ export default {
   async load(config) {
     if (config.options?.broken) throw new Error('index unavailable');
     if (
-      config.catalog.targets.length !== 1 ||
+      !config.catalog.targets.length ||
       'query' in config ||
       'seed' in config ||
       'reference' in config

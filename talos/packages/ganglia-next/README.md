@@ -118,7 +118,7 @@ Lead with completion at one second, quality within 10% at one second, and refere
 
 ## Developing a solver
 
-Implement preparation, query handling, plan publication and cancellation through a solver adapter. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
+Export an `Adapter` from [the solver contract](src/solver.ts) as the default export of a TypeScript module and pass its path to `--solver`. The optional `build` method receives a map, a movement profile, a directory and the full offline catalog. It runs in a separate process. The `load` method opens a solver with `solve` and `close`. For each request, `solve` receives the query, scenario conditions, a monotonic deadline and an abort signal. Apply the conditions to local geometry with `snapshot`. Send complete controls with `publish`. Use `partial` for diagnostic progress. Return once the search is exhausted or cancelled. Solvers can call `advance` for prefix validation and `execute` for a complete plan. Only complete plans can score. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
 
 ### What to run
 
@@ -142,10 +142,15 @@ Measure the old solver under the new rules first. Then compare both solvers unde
 
 ## Quick start
 
-Proposed commands from the package directory, with the local map data configured for benchmark runs.
+Run from this package with Node 24.12 or newer, pnpm and a Rust toolchain supporting edition 2024. The fixed suite needs no map data. It builds the native module before exercising the two kernel implementations. Use `pnpm check` for formatting, lint, types, the default tests and Rust checks. Use `pnpm stress --seed 1 --count 32768` for the separate randomized experiment.
+
+For real workloads set `GANGLIA_PACK` to the scene pack containing `input-index.json` and `routing/`, `GANGLIA_EXTRACTOR` to the compatible noclip checkout, and `GANGLIA_TRAVEL` to the matching `travel-points.json`. The two maps run separately. `GANGLIA_RUNS` defaults to `.local/runs` inside this package. Store results outside solver index directories. Run `pnpm benchmark --help` for input overrides and experiment options.
 
 ```sh
 pnpm test
+pnpm benchmark --list --workload mechanisms --scene map01
 pnpm benchmark --solver local --workload local-50
 pnpm benchmark --solver indexed --workload collection --sample development --budget-ms 1000
 ```
+
+A run without a reference library measures completion and delivery times only. The harness can export candidate plans with `--evidence`. Use `--freeze` on independent candidates for the selected workload and `--output` for the resulting library. For multi-source generation, register the time limits and sampling order with [the reference builder](bench/reference.ts). Load the frozen library with `--reference` and write a trial ledger with `--output`. The `--compare` option checks a previous ledger against this run's conditions. A request key binds all candidate starts, including locked starts, player state, conditions, movement rules and the scoring implementation. Changing a price or unlocking another start requires fresh validation.

@@ -4,7 +4,9 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import { build, environment, run, dispatched, type Experiment } from '#@/bench/experiment.ts';
-import { save } from '#@/bench/io.ts';
+import { read, save } from '#@/bench/io.ts';
+import { revalidate, freeze, type Candidate, type Library } from '#@/bench/reference.ts';
+import { score, compare } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { selection } from '#@/bench/tasks/workload.ts';
 
@@ -26,6 +28,10 @@ const { values: v } = parseArgs({
     'budget-ms': string,
     'memory-mib': string,
     index: string,
+    reference: string,
+    freeze: string,
+    compare: string,
+    evidence: string,
     output: string,
     limit: string,
     case: string,
@@ -55,6 +61,10 @@ if (v.help) {
   --budget-ms N       per-query budget, default 1000
   --case ID           a single query, with no future queries in the solver process
   --limit N           first N cases
+  --reference FILE    revalidate frozen references before the run
+  --freeze FILE       replay a candidate array and freeze the valid minima into --output
+  --compare FILE      compare this experiment to an earlier compatible run
+  --evidence FILE     write successful controls for independent inspection
   --output FILE       compact JSON, always written outside the index`);
   process.exit(0);
 }
@@ -73,7 +83,11 @@ const solver = v.solver ?? 'local';
 const name = ['indexed', 'local'].includes(solver) ? solver : 'external';
 const index = resolve(v.index ?? join(runs, name, scene));
 const output = v.output && resolve(v.output);
-if (output && (output === index || output.startsWith(index + '/')))
+if (
+  [output, v.evidence && resolve(v.evidence)].some(
+    (f) => f && (f === index || f.startsWith(index + '/')),
+  )
+)
   throw new Error('Keep harness outputs outside the solver index');
 const env = await environment(
   {
@@ -119,7 +133,11 @@ try {
     if (v.case) tasks = tasks.filter((t) => t.id === v.case);
     if (v.limit) tasks = tasks.slice(0, positive.parse(v.limit));
     if (!tasks.length) throw new Error('No matching cases on ' + scene);
-    if (v.list) {
+    if (v.freeze) {
+      if (!output) throw new Error('Choose a frozen library path with --output');
+      const { library, ...summary } = await freeze(env, tasks, await read<Candidate[]>(v.freeze));
+      await emit(library, { ...summary, id: library.id });
+    } else if (v.list) {
       const summary = {
         scene,
         kind,
@@ -142,12 +160,26 @@ try {
         summary,
       );
     } else {
-      const report = await run(env, participant, settings, tasks);
+      const library = v.reference ? await read<Library>(v.reference) : undefined;
+      if (library) await revalidate(env, tasks, library);
+      const plans: Candidate[] = [];
+      const report = await run(env, participant, settings, tasks, {
+        frozen: library?.id,
+        onPlan(task, plan) {
+          if (v.evidence)
+            plans.push({ source: solver, budgetMs: settings.budgetMs, key: env.key(task), plan });
+        },
+      });
+      if (v.evidence) await save(v.evidence, plans);
+      const { curve, controls } = score(report, library);
       const trials = report.rows.filter(dispatched);
       await emit(report, {
         scene,
         kind,
         requests: tasks.length,
+        curve,
+        controls,
+        comparison: v.compare ? compare(await read(v.compare), report, library) : undefined,
         dispatched: trials.length,
         valid: trials.filter((t) => t.best).length,
         errors: report.rows.filter((t) => t.status === 'error' || t.status === 'preparation-failed')
