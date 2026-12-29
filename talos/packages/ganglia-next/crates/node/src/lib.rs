@@ -1,3 +1,5 @@
+mod indexed;
+
 use ganglia_kernel::{
     Rules,
     execute::Request,
