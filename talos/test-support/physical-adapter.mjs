@@ -20,7 +20,7 @@ export async function writePhysicalAdapter(extractor) {
 import {readFileSync as readFixtureResult} from 'node:fs';
 export {physicalResources} from ${JSON.stringify(new URL('../.cache/noclip/packages/extractor/src/game/physical-input.ts', import.meta.url).href)};
 export const preparePhysicalRoute=async(resources,request,context)=>({solve:async(options)=>{
-    const input=${JSON.stringify(join('/private/tmp', 'physical-fixture-'))}+process.pid+'-request.json';
+    const input=${JSON.stringify(join(extractor, 'physical-fixture-'))}+process.pid+'-request.json';
     const output=input+'-output.json';
     await (await import('node:fs/promises')).writeFile(input,JSON.stringify(request));
     const files={...resources,request:input,output};
