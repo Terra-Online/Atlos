@@ -89,13 +89,16 @@ describe('sidebar window geometry', () => {
             expect(f.scroll.scrollTop).toBe(0);
         } finally { f.cleanup(); }
     });
-    it('drops a selector anchor while the search input is focused', () => {
+    it.each(['desktop', 'mobile'])('drops a selector anchor while the %s search input is focused', (layout) => {
         const f = fixture();
         try {
             f.scroll.scrollTop = 1000; f.scroll.dispatchEvent(new Event('scroll'));
             expect(f.store.anchor?.key).toBe('item-40');
             const input = document.createElement('input');
-            input.dataset.searchInput = 'true'; f.scroll.prepend(input); input.focus();
+            input.dataset.searchInput = 'true';
+            const container = layout === 'mobile' ? f.root : f.scroll;
+            container.prepend(input);
+            input.focus();
             f.grid.style.gridTemplateColumns = '70px 70px 70px';
             f.store.measure(true);
             expect(f.scroll.scrollTop).toBe(1000);

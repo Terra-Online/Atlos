@@ -1,5 +1,5 @@
 import { AccountCard, SidebarFooter } from '@/component/shared/siteShell/sideBar.frame';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { animate } from 'motion';
 import { motion, useMotionValue, useMotionValueEvent, useTransform } from 'motion/react';
 import AdaptiveLinearBlur from '@/component/effects/AdaptiveLinearBlur';
@@ -19,6 +19,8 @@ import { useTranslateUI } from '@/locale';
 import { useFilter, useMarkerStore } from '@/store/marker';
 import { useTriggerCluster, useTriggerBoundary, useTriggerlabelName, useSetTriggerCluster, useSetTriggerBoundary, useSetTriggerlabelName, useSetMobileDrawerSnapIndex, useMobileDrawerSnapIndex, useUiPrefsHydrated } from '@/store/uiPrefs';
 import { useAppViewport } from '@/platform/device';
+import { useAppDocument } from '@/platform/pictureInPicture';
+import { useScrollEdges } from '@/lib/dom/useScrollEdges';
 import { useDividerDrag } from './useDividerDrag';
 import { useSidebarPreparation } from './useSidebarPreparation';
 
@@ -51,15 +53,14 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
 
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const topRowRef = useRef<HTMLDivElement>(null);
-  const [isScrolledTop, setIsScrolledTop] = useState(true);
-  const [isScrolledBottom, setIsScrolledBottom] = useState(false);
   const [hasOpened, setHasOpened] = useState(() => (drawerSnapIndex ?? 0) > 0);
   const [topRowWidth, setTopRowWidth] = useState(0);
   const [topRowHeight, setTopRowHeight] = useState(0);
   const [topRowBaseHeight, setTopRowBaseHeight] = useState(0);
   const [rightContentWidth, setRightContentWidth] = useState(0);
-  const prevHasSearchQueryRef = useRef(false);
+  const previousQuery = useRef('');
   const hasSearchQuery = searchString.trim().length > 0;
 
   const snap0 = useMemo(() => {
@@ -80,41 +81,34 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
   const lastSnap = snaps.length - 1;
   const currentSnap = uiPrefsHydrated ? Math.min(drawerSnapIndex ?? 0, lastSnap) : 0;
   const previousSnap = useRef(currentSnap);
+  const edges = useScrollEdges({
+    targetRef: contentRef,
+    contentRef: listRef,
+    ownerDocument: useAppDocument(),
+    active: visible && currentSnap > 0,
+  });
+  const showTopBlur = currentSnap > 0 && edges.top;
+  const showBottomBlur = currentSnap > 0 && edges.bottom;
 
   useEffect(() => {
     if (currentSnap > 0) setHasOpened(true);
     if (previousSnap.current === currentSnap) return;
     previousSnap.current = currentSnap;
     if (currentSnap === lastSnap && currentSnap > 0) onToggle(true);
-    if (currentSnap === 0) {
-      onToggle(false);
-      const scroller = contentRef.current;
-      if (scroller?.scrollTop) scroller.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    if (currentSnap === 0) onToggle(false);
   }, [currentSnap, lastSnap, onToggle]);
 
-  // Track scroll position for blur effects
-  useEffect(() => {
-    const scroller = contentRef.current;
-    if (!scroller) return;
-
-    const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = scroller;
-      setIsScrolledTop(scrollTop <= 1);
-      setIsScrolledBottom(scrollTop + clientHeight >= scrollHeight - 1);
-    };
-
-    handleScroll(); // Initial check
-    scroller.addEventListener('scroll', handleScroll, { passive: true });
-    return () => scroller.removeEventListener('scroll', handleScroll);
-  }, []);
+  // A smooth reset can be interrupted when the drawer shrinks during a fling.
+  useLayoutEffect(() => {
+    if (currentSnap === 0 && contentRef.current) contentRef.current.scrollTop = 0;
+  }, [currentSnap]);
 
   useEffect(() => {
-    if (!prevHasSearchQueryRef.current && hasSearchQuery && currentSnap === 0) {
+    if (previousQuery.current !== searchString && hasSearchQuery && currentSnap === 0) {
       setDrawerSnapIndex(Math.min(1, lastSnap));
     }
-    prevHasSearchQueryRef.current = hasSearchQuery;
-  }, [currentSnap, hasSearchQuery, lastSnap, setDrawerSnapIndex]);
+    previousQuery.current = searchString;
+  }, [currentSnap, hasSearchQuery, lastSnap, searchString, setDrawerSnapIndex]);
 
   const hasFilterList = useMemo(
     () => filterList.some((item) => MARKER_TYPE_DICT[item]?.category?.main !== 'files'),
@@ -246,6 +240,7 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
 
   // Focus Search -> occupy full top row and hide filter pane
   const handleSearchFocus = () => {
+    if (hasSearchQuery && currentSnap === 0) setDrawerSnapIndex(Math.min(1, lastSnap));
     if (!hasFilterList) return;
     setSearchExpanded(true);
   };
@@ -260,7 +255,10 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
       ref={rootRef}
       onPointerDownCapture={prepare}
       onFocusCapture={prepare}
-      style={{ '--top-blur-extra': `${topBlurExtraHeight}px` } as React.CSSProperties}
+      style={{
+        '--top-blur-extra': `${topBlurExtraHeight}px`,
+        '--search-row-height': topRowHeight ? `${topRowHeight}px` : '3rem',
+      } as React.CSSProperties}
     >
       {/* Mobile places the whole sidebar into a bottom drawer */}
       <Drawer
@@ -269,14 +267,15 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
         onSnapChange={setDrawerSnapIndex}
       >
         <div
-          className={`${mobileStyles.contentWrapper} ${hasSearchQuery ? mobileStyles.searchMode : ''}`}
+          className={`${mobileStyles.contentWrapper} ${mobileStyles.mapScroll} ${hasSearchQuery ? mobileStyles.searchMode : ''}`}
           data-sidebar-scroll="true"
+          inert={currentSnap === 0}
           ref={contentRef}
         >
-          <div className={mobileStyles.sidebarContent}>
+          <div className={mobileStyles.sidebarContent} ref={listRef}>
             {/* Reserve the fixed control row inside the scrolling layout. The actual
                 controls live outside the masked viewport so alpha masking cannot fade them. */}
-            <div aria-hidden="true" style={{ height: topRowHeight || '3rem', flexShrink: 0 }} />
+            <div aria-hidden="true" style={{ height: 'var(--search-row-height)', flexShrink: 0 }} />
 
             <Detail inline className={mobileStyles.mobileDetail} onPreviewLayer={onPreviewLayer} />
 
@@ -301,12 +300,13 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
             onFocus={handleSearchFocus}
             onClick={handleSearchFocus}
           >
-            <SearchMobile />
+            <SearchMobile collapsed={currentSnap === 0} />
           </motion.div>
           {showDivider && (
             <div
               className={`${mobileStyles.divider} ${atLeftEdge ? mobileStyles.atLeft : ''} ${atRightEdge ? mobileStyles.atRight : ''}`}
               role="separator"
+              data-drawer-drag-ignore="true"
               aria-orientation="vertical"
               onPointerDown={handleDividerPointerDown}
             />
@@ -329,22 +329,23 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
         {/* Top blur: visible when not at snap-0 and not scrolled to top */}
         <AdaptiveLinearBlur
           targetRef={contentRef}
-          visible={currentSnap > 0 && !isScrolledTop}
+          visible={showTopBlur}
           side='top'
           strength={8}
           falloffPercentage={80}
-          className={`${mobileStyles.topBlur} ${currentSnap > 0 && !isScrolledTop ? mobileStyles.visible : ''}`}
+          className={`${mobileStyles.topBlur} ${showTopBlur ? mobileStyles.visible : ''}`}
         />
 
         {/* Bottom blur: visible when not at snap-0 and not scrolled to bottom */}
         <AdaptiveLinearBlur
           targetRef={contentRef}
-          visible={currentSnap > 0 && !isScrolledBottom}
+          visible={showBottomBlur}
           side='bottom'
           strength={2}
           falloffPercentage={100}
-          className={`${mobileStyles.bottomBlur} ${currentSnap > 0 && !isScrolledBottom ? mobileStyles.visible : ''}`}
+          className={`${mobileStyles.bottomBlur} ${showBottomBlur ? mobileStyles.visible : ''}`}
         />
+        <div className={mobileStyles.toolbarShield} data-drawer-drag-ignore="true" aria-hidden="true" />
       </Drawer>
     </div>
     </SidebarWindow>

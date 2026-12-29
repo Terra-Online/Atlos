@@ -267,6 +267,33 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     touch-action: none;
 }
 
+// The map keeps its search row outside the scroller. Contain the footer's
+// stacking order here, including while dragging across the collapsed stop.
+.mapScroll {
+    isolation: isolate;
+    scroll-behavior: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-top: var(--search-row-height);
+
+    :root[data-safari-map] & {
+        padding-bottom: calc(1.25rem + var(--drawer-bleed));
+        scroll-padding-bottom: var(--drawer-bleed);
+    }
+
+    [data-drawer='panel'][data-expanded='false'] & {
+        display: none;
+    }
+}
+
+// Rows remain visible beneath Safari's glass, without accepting taps there.
+.toolbarShield {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--drawer-bleed, 0px);
+    z-index: 21;
+    touch-action: none;
+}
+
 .topRow {
     display: flex;
     align-items: stretch;
@@ -347,9 +374,6 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     width: 100%;
 }
 
-[data-drawer='panel'][data-expanded='false'] .sidebarContent > .filters,
-[data-drawer='panel'][data-expanded='false'] .mobileDetail,
-[data-drawer='panel'][data-expanded='false'] .mobileTriggerBar,
 [data-drawer='panel'][data-expanded='false'] .copyright {
     display: none;
 }

@@ -341,9 +341,11 @@
     --search-result-item-h: 2.65rem;
     --search-result-gap: 0.26rem;
     --search-mask-h: 0.75rem;
+    // Keep the list scrollable below the input on short, half-open drawers.
+    --search-result-shell-h: min(var(--search-result-list-h), max(0px, var(--drawer-size, 100dvh) - 3.5rem));
 
     .searchResultPanel {
-        max-height: var(--search-result-list-h);
+        max-height: var(--search-result-shell-h);
         gap: var(--search-result-gap);
     }
 

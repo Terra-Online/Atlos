@@ -64,7 +64,10 @@ export class WindowStore {
         const scroll = this.scroll;
         // Search owns the viewport while typing; result expansion must not pin
         // a selector below it and scroll the input away. Keep the top pinned too.
-        return !!scroll && scroll.scrollTop > .5 && !scroll.querySelector('[data-search-input]:focus');
+        if (!scroll || scroll.scrollTop <= .5) return false;
+        // The fixed mobile search row is a sibling of the scroller.
+        const active = scroll.ownerDocument.activeElement;
+        return !(active?.matches('[data-search-input]') && scroll.parentElement?.contains(active));
     }
     register(element: HTMLDivElement, items: SelectorItem[], compact: boolean, columns: number) {
         const previous = this.blocks.get(element);

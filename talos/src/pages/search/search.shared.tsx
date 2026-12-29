@@ -17,6 +17,7 @@ import { useFontRegion } from '@/locale/useFontRegion';
 export interface SearchSharedProps {
     width?: number | string;
     mobile?: boolean;
+    collapsed?: boolean;
 }
 
 const REGION_ICON_DICT: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {
@@ -46,7 +47,7 @@ const HighlightText = ({ text, keyword }: { text: string; keyword: string }) => 
     );
 };
 
-const SearchShared: React.FC<SearchSharedProps> = ({ width = '100%', mobile = false }) => {
+const SearchShared: React.FC<SearchSharedProps> = ({ width = '100%', mobile = false, collapsed = false }) => {
     const searchString = useMarkerStore((s) => s.searchString);
     const setSearchString = useMarkerStore((s) => s.setSearchString);
     const activeFilters = useMarkerStore((s) => s.filter);
@@ -59,7 +60,7 @@ const SearchShared: React.FC<SearchSharedProps> = ({ width = '100%', mobile = fa
     }, [setSearchString]);
 
     const hasQuery = normalizedQuery.length > 0;
-    const panelOpen = hasQuery;
+    const panelOpen = hasQuery && !collapsed;
     const resultPanelRef = useRef<HTMLDivElement | null>(null);
     const [maskTopVisible, setMaskTopVisible] = useState(false);
     const [maskBottomVisible, setMaskBottomVisible] = useState(false);
@@ -167,6 +168,8 @@ const SearchShared: React.FC<SearchSharedProps> = ({ width = '100%', mobile = fa
                         <div className={styles.resultDivider} data-open={panelOpen ? 'true' : 'false'} />
                         <div
                             className={styles.searchResultShell}
+                            aria-hidden={!panelOpen}
+                            inert={!panelOpen}
                             ref={panelOpen ? fontRef : undefined}
                             data-loading={loading ? 'true' : 'false'}
                             data-open={panelOpen ? 'true' : 'false'}
