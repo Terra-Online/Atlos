@@ -83,6 +83,7 @@ export const isMac = (): boolean => _isMac;
 
 /** True when running on iOS (iPhone / iPad / iPod). */
 export const isIOS = (): boolean => _isIOS;
+export const isAndroid = (): boolean => getPlatformData() === 'Android' || /\bAndroid\b/i.test(getUserAgent());
 
 /**
  * True on any Apple platform (macOS or iOS) that uses the Meta (⌘) modifier key.

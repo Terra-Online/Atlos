@@ -10,7 +10,7 @@
     height: 100%;
     pointer-events: none;
     // Drawer motion can push the region switch past the top of the viewport.
-    :root[data-safari-map] & {
+    :root[data-mobile-map] & {
         overflow: clip;
     }
 
@@ -175,7 +175,7 @@
 
 // Keep the switchers clear of the locator. The fully open drawer leaves
 // room for the header alone, and a half-open drawer fits two short columns.
-:root[data-safari-map] .uiOverlay.mobile .switchArea {
+:root[data-mobile-map] .uiOverlay.mobile .switchArea {
     &[data-snap="1"] {
         top: calc(4rem + var(--map-safe-top, 0px));
         transform: none;
@@ -186,6 +186,24 @@
     }
 
     &[data-snap="2"] { visibility: hidden; }
+}
+
+:root[data-mobile-map] [data-phone-landscape][data-map-renderer='map'] .uiOverlay.mobile .switchArea {
+    left: var(--phone-left);
+    top: calc(var(--phone-top) + var(--mobile-switch-width) + .5rem);
+    flex-direction: row;
+    align-items: flex-start;
+    visibility: visible;
+    transform: none;
+    > :has([data-state='open']) { z-index: 901; }
+    > [data-heatmap-control] {
+        position: relative;
+        inset: auto;
+    }
+
+    @media (height < 282px) {
+        top: var(--phone-top);
+    }
 }
 
 @media (orientation: landscape) {

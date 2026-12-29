@@ -31,7 +31,7 @@ $mobile-item-gap: 0.4rem;
 $mobile-indicator-height: 0.48rem;
 $switch-padding: 5px;
 
-:root[data-safari-map] {
+:root[data-mobile-map] {
     --mobile-switch-width: calc(#{$mobile-item-height} + #{2 * $switch-padding});
 }
 
@@ -279,8 +279,12 @@ $switch-padding: 5px;
 .regswitch.mobile {
     gap: $mobile-item-gap;
 
+    [data-phone-landscape] & .subregionSwitchContainer {
+        padding-left: .5rem;
+    }
+
     // Once RGN and LYR are side by side, open either picker in the next column.
-    :root[data-safari-map] [data-snap='1'] > &:first-child:has(+ .regswitch) .subregionSwitchContainer {
+    :root[data-mobile-map] :is([data-snap='1'], [data-phone-landscape] [data-layer-fit]) > &:first-child:has(+ .regswitch) .subregionSwitchContainer {
         left: calc(100% + var(--mobile-switch-width) + .5rem);
     }
 

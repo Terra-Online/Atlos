@@ -326,7 +326,7 @@
     transition: box-shadow 180ms ease;
 
     // Safari otherwise auto-zooms on focus and leaves the map cropped on close.
-    :root[data-safari-map] & {
+    :root[data-mobile-map] & {
       font-size: max(1rem, 16px);
     }
 

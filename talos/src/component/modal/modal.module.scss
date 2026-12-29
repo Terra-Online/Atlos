@@ -112,7 +112,7 @@
             height: calc(var(--sheet-height) + var(--modal-inset, 0px));
             // Extend the panel surface beneath Safari, keeping its controls
             // and scrollable content above the toolbar or software keyboard.
-            :root[data-safari-map] & {
+            :root[data-mobile-map] & {
                 --modal-inset: var(--map-bottom-bleed);
                 --modal-space: min(100dvh, var(--modal-viewport, 100dvh));
 

@@ -115,7 +115,7 @@ export default function Modal({
   const scroller = contentRef ?? localContentRef;
   const sheet = size === 'full' && fitContent;
   useLayoutEffect(() => {
-    if (!present || !sheet || !ownerDocument?.documentElement.hasAttribute('data-safari-map')) return;
+    if (!present || !sheet || !ownerDocument?.documentElement.hasAttribute('data-mobile-map')) return;
     const viewport = ownerDocument.defaultView?.visualViewport;
     const dialog = dialogRef.current;
     if (!viewport || !dialog) return;

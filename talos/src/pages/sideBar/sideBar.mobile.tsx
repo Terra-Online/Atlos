@@ -18,7 +18,7 @@ import { MARKER_TYPE_DICT } from '@/data/marker';
 import { useTranslateUI } from '@/locale';
 import { useFilter, useMarkerStore } from '@/store/marker';
 import { useTriggerCluster, useTriggerBoundary, useTriggerlabelName, useSetTriggerCluster, useSetTriggerBoundary, useSetTriggerlabelName, useSetMobileDrawerSnapIndex, useMobileDrawerSnapIndex, useUiPrefsHydrated } from '@/store/uiPrefs';
-import { useAppViewport } from '@/platform/device';
+import { useDevice } from '@/platform/device';
 import { useAppDocument } from '@/platform/pictureInPicture';
 import { useScrollEdges } from '@/lib/dom/useScrollEdges';
 import { useDividerDrag } from './useDividerDrag';
@@ -38,7 +38,7 @@ const TOP_ROW_MIN_SEARCH_PX = 48;
 
 const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clusterDisabled, onPreviewLayer }) => {
   const t = useTranslateUI();
-  const { height: vh } = useAppViewport();
+  const { height: vh, isPhoneLandscape } = useDevice();
   const filterList = useFilter();
   const searchString = useMarkerStore((s) => s.searchString);
   const drawerSnapIndex = useMobileDrawerSnapIndex();
@@ -70,13 +70,14 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
   }, [topRowBaseHeight, topRowHeight]);
 
   const snaps = useMemo(() => {
+    if (isPhoneLandscape) return [snap0, Math.max(Math.round(vh * 0.68) - 16, snap0)];
     const s1 = Math.round(vh * 0.55);
     const s2 = Math.round(vh * 0.85);
     // Ensure ascending order and clamp
     const arr = [snap0, Math.max(snap0, s1), Math.max(snap0, s2)];
     const dedup = Array.from(new Set(arr)).sort((a, b) => a - b);
     return dedup;
-  }, [vh, snap0]);
+  }, [vh, snap0, isPhoneLandscape]);
 
   const lastSnap = snaps.length - 1;
   const currentSnap = uiPrefsHydrated ? Math.min(drawerSnapIndex ?? 0, lastSnap) : 0;

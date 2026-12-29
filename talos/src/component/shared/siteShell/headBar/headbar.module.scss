@@ -336,14 +336,14 @@
 }
 
 // The glass rim and content are separately positioned siblings.
-:root[data-safari-map] :is(.glassShell, .headbarFallback):has(.headbarMobile) {
-    --headbar-top: env(safe-area-inset-top, 0px);
-    --headbar-right: max(.75rem, env(safe-area-inset-right, 0px));
+:root[data-mobile-map] :is(.glassShell, .headbarFallback):has(.headbarMobile) {
+    --headbar-top: var(--phone-top, env(safe-area-inset-top, 0px));
+    --headbar-right: var(--phone-right, max(.75rem, env(safe-area-inset-right, 0px)));
     --headbar-closed-padding: 1px;
     --headbar-open-padding: 8px;
 }
 
-:root[data-safari-map] .headbarFallback:has(.headbarMobile) {
+:root[data-mobile-map] .headbarFallback:has(.headbarMobile) {
     padding: calc(var(--headbar-closed-padding) - 1px);
     border-width: 1px;
 
@@ -352,7 +352,7 @@
     }
 }
 
-:root[data-safari-map] .headbarMobile {
+:root[data-mobile-map] .headbarMobile {
     --headbar-cell: max(44px, var(--mobile-switch-width) - 2 * var(--headbar-closed-padding));
 
     &.collapsed .headbarItem {
