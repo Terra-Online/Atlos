@@ -328,10 +328,35 @@ index 0e3c3a0c..66fa6b9e 100644
  			label: 'empty wetness mask',
  			size: [1, 1],
 diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
-index 6bdeafc5..17d00248 100644
+index 6bdeafc5..80163897 100644
 --- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
 +++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
-@@ -196,6 +196,7 @@ export class ShadowLayerCache {
+@@ -43,6 +43,8 @@ export interface FrameSettings {
+ 	scene: boolean;
+ 	/** the lit image, not a debug view */
+ 	lit: boolean;
++	/** the current view requests baked irradiance cells */
++	irradiance: boolean;
+ 	/** the shadow layers are drawn and sampled */
+ 	shadows: boolean;
+ 	localShadows: boolean;
+@@ -69,6 +71,7 @@ export interface FrameSettings {
+ export const frameSettings = (
+ 	options: {
+ 		debugView: DebugView;
++		irradiance: boolean;
+ 		shadows: boolean;
+ 		localShadows: boolean;
+ 		localLights: boolean;
+@@ -85,6 +88,7 @@ export const frameSettings = (
+ 	return {
+ 		scene,
+ 		lit,
++		irradiance: scene && options.irradiance,
+ 		shadows: scene && lit && options.shadows,
+ 		localShadows: scene && lit && options.shadows && options.localShadows,
+ 		localLights: scene && lit && options.localLights,
+@@ -196,6 +200,7 @@ export class ShadowLayerCache {
  	/** the casters changed since the far layer was drawn, or it must be drawn */
  	#farStale = true;
  	#moving = 0;
@@ -339,7 +364,7 @@ index 6bdeafc5..17d00248 100644
  	/** frames since the far layer was drawn */
  	#farAge = 0;
  	/** each sharp cascade's render matrix when it was last drawn */
-@@ -211,6 +212,12 @@ export class ShadowLayerCache {
+@@ -211,6 +216,12 @@ export class ShadowLayerCache {
  		if (mask & (1 << (SHADOW_LAYERS - 1))) this.#farStale = true;
  	}
  
@@ -352,6 +377,17 @@ index 6bdeafc5..17d00248 100644
  	/** marks the casters changed: a new selection was prepared */
  	invalidate(newTarget = false): void {
  		if (newTarget) this.#farFit.fill(Number.NaN);
+@@ -335,7 +346,9 @@ export const encodeFrame = (
+ 	const sceneFrame = settings.scene ? context.frame : null;
+ 	let draws = 0;
+ 
+-	systems.irradiance.encode(encoder);
++	// A disabled volume has no prepared window. Keep eviction invalidations
++	// until the next prepare, even if another bake reuses the same address.
++	if (settings.irradiance) systems.irradiance.encode(encoder);
+ 	const skinned = settings.scene && meshes.animate(encoder, context.time);
+ 	if (settings.scene) {
+ 		systems.cloth.step(encoder, context.dt, context.wind);
 diff --git a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
 index f5b0ec7a..92207e61 100644
 --- a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
@@ -2588,7 +2624,7 @@ index 70b3ae1a..8ff13d49 100644
  		this.water = new WaterRenderer(this.root, this.pipelines, {
  			frame: layouts.frame,
 diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
-index e093af31..414c534c 100644
+index e093af31..e67e15eb 100644
 --- a/apps/noclip/viewer/src/viewer/traversal.ts
 +++ b/apps/noclip/viewer/src/viewer/traversal.ts
 @@ -70,6 +70,7 @@ export class Traversal {
@@ -2637,6 +2673,15 @@ index e093af31..414c534c 100644
  			this.#renderer.meshes.retestRows();
  			this.#renderer.frame.shadowLayers.markMoving(this.#motionMask);
  			this.#shadowTime = time;
+@@ -290,7 +302,7 @@ export class Traversal {
+ 			water.clear();
+ 		}
+ 		times.span('sky, water');
+-		if (options.irradiance) {
++		if (settings.irradiance) {
+ 			renderer.irradiance.prepare(stream, camera.position, view.planes);
+ 		}
+ 		beginUploadBatch(renderer.device);
 @@ -330,8 +342,7 @@ export class Traversal {
  		if (
  			poseChanged ||
