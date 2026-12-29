@@ -9,6 +9,11 @@
     width: 100%; /* Default full screen */
     height: 100%;
     pointer-events: none;
+    // Drawer motion can push the region switch past the top of the viewport.
+    :root[data-safari-map] & {
+        overflow: clip;
+    }
+
     // Only left-anchored controls move. Animating this viewport's width forces
     // every overlay descendant through layout during the map's camera animation.
     &.sidebarOpen {
@@ -166,6 +171,21 @@
    .switchArea {
         top: max(calc(4.75rem + env(safe-area-inset-top, 0px)), 22%);
    } 
+}
+
+// Keep the switchers clear of the locator. The fully open drawer leaves
+// room for the header alone, and a half-open drawer fits two short columns.
+:root[data-safari-map] .uiOverlay.mobile .switchArea {
+    &[data-snap="1"] {
+        top: 5.25rem;
+        transform: none;
+        flex-direction: row;
+        align-items: flex-start;
+
+        > :has([data-state='open']) { z-index: 901; }
+    }
+
+    &[data-snap="2"] { visibility: hidden; }
 }
 
 @media (orientation: landscape) {

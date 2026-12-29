@@ -1,6 +1,15 @@
 /**
  * Browser capability detection utilities
  */
+import { isIOS } from './platform';
+
+/** Target Safari's floating bars only in top-level mobile browser tabs. */
+export function hasSafariEdgeEffect(): boolean {
+  if (!isIOS() || window.top !== window || !window.matchMedia('(display-mode: browser)').matches) return false;
+  // The iPhone OS token is frozen on recent iOS versions. Use Safari's version.
+  const version = navigator.userAgent.match(/\bVersion\/(\d+)[\d.]* Mobile\/\S+ Safari\//);
+  return Number(version?.[1]) >= 26;
+}
 
 /**
  * Check if the browser supports SVG filters

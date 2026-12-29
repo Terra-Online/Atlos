@@ -58,6 +58,23 @@
   color: var(--auth-text);
   height: 100%;
   justify-content: space-evenly;
+
+  [data-fit-content] & {
+    height: auto;
+    padding-block: 1.5rem .5rem;
+
+    // The empty validation hint and inactive form rows otherwise retain gaps.
+    .prtsRegex[data-removed='true'] {
+      margin: 0;
+      padding: 0;
+    }
+    .inputRow[data-visible='false'] { display: none; }
+    .lowerSection { margin-top: 1.25rem; }
+    .oauthMethods {
+      width: min(72%, 18rem);
+      margin-bottom: 1rem;
+    }
+  }
 }
 
 .emailAuthForm {
@@ -307,6 +324,11 @@
       0 3px 0 0 var(--auth-text),
       inset 0 0 0 0 var(--auth-text);
     transition: box-shadow 180ms ease;
+
+    // Safari otherwise auto-zooms on focus and leaves the map cropped on close.
+    :root[data-safari-map] & {
+      font-size: max(1rem, 16px);
+    }
 
     &:hover {
       box-shadow:

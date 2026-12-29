@@ -20,7 +20,7 @@
     display: flex;
     flex-direction: column;
     width: 100%;
-    height: calc(var(--handle-size, 1rem) + var(--drawer-size, 0px));
+    height: calc(var(--handle-size, 1rem) + var(--drawer-size, 0px) + var(--drawer-bleed, 0px));
     overflow: hidden;
     touch-action: auto;
     pointer-events: none;
@@ -99,6 +99,15 @@
     border-radius: 40px 40px var(--bottom-radius) var(--bottom-radius);
     box-shadow: 0 0 6px rgba($black-1, .25);
     pointer-events: auto;
+
+    // Keep both floating stops intact. During the last fifth of expansion,
+    // extend only the lower edge so the handle stays under the user's finger.
+    :root[data-safari-map] & {
+        --drawer-bleed: max(0px, var(--map-bottom-bleed) * (1 - 5 * var(--inset-progress)));
+
+        margin-bottom: calc(-1 * var(--drawer-bleed));
+        padding-bottom: var(--drawer-bleed);
+    }
 
     .content {
         overflow: visible;

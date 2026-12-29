@@ -34,6 +34,64 @@ test('TEST-BROWSER-MOBILE-MAP-001 search expands the drawer and Enter preserves 
     await attachment(page, testInfo, 'mobile-map-detail');
 });
 
+test.describe('Mobile Safari with floating toolbars', () => {
+    // Exercise the real layout. Playwright does not paint Safari's native bars.
+    test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' });
+
+    test('TEST-BROWSER-MOBILE-MAP-002 the map extends past both edges without displacing the controls', async ({ page }) => {
+        await page.goto('/?r=VL');
+        const map = page.locator('#map');
+        const drawer = page.locator('[data-drawer="panel"]');
+        const handle = drawer.locator('[data-drawer-handle]');
+        await expect(drawer).toHaveAttribute('data-snap', '0');
+        const height = await page.evaluate(() => innerHeight);
+        const bounds = (locator) => locator.evaluate(node => {
+            const { top, bottom } = node.getBoundingClientRect();
+            return { top, bottom };
+        });
+        const frame = await bounds(map);
+        expect(frame.top).toBeLessThan(0);
+        expect(frame.bottom).toBeCloseTo(height - frame.top, 0);
+        expect((await bounds(drawer)).bottom).toBeLessThan(height);
+
+        // The keyboard can scroll the document while a field is focused.
+        const search = drawer.locator('[data-search-input]');
+        await search.focus();
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        await search.blur();
+        await expect.poll(() => bounds(map)).toEqual(frame);
+
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '1');
+        expect((await bounds(drawer)).bottom).toBeLessThan(height);
+        await handle.tap();
+        await expect(drawer).toHaveAttribute('data-snap', '2');
+        expect((await bounds(drawer)).bottom).toBeCloseTo(frame.bottom, 0);
+        await expect(page.locator('[data-guide="layer-main-toggle"]')).toBeHidden();
+        const scroller = drawer.locator('[data-sidebar-scroll]');
+        expect((await bounds(scroller)).bottom).toBeCloseTo(height, 0);
+        await scroller.evaluate(node => node.scrollTo({ top: node.scrollHeight, behavior: 'instant' }));
+        const footer = scroller.getByRole('link', { name: 'GitHub' });
+        await expect.poll(async () => (await bounds(footer)).bottom).toBeLessThanOrEqual(height);
+    });
+
+    test('TEST-BROWSER-MOBILE-MAP-003 account sheets fit each form and keep the last link reachable', async ({ page }) => {
+        await page.goto('/');
+        await page.locator('[data-guide="headbar"] button').first().tap();
+        await page.locator('[data-guide="auth"]').tap();
+        const dialog = page.getByRole('dialog').filter({ has: page.locator('#access-email') });
+        const terms = dialog.getByRole('link', { name: 'Terms of Service' });
+        await expect(terms).toBeInViewport({ ratio: 1 });
+        const registerHeight = await dialog.evaluate(node => node.offsetHeight);
+        await dialog.getByRole('button', { name: 'Sign in here.' }).tap();
+        await expect.poll(() => dialog.evaluate(node => node.offsetHeight)).toBeLessThan(registerHeight);
+        await page.setViewportSize({ width: 390, height: 390 });
+        await terms.scrollIntoViewIfNeeded();
+        await expect(terms).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
+    });
+});
+
 test('TEST-BROWSER-MOBILE-BINDER-001 switching to Rank by touch keeps the drawer expanded and continues the group across two columns', async ({ page }) => {
     await page.addInitScript(() => {
         localStorage.setItem('talos:locale', 'zh-CN');

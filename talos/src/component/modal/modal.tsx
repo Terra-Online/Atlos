@@ -4,7 +4,7 @@ import { useScrollEdges } from '@/lib/dom/useScrollEdges';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { FontScope } from '@/locale/fontLoader';
 import type { TextRun } from '@/locale/fontShards';
-import { memo, useCallback, useId, useRef, type ClipboardEventHandler, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useRef, type ClipboardEventHandler, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './modal.module.scss';
 import { PillButton } from '@/component/button/button';
@@ -27,6 +27,8 @@ export interface ModalProps {
   maskClosable?: boolean;
   showClose?: boolean;
   size?: 's' | 'm' | 'l' | 'full';
+  /** Let a bottom sheet grow with its content up to the full modal's height. */
+  fitContent?: boolean;
   closeOnEsc?: boolean;
   /** Retain the surface through its exit transition. */
   keepMounted?: boolean;
@@ -91,6 +93,7 @@ export default function Modal({
   maskClosable = true,
   showClose = true,
   size = 's',
+  fitContent = false,
   closeOnEsc = true,
   keepMounted = true,
   exitDuration = 325,
@@ -110,6 +113,21 @@ export default function Modal({
   const maskRef = useRef<HTMLDivElement | null>(null);
   const localContentRef = useRef<HTMLDivElement | null>(null);
   const scroller = contentRef ?? localContentRef;
+  const sheet = size === 'full' && fitContent;
+  useLayoutEffect(() => {
+    if (!present || !sheet || !ownerDocument?.documentElement.hasAttribute('data-safari-map')) return;
+    const viewport = ownerDocument.defaultView?.visualViewport;
+    const dialog = dialogRef.current;
+    if (!viewport || !dialog) return;
+    // The software keyboard shrinks the visual viewport but leaves 100dvh intact.
+    const resize = () => dialog.style.setProperty('--modal-viewport', `${viewport.height}px`);
+    resize();
+    viewport.addEventListener('resize', resize);
+    return () => {
+      viewport.removeEventListener('resize', resize);
+      dialog.style.removeProperty('--modal-viewport');
+    };
+  }, [present, sheet, ownerDocument]);
   const titleId = useId();
   const titleText = typeof title === 'string' ? title : '';
   const fontRef = useFontRegion([
@@ -143,6 +161,7 @@ export default function Modal({
         data-font-region="modal"
         className={styles.modalContainer}
         data-size={size}
+        data-fit-content={sheet || undefined}
         data-state={state}
         role="dialog"
         aria-modal="true"

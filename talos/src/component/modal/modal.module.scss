@@ -1,6 +1,7 @@
 @use '../../styles/palette.scss' as *;
 @use '../../styles/curves.scss' as *;
 @use '../../styles/size.scss' as *;
+@use '@/styles/backdrop' as *;
 
 :root, :root[data-theme='light'] {
     --modal-header-bg: #{$grey-1};
@@ -24,8 +25,7 @@
 }
 
 .modalMask {
-    position: fixed;
-    inset: 0;
+    @include viewport-backdrop;
     background: rgba($black-0, 0.6);
     display: flex;
     align-items: center;
@@ -107,7 +107,25 @@
         }
         @media (max-width: $mobile-bp) {
             width: 100%;
-            height: 95dvh;
+            height: calc(95dvh + var(--modal-inset, 0px));
+            // Extend the panel surface beneath Safari, keeping its controls
+            // and scrollable content above the toolbar or software keyboard.
+            :root[data-safari-map] & {
+                --modal-inset: var(--map-bottom-bleed);
+                --modal-space: min(100dvh, var(--modal-viewport, 100dvh));
+
+                border-radius: 1.25rem 1.25rem 0 0;
+                padding-bottom: var(--modal-inset);
+                margin-bottom: calc(100dvh - var(--modal-space) - var(--modal-inset));
+            }
+
+            &[data-fit-content] {
+                height: auto;
+                max-height: calc(min(95dvh, var(--modal-space, 100dvh)) + var(--modal-inset, 0px));
+
+                .modalHeader { flex-shrink: 0; }
+                .modalContent { flex: 0 1 auto; }
+            }
         }
     }
 
@@ -198,7 +216,7 @@
     }
 }
 .bottomBlur {
-    bottom: 0;
+    bottom: var(--modal-inset, 0px);
     transform: translateY(2.5rem);
     &.visible {
         transform: translateY(0);

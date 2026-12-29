@@ -657,6 +657,7 @@ const Access = ({
     <Modal
       open={open}
       size={modalSize}
+      fitContent={isMobile}
       title={modalTitle}
       icon={modalIcon}
       onClose={() => {
