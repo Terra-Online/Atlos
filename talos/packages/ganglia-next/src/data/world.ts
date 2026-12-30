@@ -203,6 +203,7 @@ export async function openWorld({
     source,
     binding,
     inputs,
+    locomotion: movement.sustainedSprint,
     span,
     settings,
     tiles: Object.keys(tiles).map((k) => {

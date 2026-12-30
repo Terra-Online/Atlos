@@ -118,6 +118,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ganglia-indexed"
+version = "0.1.0"
+dependencies = [
+ "ganglia-kernel",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ganglia-kernel"
 version = "0.1.0"
 dependencies = [
@@ -129,6 +138,7 @@ dependencies = [
 name = "ganglia-next-node"
 version = "0.1.0"
 dependencies = [
+ "ganglia-indexed",
  "ganglia-kernel",
  "napi",
  "napi-build",

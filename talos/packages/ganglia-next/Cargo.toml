@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/kernel", "crates/node"]
+members = ["crates/kernel", "crates/indexed", "crates/node"]
 resolver = "3"
 
 [profile.release]

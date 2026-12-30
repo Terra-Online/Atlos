@@ -16,6 +16,8 @@ The kernel has independent TypeScript and Rust implementations. The solver choos
 
 Two solvers illustrate different design choices. **Local** explores physical windows on demand in TypeScript. **Indexed** builds a regional index and searches it in Rust. Neither representation is required of a new solver.
 
+Indexed divides the world into blocks of five by five tiles with overlapping margins. It stores directed motion options, attachment points, cross-block contacts and conditional actions in compressed files. A query loads a bounded set of blocks and propagates alternatives with different arrival costs, energy, boosts and platform contacts. It can try a local repair or a box layout, then refine a verified incumbent. Resource limits, sampling and a finite number of alternatives per vertex can all miss a feasible route. Inspect the reported attachments, connectivity, replay failures and truncation before interpreting a miss.
+
 ## The planning problem
 
 ### World and movement
@@ -148,6 +150,7 @@ For real workloads set `GANGLIA_PACK` to the scene pack containing `input-index.
 pnpm test
 pnpm benchmark --list --workload mechanisms --scene map01
 pnpm benchmark --solver local --workload local-50
+pnpm benchmark --solver indexed --build --scene map02
 pnpm benchmark --solver indexed --workload collection --sample development --budget-ms 1000
 ```
 
