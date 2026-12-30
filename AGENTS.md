@@ -68,34 +68,14 @@ Apply these rules to both code comments and other documentation:
   human or agent may repeat necessary implementation details. State its scope and
   freshness conditions, and update or remove it when it becomes outdated.
 
-## Route Solver Handoff
+## Route planning
 
-Before investigating or changing Ganglia/World route solving, spatial generation,
-action discovery, caching, or solver performance, read the two canonical English
-records in the Ganglia repository:
+Target `feat/ganglia` for solver PRs. Base dependent PRs on their direct prerequisite.
+Record results in the Atlos commit or PR. No separate Ganglia checkout or handoff update is required.
 
-- [Current implementation and open work](../Ganglia/docs/handoff/handoff.md).
-- [Strategy history and testing standards](../Ganglia/docs/handoff/history.md).
-
-The links assume a sibling Ganglia checkout; locate that repository if the workspace
-layout differs. Check the recorded versions against current source and the user's
-latest requirements. Consult implemented, rejected, reverted, and inconclusive
-approaches before repeating work; identify the changed premise for a retry.
-
-Keep both records synchronized with completed solver optimization work, including
-Atlos integration changes. Update `handoff.md` for resulting behavior, code ownership,
-cache/model contracts, and remaining gaps. Update `history.md` for strategies tried,
-their outcomes and reasons, actual input/code bindings, measurements, checks, and
-changed testing standards. Verify an unaffected record remains accurate instead of
-making a cosmetic edit. Keep both records in English; do not add another numbered
-handoff or duplicate their status elsewhere. Historical test results do not count
-as validation of a new change. Follow the focused testing standards in `history.md`
-alongside the required checks below.
-
-## Working on Route Solver (Ganglia)
-
-For Ganglia solver work, follow [the package rules](talos/packages/ganglia/AGENTS.md).
-For World integration, start at [the World guide](talos/docs/world.md).
+- Develop new solvers, movement models and benchmarks in [Ganglia Next](talos/packages/ganglia-next/README.md#what-to-run). Its checks suffice when only Next changes, even when it reads shared inputs.
+- Follow the [v1/v2 checks](talos/packages/ganglia/AGENTS.md) when maintaining `talos/packages/ganglia`. Check both packages when shared behavior changes.
+- For map integration, follow the [World guide](talos/docs/world.md).
 
 ## Testing and Validation
 

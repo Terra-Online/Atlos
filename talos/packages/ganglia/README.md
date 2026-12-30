@@ -1,8 +1,10 @@
 # Ganglia
 
-Ganglia is an experimental route solver for Open Endfield Map. Atlos owns game-data
-adaptation and visualization; Ganglia owns route feasibility, search and movement
-scheduling.
+**Ganglia v1 and v2 are being phased out.** Develop new solvers, movement models
+and benchmarks in [Ganglia Next](../ganglia-next/README.md).
+
+We maintain this package for World's route planner and for the scene loaders,
+geometry utilities and benchmark inputs that Ganglia Next reuses.
 
 **License notice:** current project-owned releases use the custom [Ganglia Source-Available
 License](LICENSE), which excludes zmdmap.com, fz.wiki and the related operators and projects
@@ -44,12 +46,6 @@ integration patches.
 
 ## Development
 
-Install from the Talos workspace with its pinned package manager.
-
-```bash
-pnpm check
-```
-
-For benchmark commands, input bindings and acceptance gates, read
-[AGENTS.md](AGENTS.md). Keep private data and generated evidence in Atlos's ignored
-root `.local/`, or select verified external inputs explicitly.
+Install dependencies from the Talos workspace. Follow the [v1/v2 checks](AGENTS.md)
+for the implementation you change. Keep private inputs and reports in the
+repository's ignored `.local/` directory or a verified external location.

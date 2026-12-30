@@ -1,8 +1,19 @@
 # Ganglia Next
 
-Ganglia Next is a framework for real-time motion planning in a known game world. Given a set of available starts and a goal, **find the fastest executable trip you can deliver before the player has to stop waiting**.
+Ganglia Next is the framework for developing and evaluating new real-time motion planners in Atlos. Given a known world, a set of available starts and a goal, **find the fastest executable trip you can deliver before the player has to stop waiting**.
 
 Two clocks matter. The player might wait 200 milliseconds for a plan that takes 18 seconds to execute. A solver that spends another 500 milliseconds searching might find a 12-second trip from a more distant teleport. We measure both answers at the time they arrive.
+
+## Quick start
+
+Use Node 26, the workspace's pinned pnpm and a Rust toolchain supporting edition 2024. After installing the Talos workspace, run from the Atlos root.
+
+```sh
+cd talos/packages/ganglia-next
+pnpm check
+```
+
+This builds the native module and runs the fixed suite without game data. See [what to run](#what-to-run) for a change or [real-map runs](#real-map-runs) for benchmarks.
 
 ## Who decides what?
 
@@ -10,13 +21,12 @@ Two clocks matter. The player might wait 200 milliseconds for a plan that takes 
 | --- | --- | --- |
 | **Kernel** | Execute controls under a specified movement model | Can the character clear this ledge with the remaining stamina? |
 | **Solver** | Discover, combine and improve plans | Is it worth searching for a drop from the upper floor? |
-| **Harness** | Supply inputs, enforce the experiment protocol, time deliveries and independently score plans | Did the caller receive a legal plan within one second? |
+| **Harness** | Supply requests, time deliveries and independently score plans | Did the caller receive a legal plan within one second? |
 
-The kernel has independent TypeScript and Rust implementations. The solver chooses which implementation to query during search. The harness fixes one implementation for scoring every entrant in a run, initially Rust. A disagreement between implementations is resolved against the movement rules and a reproducible example.
+The kernel has independent TypeScript and Rust implementations. A solver chooses its search backend. The harness fixes one scoring backend for all entrants, initially Rust. Resolve disagreements by replaying the same controls against the movement rules.
 
-Two solvers illustrate different design choices. **Local** explores physical windows on demand in TypeScript. **Indexed** builds a regional index and searches it in Rust. Neither representation is required of a new solver.
-
-Indexed divides the world into blocks of five by five tiles with overlapping margins. It stores directed motion options, attachment points, cross-block contacts and conditional actions in compressed files. A query loads a bounded set of blocks and propagates alternatives with different arrival costs, energy, boosts and platform contacts. It can try a local repair or a box layout, then refine a verified incumbent. Resource limits, sampling and a finite number of alternatives per vertex can all miss a feasible route. Inspect the reported attachments, connectivity, replay failures and truncation before interpreting a miss.
+- [Indexed](src/indexed/index.ts) builds compressed districts with overlapping margins. Its Rust search loads a bounded corridor and considers different costs, resources and platform contacts at each vertex. Limited coverage or pruning can hide a connection.
+- [Local](src/local/index.ts) builds corridors on demand in TypeScript. It explores from verified contacts and can replay a prefix in a wider window. It has no persistent index. Its window and expansion limits can miss a distant shortcut. The default kernel is TypeScript. Use `--options '{"backend":"rust"}'` for batched calls or `rust-single` for individual calls.
 
 ## The planning problem
 
@@ -67,9 +77,9 @@ A solver consists of optional preparation $I=P(W,\theta;B_{\mathrm{off}})$ and a
 | Selected goal, actual unlocks, start costs and initial player state | Hidden | Available for this query |
 | Future requests, hidden generation seeds and reference plans | Hidden | Hidden |
 
-Preparation may build spatial indexes, movement connections, shortcuts or a reverse search tree for every known collectible. The harness permits target-specific indexes. Declare what they store and how the online query uses them. Do not precompute a table of complete request answers or replay a cache of completed queries.
+Preparation may build shortcuts or a reverse search tree for every known collectible. Declare what the index stores and how online search uses it. Do not precompute a table of complete request answers or replay a cache of completed queries.
 
-Report preparation time, peak memory, persistent bytes and loading time. Measure online latency and memory separately. Declare the machine, worker count, cache conditions and resource limits. Expensive preparation is a visible trade-off.
+Report preparation time, peak memory, persistent bytes and loading time. Measure online latency and memory separately. Declare the machine, worker count, cache conditions and resource limits.
 
 To test generalization, freeze the index before revealing **unseen queries**. These can vary the starting pose, available teleports, resources or goal region. Report them separately from ordinary collection. Choosing another item from the known catalog alone does not test an unseen destination.
 
@@ -118,23 +128,26 @@ Lead with completion at one second, quality within 10% at one second, and refere
 
 ## Developing a solver
 
-Local ranks available origins by estimated travel time and prepares terrain along short corridors. It explores walks, jumps, drops and device transfers from verified contacts, retaining the controls needed to replay each prefix. Wider windows can retry a partial route. The search caps windows and expansions, so it can miss a distant shortcut or detour. It builds no persistent index. Its default backend is TypeScript. Use `--options '{"backend":"rust"}'` for batched kernel calls or `rust-single` to measure the same binding one call at a time.
+Export an [`Adapter`](src/solver.ts) as the default export of a TypeScript module. Try the [minimal participant](test/participant.ts) with `--solver ./test/participant.ts`.
 
-Export an `Adapter` from [the solver contract](src/solver.ts) as the default export of a TypeScript module and pass its path to `--solver`. The optional `build` method receives a map, a movement profile, a directory and the full offline catalog. It runs in a separate process. The `load` method opens a solver with `solve` and `close`. For each request, `solve` receives the query, scenario conditions, a monotonic deadline and an abort signal. Apply the conditions to local geometry with `snapshot`. Send complete controls with `publish`. Use `partial` for diagnostic progress. Return once the search is exhausted or cancelled. Solvers can call `advance` for prefix validation and `execute` for a complete plan. Only complete plans can score. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
+1. Optionally `build` an index in a separate process from the map, movement profile and offline catalog.
+2. In `load`, open the resources shared across requests. Release them in `close`.
+3. In `solve`, apply the request conditions with `snapshot`. Use `advance` to validate prefixes and `execute` to check full plans. Respect the deadline and abort signal.
+4. Call `publish` as soon as a complete plan is available. Use `partial` for diagnostics. First verify on a small world with a known cost that the harness can reproduce the trip from controls alone.
 
 ### What to run
 
 | Change | Evidence to collect |
 | --- | --- |
-| During development | Focused tests and the smallest reproducing case. Use Local 50 for quick feedback. |
-| Solver PR | Package checks, Local 50, Mechanisms 266 and negative controls, the 128-target Collection sample, and the Navigation set. Compare first delivery, quality, gained and lost cases, and relevant resource costs. |
+| Routine solver change | Run focused tests and `pnpm check`. For a map-specific issue, reproduce the affected cases. Local 50 gives quick feedback on real terrain. |
+| General solver comparison | Use Local 50, Mechanisms 266 and negative controls, the 128-target Collection sample, and the Navigation set. Compare first delivery, quality, gained and lost cases, and relevant resource costs. |
 | New solver or formal baseline | Add the full static census, unlock variants, generated navigation, cold and warm queries, index costs and independent short runs. Sample longer runs at 100 ms, 500 ms, 1 s, 5 s, 30 s and 60 s where available. |
-| Kernel change | Run fixed action and plan comparisons in the ordinary test suite. Run seeded differential tests and real-map probes separately for affected rules. Revalidate affected references. |
+| Kernel change | Run `pnpm check` for fixed action and plan comparisons. For affected rules, add `pnpm stress --seed 1 --count 32768`, real-map probes and reference revalidation. |
 | Harness change | Use controlled delivery times and known plans. Run an unchanged solver under both protocols to measure the effect of the change. |
 
-Choose diagnostics by failure. Check action discovery for a missing jump, connectivity and loaded coverage for a broken corridor, and kernel microbenchmarks for execution cost. Inspect one case before collecting large traces.
+Limit conclusions to the cases measured. Reserve the full two-map study for a new solver or formal baseline. Reuse compatible indexes and frozen references.
 
-For solver comparisons, hold the world, movement rules, requests, scoring kernel, harness protocol, frozen references and resource conditions fixed. Report trade-offs. Faster first answers, shorter trips and smaller indexes can compete.
+For solver comparisons, hold the world, movement rules, requests, scoring kernel, harness protocol, frozen references and resource conditions fixed.
 
 ### When to open a separate PR
 
@@ -142,22 +155,18 @@ For solver comparisons, hold the world, movement rules, requests, scoring kernel
 
 Measure the old solver under the new rules first. Then compare both solvers under those rules. Rescore saved plans only when the change could not have affected search or delivery. Otherwise rerun the queries.
 
-## Quick start
+## Real-map runs
 
-Run from this package with Node 24.12 or newer, pnpm and a Rust toolchain supporting edition 2024. The fixed suite needs no map data. It builds the native module before exercising the two kernel implementations. Use `pnpm check` for formatting, lint, types, the default tests and Rust checks. Use `pnpm stress --seed 1 --count 32768` for the separate randomized experiment.
-
-For real workloads set `GANGLIA_PACK` to the scene pack containing `input-index.json` and `routing/`, `GANGLIA_EXTRACTOR` to the compatible noclip checkout, and `GANGLIA_TRAVEL` to the matching `travel-points.json`. The two maps run separately. `GANGLIA_RUNS` defaults to `.local/runs` inside this package. Store results outside solver index directories. Run `pnpm benchmark --help` for input overrides and experiment options.
+Set `GANGLIA_PACK` to an existing [scene pack](../ganglia/bench/scenes/mechanisms/README.md#generate-service-inputs) containing `input-index.json` and `routing/`, `GANGLIA_EXTRACTOR` to the compatible noclip checkout and `GANGLIA_TRAVEL` to the matching `travel-points.json`. Keep results outside index directories. `GANGLIA_RUNS` defaults to `.local/runs` in this package.
 
 ```sh
-pnpm test
 pnpm benchmark --list --workload mechanisms --scene map01
 pnpm benchmark --solver local --workload local-50
+# Build once per map. Skip this step if a compatible index exists.
 pnpm benchmark --solver indexed --build --scene map02
-pnpm benchmark --solver indexed --workload collection --sample development --budget-ms 1000
+pnpm benchmark --solver indexed --scene map02 --workload collection --sample development --budget-ms 1000
 ```
 
-To try a standalone adapter, run `pnpm benchmark --solver ./test/participant.ts --workload local-50 --limit 1`. This test participant attempts a direct walk and can fail on real terrain. A run without a reference library measures completion and delivery times only. The harness can export candidate plans with `--evidence`. Use `--freeze` on independent candidates for the selected workload and `--output` for the resulting library. For multi-source generation, register the time limits and sampling order with [the reference builder](bench/reference.ts). Load the frozen library with `--reference` and write a trial ledger with `--output`. The `--compare` option checks a previous ledger against this run's conditions. A request key binds all candidate starts, including locked starts, player state, conditions, movement rules and the scoring implementation. Changing a price or unlocking another start requires fresh validation.
-
-The two-map study runs one scene at a time using `pnpm study --config FILE --scene MAP --stage STAGE`. Use [the study registration](bench/study.ts) to specify solver modules, index roots, source quotas, memory limits, samples and budgets. Build both indexes before `prepare`, then run `freeze`, `measure`, `compare` and `research`. Only independent offline plans enter the library. Generation checkpoints are resumable and separate from the frozen file. The one-second census supplies the all-unlocked development and holdout subsets. The separate development run with a sixty-second budget provides the time curve. Run `pnpm study --help` to restrict a measurement.
-
-For a local diagnosis, pass `--case ID --inspect view.html` or `--inspect view.png` to the benchmark command. Add `--plan FILE` to show matching controls, their verified trace or the first failure. The HTML is standalone. The PNG renderer uses the existing workspace Playwright dependency and Chrome. A coverage expansion is an independent diagnostic experiment, excluded from the official ledger. The cold mode resets the solver process only. Operating system file caches remain shared.
+- **Diagnose one case.** Pass `--case ID --inspect view.html` and optionally `--plan FILE` for verified controls or the first failure. PNG output requires Playwright and Chrome. See `pnpm benchmark --help` for discovery, connectivity and cache experiments. Coverage expansion stays separate from official scores. Cold runs reset the solver process only.
+- **Compare runs.** Use `--output` for the trial ledger and `--evidence` for candidate plans. Use `--freeze` on independent candidates with `--output` to save a reference library. Supply it via `--reference` for quality scores. `--compare` checks a previous ledger against the current conditions. A change to unlocks, prices or initial state requires fresh validation.
+- **Establish a baseline.** Register solver modules, index roots, quotas, samples and budgets in a [study config](bench/study.ts). Run `pnpm study --config FILE --scene MAP --stage STAGE` per map. Build indexes before `prepare`, then run `freeze`, `measure`, `compare` and `research`. The one-second census includes development and holdout. A separate 60-second development run supplies the time curve. See `pnpm study --help` for selecting a subset.

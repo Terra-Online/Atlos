@@ -1,22 +1,26 @@
-# Mechanism acceptance inputs
+# Mechanism benchmark inputs
 
-Use this contract when preparing mechanism inputs or changing the runner.
-`suite.json` declares scenarios with shared world setup, ordered training case IDs, queries, source bindings and exercise assertions. Training selection is independent of measured ID filters; no runtime warmup precedes the first measured query. Keep raw
-game assets, profiles and private config local.
+Each scenario in `suite.json` shares a world setup and an ordered set of training
+cases. Filtering the measured cases leaves training unchanged. The first query
+is measured without warmup. Keep raw game assets, profiles and private config local.
 
 ## Choose the runner
 
-Use `pnpm benchmark:mechanisms` for v1 TypeScript service measurements.
-Select `--adapter ganglia-v2` for v2. The runner checks all input
-paths before starting workers. It opens one physical pack per selected scene,
-prepares each scenario, and records search outcomes, solve times and modeled
-route costs.
+With a [prepared pack](#generate-service-inputs), run a single case from
+`talos/packages/ganglia`. Choose a fresh output path for each run.
 
-Use `bench/mechanism-run.ts --mode physical-diagnostic` to diagnose individual
-cases with the TypeScript solver. Use `benchmark:mechanisms` for service
-acceptance.
+```sh
+pnpm benchmark:mechanisms --ids 121-0lgj7hC \
+  --output ../../../.local/research/ganglia-121.json
+```
 
-`progress.json` and `progress.html` contain a mixed-revision historical census.
+The default adapter is `ganglia-v1-ts`. Use `--adapter ganglia-v2` for Rust.
+`--ids` accepts comma-separated case IDs. Omitting it measures the entire suite.
+For TypeScript physics diagnostics, use `bench/mechanism-run.ts --mode physical-diagnostic`.
+
+For matched runs, `pnpm --silent benchmark:report baseline.json candidate.json`
+compares the selected cases. Match `GANGLIA_BENCHMARK_QUERY_CUTOFF_MS` (default
+60,000 ms) and include cancellation tails in timeout measurements.
 
 ## Visualize a case
 
@@ -109,8 +113,8 @@ Rebuild the pack for the source and coverage being measured.
 - `geometry-probes.json`: non-entity geometric queries outside the main population.
 - `development-controls.json`: retained development regressions, separate from holdouts.
 - `negative-controls.json`: unavailable/occupied source and bounded-coverage controls.
-- `progress.json`, `progress.html`: retained outcomes with source/evidence bindings;
-  referenced `.local/` artifacts are not shipped.
+- `progress.json` and `progress.html` contain outcomes from multiple revisions.
+  The referenced `.local/` artifacts are not shipped.
 
 Preserve IDs and their existing point-token codec. `tokenSourceId` and `tokenRole`
 distinguish collectibles from facility contacts. Query, setup, source or scoring
