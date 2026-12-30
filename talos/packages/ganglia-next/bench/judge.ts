@@ -2,13 +2,13 @@ import { tileKey } from '@opendfieldmap/ganglia/scene-pack';
 
 import { message } from '#@/bench/ipc.ts';
 import type { Trial } from '#@/bench/runner.ts';
-import { planSchema } from '#@/bench/schema.ts';
 import { evidence, exercises, type Evidence } from '#@/bench/tasks/mechanisms.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { planWindow, deviceFacts } from '#@/src/data/window.ts';
 import { type World, WindowLimit } from '#@/src/data/world.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { Execution, PhysicalInput, Plan, Rules } from '#@/src/kernel/types.ts';
+import { planSchema } from '#@/src/schema.ts';
 import { snapshot } from '#@/src/solver.ts';
 
 export type Judge = (task: Task, plan: Plan) => Promise<Execution>;

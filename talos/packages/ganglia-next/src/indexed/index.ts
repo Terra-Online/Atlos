@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { prepareRegional, regionalDefaults } from '#@/src/indexed/solver.ts';
+import { prepareRegional, regionalDefaults, type IndexedRequest } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
 import type { Adapter } from '#@/src/solver.ts';
@@ -35,7 +35,7 @@ export default {
       const index = await openIndex(config.directory, world, config.rules);
       const solver = prepareRegional(world, index, options);
       return {
-        async solve(request) {
+        async solve(request: IndexedRequest) {
           const result = await solver.solve(request);
           const { residentBytes, peakReservedBytes, readBytes } = world.stats();
           return {

@@ -516,6 +516,9 @@ importers:
       '@opendfieldmap/ganglia':
         specifier: workspace:*
         version: link:../ganglia
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -529,9 +532,6 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
-      zod:
-        specifier: 4.3.6
-        version: 4.3.6
 
 packages:
 

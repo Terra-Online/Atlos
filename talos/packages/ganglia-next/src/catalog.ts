@@ -4,9 +4,10 @@ import { findGoalHit } from '@opendfieldmap/ganglia/model';
 import type { Source } from '@opendfieldmap/ganglia/scene-pack';
 import { z } from 'zod';
 
-import { routeQuerySchema } from '#@/bench/schema.ts';
+import type { GroundArrival } from '#@/src/kernel/types.ts';
+import { routeQuerySchema } from '#@/src/schema.ts';
 
-import { distance } from '../../../ganglia/src/model/placement.ts';
+import { distance } from '../../ganglia/src/model/placement.ts';
 
 const text = z.string().min(1);
 const templates = new Set([
@@ -174,3 +175,27 @@ export function gameplayCatalog(
 }
 
 export type Catalog = ReturnType<typeof gameplayCatalog>['catalog'];
+
+export function collectionQuery(
+  catalog: Catalog,
+  { goal, interaction }: Pick<Catalog['targets'][number], 'goal' | 'interaction'>,
+  available = (a: Catalog['anchors'][number]) => a.kind === 'teleport',
+) {
+  const ordered = catalog.anchors.toSorted(
+    (a, b) =>
+      distance(a.position, goal) - distance(b.position, goal) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  // Solvers may normalize their query in place. Keep the catalog immutable.
+  return structuredClone({
+    starts: ordered.map((a): GroundArrival => ({
+      id: a.id,
+      position: a.position,
+      cost: 0,
+      state: available(a) ? 'available' : 'locked',
+      ...(a.requiresGroundProjection ? { groundRange: a.groundRange } : {}),
+    })),
+    goal,
+    interaction,
+  });
+}

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { Catalog } from '#@/bench/tasks/catalog.ts';
 import { exercises } from '#@/bench/tasks/mechanisms.ts';
 import { gameplayWorkload } from '#@/bench/tasks/workload.ts';
+import type { Catalog } from '#@/src/catalog.ts';
 
 const map: Catalog = {
   scene: 'm',

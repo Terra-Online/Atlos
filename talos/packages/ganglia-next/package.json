@@ -10,6 +10,8 @@
   },
   "exports": {
     ".": "./src/kernel/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./indexed": "./src/indexed/index.ts",
     "./native": "./src/kernel/native.ts",
     "./solver": "./src/solver.ts"
   },
@@ -28,14 +30,14 @@
     "study": "node --max-old-space-size=6144 bench/study.ts"
   },
   "dependencies": {
-    "@opendfieldmap/ganglia": "workspace:*"
+    "@opendfieldmap/ganglia": "workspace:*",
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "oxfmt": "0.78.0",
     "oxlint": "1.93.0",
-    "typescript": "7.0.2",
-    "zod": "4.3.6"
+    "typescript": "7.0.2"
   },
   "engines": {
     "node": ">=24.12"

@@ -46,6 +46,12 @@ interface Search {
 
 type Offer = { plan: Plan; cost: number };
 
+// A viewer can use the solver's replay immediately. Benchmark consumers
+// still take only the controls and score them in their own world.
+export interface IndexedRequest extends Omit<Online, 'publish'> {
+  publish(plan: Plan, replay: Extract<Execution, { status: 'valid' }>): void;
+}
+
 export const regionalDefaults = {
   maxRegions: 16,
   detourRegions: 8,
@@ -99,7 +105,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
     publish,
     partial,
     deadline,
-  }: Online): Promise<Outcome> {
+  }: IndexedRequest): Promise<Outcome> {
     const effective = conditions.locomotion ?? world.locomotion;
     if (!isDeepStrictEqual(effective, movement)) {
       clear();
@@ -213,7 +219,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         }
         if (best && outcome.cost >= best.cost) continue;
         best = { plan, cost: outcome.cost };
-        publish(plan);
+        publish(plan, outcome);
         signal.throwIfAborted();
         // Refinement sends strict improvements in discovery order. Once
         // the fastest one reproduces, older proposals cannot improve it.

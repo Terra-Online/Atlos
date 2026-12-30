@@ -6,8 +6,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { manifestName, sha256 } from '@opendfieldmap/ganglia/scene-pack';
 import { z } from 'zod';
 
-import { gameplayCatalog, sourceSchema, targetId } from '#@/bench/tasks/catalog.ts';
 import { gameplayWorkload, type selection } from '#@/bench/tasks/workload.ts';
+import { gameplayCatalog, sourceSchema, targetId } from '#@/src/catalog.ts';
 
 import { parseInputIndex } from '../../../ganglia/bench/mechanisms/input-index.ts';
 import { readSuite } from '../../../ganglia/bench/mechanisms/suite.ts';
