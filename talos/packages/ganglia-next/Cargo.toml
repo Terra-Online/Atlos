@@ -1,0 +1,6 @@
+[workspace]
+members = ["crates/kernel", "crates/node"]
+resolver = "3"
+
+[profile.release]
+lto = "thin"

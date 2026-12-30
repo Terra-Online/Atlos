@@ -1,0 +1,41 @@
+{
+  "name": "@opendfieldmap/ganglia-next",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimum-time motion planning in a parameterized game world",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "imports": {
+    "#@/*": "./*"
+  },
+  "exports": {
+    ".": "./src/kernel/index.ts",
+    "./native": "./src/kernel/native.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny typescript/no-explicit-any src test scripts",
+    "native": "node scripts/build.ts",
+    "test": "pnpm native && node --test test/*.test.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && cargo fmt --all --check && cargo test --locked --all-targets -p ganglia-kernel",
+    "micro": "pnpm native && node scripts/micro.ts",
+    "stress": "pnpm native && node scripts/stress.ts",
+    "probe": "pnpm native && node --max-old-space-size=6144 scripts/world-probes.ts"
+  },
+  "dependencies": {
+    "@opendfieldmap/ganglia": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "oxfmt": "0.78.0",
+    "oxlint": "1.93.0",
+    "typescript": "7.0.2",
+    "zod": "4.3.6"
+  },
+  "engines": {
+    "node": ">=24.12"
+  },
+  "packageManager": "pnpm@10.5.0"
+}

@@ -511,6 +511,28 @@ importers:
         specifier: 4.3.6
         version: 4.3.6
 
+  packages/ganglia-next:
+    dependencies:
+      '@opendfieldmap/ganglia':
+        specifier: workspace:*
+        version: link:../ganglia
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      oxfmt:
+        specifier: 0.78.0
+        version: 0.78.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
+
 packages:
 
   '@adobe/css-tools@4.4.2':

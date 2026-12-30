@@ -1,0 +1,151 @@
+# Ganglia Next
+
+Ganglia Next is a framework for real-time motion planning in a known game world. Given a set of available starts and a goal, **find the fastest executable trip you can deliver before the player has to stop waiting**.
+
+Two clocks matter. The player might wait 200 milliseconds for a plan that takes 18 seconds to execute. A solver that spends another 500 milliseconds searching might find a 12-second trip from a more distant teleport. We measure both answers at the time they arrive.
+
+> **Design preview.** This document describes the proposed framework. The command examples below are illustrative until the package is implemented.
+
+## Who decides what?
+
+| Module | Responsibility | Example decision |
+| --- | --- | --- |
+| **Kernel** | Execute controls under a specified movement model | Can the character clear this ledge with the remaining stamina? |
+| **Solver** | Discover, combine and improve plans | Is it worth searching for a drop from the upper floor? |
+| **Harness** | Supply inputs, enforce the experiment protocol, time deliveries and independently score plans | Did the caller receive a legal plan within one second? |
+
+The kernel has independent TypeScript and Rust implementations. The solver chooses which implementation to query during search. The harness fixes one implementation for scoring every entrant in a run, initially Rust. A disagreement between implementations is resolved against the movement rules and a reproducible example.
+
+Two solvers illustrate different design choices. **Local** explores physical windows on demand in TypeScript. **Indexed** builds a regional index and searches it in Rust. Neither representation is required of a new solver.
+
+## The planning problem
+
+### World and movement
+
+The world $W$ contains geometry, devices, potential starts and a catalog of known interactions. A movement profile $\theta$ specifies the character's physical parameters and the rules for applying them.
+
+For example, a profile can limit step height to 0.30 m and measure the rise between supporting surfaces. The height is a parameter. The choice of surfaces is a rule. The numerical tolerance used to compare two implementations cannot turn a rejected step into an accepted one.
+
+A state $x$ includes position, velocity, movement mode, resources and relevant device state. Include everything that can affect what happens next. Two arrivals at the same position can have different futures if only one has enough stamina to jump.
+
+Given a state and a control $a$, the kernel evaluates
+
+$$
+F_\theta(W,x,a) = (x',\tau,\gamma).
+$$
+
+A successful transition produces the next state, elapsed game time and a trajectory with timed events. The trajectory matters. A character may collect an item halfway through a jump or lose a speed boost before landing. Collision and resource checks apply throughout the motion.
+
+An illegal action is a physical rejection. Missing geometry, an unsupported rule and an execution error have distinct outcomes. None proves that the destination is unreachable.
+
+### Requests and plans
+
+A request $q=(S_q,g_q)$ provides available starts $S_q=\{(x_i,c_i)\}$ and a goal condition $g_q$. Each start has an initial state and a one-time cost in game seconds.
+
+- **Collection** asks the solver to choose among unlocked teleports and reach a valid interaction with a collectible. The closest teleport may be on the wrong floor.
+- **Navigation** supplies one player state and a destination. A route down a cliff says little about the return trip.
+
+A plan $\pi=(i,a_1,\ldots,a_k)$ chooses a start and specifies controls, including any device and placement choices. The kernel replays them from $x_i$, carrying the actual state across action boundaries. A polyline and a claimed cost are insufficient to reproduce a plan.
+
+Let $\Pi_\theta(W,q)$ contain the legal plans that satisfy the request. For a plan in this set, let $T_{\mathrm{hit}}$ be the first time the goal is satisfied during execution. The objective is
+
+$$
+J(\pi)=c_i+T_{\mathrm{hit}}(\pi),
+\qquad
+J^*(W,\theta,q)=\inf_{\pi\in\Pi_\theta(W,q)}J(\pi).
+$$
+
+The infimum of an empty set is $+\infty$. A finite search that returns no plan leaves this value unknown. The objective excludes input difficulty and tolerance to player error.
+
+## What a solver may know
+
+A solver consists of optional preparation $I=P(W,\theta;B_{\mathrm{off}})$ and an online search that receives $W,\theta,I,q$ and an online budget $B_{\mathrm{on}}$. A solver without preparation starts with an empty index.
+
+| Information | During preparation | During a query |
+| --- | --- | --- |
+| World, movement profile, all potential teleports and known collectible locations | Available | Available |
+| Selected goal, actual unlocks, start costs and initial player state | Hidden | Available for this query |
+| Future requests, hidden generation seeds and reference plans | Hidden | Hidden |
+
+Preparation may build spatial indexes, movement connections, shortcuts or a reverse search tree for every known collectible. The harness permits target-specific indexes. Declare what they store and how the online query uses them. Do not precompute a table of complete request answers or replay a cache of completed queries.
+
+Report preparation time, peak memory, persistent bytes and loading time. Measure online latency and memory separately. Declare the machine, worker count, cache conditions and resource limits. Expensive preparation is a visible trade-off.
+
+To test generalization, freeze the index before revealing **unseen queries**. These can vary the starting pose, available teleports, resources or goal region. Report them separately from ordinary collection. Choosing another item from the known catalog alone does not test an unseen destination.
+
+## How scoring works
+
+### Delivery deadlines
+
+A solver may publish one plan or a sequence of improvements. The harness records each complete plan $\pi_j$ at wall time $t_j$ when the caller receives it, measured from dispatch. On-demand loading, solver-side validation and delivery count toward the deadline. Independent scoring replay is timed separately and never feeds hints back to the solver.
+
+For a fixed run, the best delivered cost by time $b$ is
+
+$$
+J_S(q,b)=\min\left(\{J(\pi_j)\mid t_j\le b,\ \pi_j\in\Pi_\theta(W,q)\}\cup\{+\infty\}\right).
+$$
+
+In the opening example the score is 18 game seconds at 500 ms and 12 at one second. If search subsequently times out, both deliveries stand. Record the search outcome and cancellation delay separately. A one-second prefix of a long search and a search launched with a one-second deadline are distinct experiments.
+
+### References and metrics
+
+The harness builds a **best-known solution (BKS)** pool offline with a separate, larger budget. It can combine plans from multiple solvers, research runs and independently supplied controls. Replay each plan under the exact world, rules and request. Freeze the cheapest valid cost $R(q)$ for each covered request before timing any entrant.
+
+A valid reference gives an upper bound $J^*\le R(q)$. A solver can beat it. Keep that improvement for the next reference pool so every entrant faces the same threshold.
+
+For a fixed set of routing requests $Q$ and its subset $Q_R$ with frozen references, report
+
+$$
+\mathrm{Completion}(b)=
+\frac{|\{q\in Q\mid J_S(q,b)<\infty\}|}{|Q|}
+$$
+
+$$
+\mathrm{Quality}(b,\varepsilon)=
+\frac{|\{q\in Q_R\mid J_S(q,b)\le(1+\varepsilon)R(q)\}|}{|Q_R|}.
+$$
+
+Lead with completion at one second, quality within 10% at one second, and reference coverage $|Q_R|/|Q|$. A missed request with a reference counts against quality. A request without one still counts toward completion. Report an empty denominator as unavailable. Report invalid deliveries, missing inputs and negative controls separately.
+
+### Workloads
+
+| Workload | What it reveals |
+| --- | --- |
+| **Collection** | Choosing a start for real targets. Report the static census, development sample and holdout separately. Test all teleports, added bases, half unlocked, three unlocked, one unlocked and nearest disabled. |
+| **Navigation** | Directed travel from a fixed position. Separate open-world attempts, verified reachable cases and generated requests. The 14 long-range and detour requests are part of the 76-case set. |
+| **Mechanisms** | Translate the 266 scenarios and retain their constraints. Score arrival and observed device use separately. A valid detour can reach the goal without demonstrating the intended mechanic. |
+| **Local 50** | A quick check of short trips across difficult terrain for any solver. |
+
+## Developing a solver
+
+Implement preparation, query handling, plan publication and cancellation through a solver adapter. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
+
+### What to run
+
+| Change | Evidence to collect |
+| --- | --- |
+| During development | Focused tests and the smallest reproducing case. Use Local 50 for quick feedback. |
+| Solver PR | Package checks, Local 50, Mechanisms 266 and negative controls, the 128-target Collection sample, and the Navigation set. Compare first delivery, quality, gained and lost cases, and relevant resource costs. |
+| New solver or formal baseline | Add the full static census, unlock variants, generated navigation, cold and warm queries, index costs and independent short runs. Sample longer runs at 100 ms, 500 ms, 1 s, 5 s, 30 s and 60 s where available. |
+| Kernel change | Run fixed action and plan comparisons in the ordinary test suite. Run seeded differential tests and real-map probes separately for affected rules. Revalidate affected references. |
+| Harness change | Use controlled delivery times and known plans. Run an unchanged solver under both protocols to measure the effect of the change. |
+
+Choose diagnostics by failure. Check action discovery for a missing jump, connectivity and loaded coverage for a broken corridor, and kernel microbenchmarks for execution cost. Inspect one case before collecting large traces.
+
+For solver comparisons, hold the world, movement rules, requests, scoring kernel, harness protocol, frozen references and resource conditions fixed. Report trade-offs. Faster first answers, shorter trips and smaller indexes can compete.
+
+### When to open a separate PR
+
+**Review changes to the problem or the meaning of a score separately from solver optimizations.** This includes changes to information access, movement legality, deadlines, validation strictness, reference selection and scoring denominators. An adapter or additional diagnostics can accompany a solver when they leave those rules intact.
+
+Measure the old solver under the new rules first. Then compare both solvers under those rules. Rescore saved plans only when the change could not have affected search or delivery. Otherwise rerun the queries.
+
+## Quick start
+
+Proposed commands from the package directory, with the local map data configured for benchmark runs.
+
+```sh
+pnpm test
+pnpm benchmark --solver local --workload local-50
+pnpm benchmark --solver indexed --workload collection --sample development --budget-ms 1000
+```
