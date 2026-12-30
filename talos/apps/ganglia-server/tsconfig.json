@@ -1,0 +1,5 @@
+{
+  "extends": "../../packages/ganglia-next/tsconfig.json",
+  "compilerOptions": { "lib": ["ESNext"] },
+  "include": ["src", "test"]
+}

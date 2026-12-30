@@ -1,3 +1,8 @@
+import {
+    createClient,
+    type Result,
+    type Target,
+} from '@atlos/ganglia-server/client';
 import type { MovingContact } from '../moving-contact';
 import { transport } from './transport';
 import type { Route, Segment, Vec3 } from '@opendfieldmap/ganglia';
@@ -26,17 +31,10 @@ export type Candidate = {
     terminal?: MovingContact;
     markers: { label: string; position: Vec3 }[];
 };
-export interface RouteRequest {
-    generation: string;
-    state: 'fully-enabled';
-    scene: string;
-    level: string;
-    point: string;
+export interface RouteRequest extends Target {
     x: string;
     y: string;
     z: string;
-    buildGuid: string;
-    contentHash: string;
 }
 export type RoutePreview = Pick<
     Candidate,
@@ -69,11 +67,80 @@ const pause = (signal: AbortSignal) =>
         if (signal.aborted) stop();
     });
 
+const ganglia = createClient({
+    fetch: (url, init) => transport.fetch('routing', url, init),
+});
+
+function indexedRoute(request: RouteRequest, result: Result): RouteUpdate {
+    if (result.status === 'unavailable') return result;
+    const { scene, level, generation, state, buildGuid, contentHash, x, y, z } =
+        request;
+    const { arrival, segments, steps, cost, placements, boosts, supportBoxes } =
+        result.replay;
+    const points = segments.flatMap((segment, i) =>
+        i ? segment.points.slice(1) : segment.points,
+    );
+    if (!points.length) points.push(arrival.position);
+    let length = 0;
+    for (let i = 1; i < points.length; i++) {
+        const [a, b, c] = points[i - 1];
+        length += Math.hypot(
+            points[i][0] - a,
+            points[i][1] - b,
+            points[i][2] - c,
+        );
+    }
+    // The interaction can end a jump before the character reaches the marker.
+    const last = segments.at(-1);
+    const goalHit =
+        steps.at(-1)?.contact === 'air' && last
+            ? {
+                  segment: segments.length - 1,
+                  time: last.times.at(-1)!,
+                  position: points.at(-1)!,
+              }
+            : undefined;
+    return {
+        version: 1,
+        scene,
+        level,
+        generation,
+        state,
+        source: { buildGuid, contentHash },
+        status: 'candidate',
+        title: 'Ganglia Next · Indexed',
+        route: {
+            status: 'complete',
+            start: arrival.id,
+            arrivalCost: arrival.cost,
+            cost,
+            length,
+            segments,
+            points,
+            goalHit,
+            placements,
+            boosts,
+        },
+        supportBoxes,
+        markers: [
+            { label: 'Teleport', position: points[0] },
+            { label: 'Target', position: [Number(x), Number(y), Number(z)] },
+        ],
+    };
+}
+
 export const routing = {
     async *nearest(
         request: RouteRequest,
         signal: AbortSignal,
     ): AsyncGenerator<RouteUpdate> {
+        if (import.meta.env.VITE_WORLD_GANGLIA_URL) {
+            // Let a discarded StrictMode mount cancel before starting native work.
+            await Promise.resolve();
+            signal.throwIfAborted();
+            yield indexedRoute(request, await ganglia.route(request, signal));
+            return;
+        }
         const query = new URLSearchParams({ ...request });
         for (;;) {
             signal.throwIfAborted();

@@ -793,6 +793,43 @@ usually indicate a missing point/catalog binding. For route failures, check rout
 filenames, source-build identities and private config. Restart dev processes after
 replacing catalogs or route inputs.
 
+### Inspect Ganglia Next routes
+
+Use the same local World release and asset server as above. In a separate terminal
+set the [Ganglia Next inputs](../packages/ganglia-next/AGENTS.md#development)
+to absolute paths. The physical pack, extractor, travel points and native module
+must match the offline index. The service checks the World release and scene generation
+against the local catalog and loads one scene at a time.
+
+```sh
+cd "$TALOS"
+export GANGLIA_CATALOG="$DATA/releases/$RELEASE_ID/index.json"
+export GANGLIA_INDEX="$LOCAL/research/ganglia-next/indexed"
+pnpm --filter @opendfieldmap/ganglia-next native
+pnpm --filter @atlos/ganglia-server dev
+```
+
+For a new index, run the following from the same workspace before starting the
+service, once per scene. Choose an empty output directory.
+
+```sh
+pnpm --filter @opendfieldmap/ganglia-next benchmark --solver indexed --scene map01 --build --index "$GANGLIA_INDEX/map01"
+```
+
+Start World with the proxy enabled and use **Route Navigation** as above.
+
+```sh
+cd "$TALOS"
+VITE_WORLD_CATALOG_URL="http://127.0.0.1:5176/oem/$RELEASE_ID/index.json" \
+VITE_WORLD_GANGLIA_URL=http://127.0.0.1:5177 pnpm dev:world
+```
+
+The **Ganglia Next · Indexed** label identifies a verified route from the
+standalone service. This mode supports static collectibles with all teleports
+available. It reports failures directly. Omit `VITE_WORLD_GANGLIA_URL` to use
+the legacy planner. For a Node caller, import `createClient` from
+`@atlos/ganglia-server/client` and supply the service origin as `baseURL`.
+
 ## Measure the standalone preview
 
 With ports 5173 and 5199 serving assets, build World against the chosen catalog

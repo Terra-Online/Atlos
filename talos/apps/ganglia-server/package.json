@@ -1,0 +1,21 @@
+{
+  "name": "@atlos/ganglia-server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "dev": "node src/main.ts",
+    "type-check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@endfield/noclip-format": "workspace:*",
+    "@opendfieldmap/ganglia-next": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}

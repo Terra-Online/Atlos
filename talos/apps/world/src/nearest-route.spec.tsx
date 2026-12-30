@@ -18,6 +18,7 @@ it('keeps polling the target request while roaming and aborts on a new target', 
     const camera = { level: 'map01_lv001' };
     const viewer = camera as unknown as Viewer;
     const request: RouteRequest = {
+        release: 'target-release',
         scene: 'map01',
         level: 'map01_lv001',
         point: 'first-point',

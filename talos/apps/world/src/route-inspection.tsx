@@ -330,7 +330,7 @@ export default function RouteInspection({
                             </>
                         }
                     >
-                        {data?.partial && <p>{data.title}</p>}
+                        {data && (data.partial || import.meta.env.VITE_WORLD_GANGLIA_URL) && <p>{data.title}</p>}
                         {(draft || message) && (
                             <p role='status'>
                                 {draft
