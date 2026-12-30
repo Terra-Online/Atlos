@@ -1,8 +1,8 @@
 # Local World development
 
 Use this guide to provision game inputs, run local previews and validate World
-integration. Commands use the pinned noclip archive and patches. For solver
-changes, follow the [Ganglia development rules](../packages/ganglia/AGENTS.md).
+integration. Commands use the pinned noclip archive and patches. For changes
+to World's solver package, follow the [v1/v2 checks](../packages/ganglia/AGENTS.md).
 
 ## Prepare the workspace
 

@@ -1,0 +1,155 @@
+# Ganglia Next
+
+<!-- start formulation -->
+## Problem formulation
+
+This section defines the core model and terminology for the kernel, solvers and
+harness. Submit substantive changes to this formulation in a separate PR.
+
+### Motion
+
+Let $W$ be the world geometry and devices, and $\theta$ the movement rules and
+physical parameters. State $x$ includes position, velocity, movement mode,
+resources and any device state affecting future motion. For control $a$, the
+kernel evaluates the partial transition
+
+$$
+F_\theta(W,x,a)=(x',\tau,\gamma).
+$$
+
+Here $x'$ is the resulting state, $\tau$ the elapsed game time and $\gamma$ the
+timed trajectory. Check constraints throughout $\gamma$. Preserve state
+across actions. Distinguish physical rejection, missing geometry, unsupported
+rules and execution errors. Numerical tolerances for comparing implementations
+cannot change legality.
+
+### Request and objective
+
+A request $q$ specifies available starts $S_q=\{(x_i,c_i)\}$, goal predicate
+$g_q$ and scenario conditions. Each start has a one-time cost $c_i$ in game
+seconds. Collection selects an unlocked start for a target interaction.
+Navigation fixes one initial state and a destination.
+
+A plan $\pi$ selects a start, any joint device placement and a sequence of
+controls. Let $\Pi_\theta(W,q)$ contain the plans whose replay satisfies the
+request. Let $T_{\mathrm{hit}}$ be the first goal satisfaction time along the
+trajectory, including within an action. Minimize game time alone.
+
+$$
+J(\pi)=c_i+T_{\mathrm{hit}}(\pi),\qquad
+J^*(W,\theta,q)=\inf_{\pi\in\Pi_\theta(W,q)} J(\pi).
+$$
+
+An empty feasible set gives $+\infty$. A finite search failure leaves feasibility
+unknown.
+
+### Information and budgets
+
+A solver may prepare an index $I$ under offline budget $B_{\mathrm{off}}$.
+Without preparation, $I$ is empty.
+Online search under budget $B_{\mathrm{on}}$ may deliver successive plans.
+
+$$
+I=P(W,\theta,C;B_{\mathrm{off}}),\qquad
+A(W,\theta,I,q;B_{\mathrm{on}})\to ((t_j,\pi_j))_{j=1}^m.
+$$
+
+The public catalog $C$ includes potential starts and known collectible locations.
+Preparation may store any data derived from $W,\theta,C$, including complete
+routes. Declare what the index stores and how search uses it. Account for the
+entire index in preparation and storage costs.
+
+Freeze the index before revealing the selected target, actual unlocks, start
+costs, initial state and scenario conditions. Reveal only the current request.
+Solvers must not access hidden benchmark data, future requests, private seeds
+or reference plans, or carry query answers between independent trials.
+Every delivered plan must satisfy the live request under the same deadline
+and replay rules, regardless of how it was obtained.
+
+### Delivery and scoring
+
+The harness measures wall time $t_j$ from dispatch to receipt, including
+on-demand loading and solver validation. Independently replay controls with a
+common scoring kernel. Exclude this replay from solver time and withhold its
+results from search. A later timeout preserves earlier valid deliveries.
+The best delivered cost at wall-time budget $b$ is
+
+$$
+J_A(q,b)=\min\left(\{J(\pi_j)\mid t_j\le b,\ \pi_j\in\Pi_\theta(W,q)\}
+\cup\{+\infty\}\right).
+$$
+
+For routing requests $Q$ excluding negative controls, let $Q_R$ be the subset
+with frozen best-known costs $R(q)$. Each reference is an upper bound
+$J^*(W,\theta,q)\le R(q)$.
+
+$$
+\mathrm{Completion}(b)=\frac{|\{q\in Q\mid J_A(q,b)<\infty\}|}{|Q|}
+$$
+
+$$
+\mathrm{Quality}(b,\varepsilon)=
+\frac{|\{q\in Q_R\mid J_A(q,b)\le(1+\varepsilon)R(q)\}|}{|Q_R|}.
+$$
+
+Report reference coverage $|Q_R|/|Q|$. Keep misses in the relevant denominators.
+Report empty denominators as unavailable.
+<!-- end formulation -->
+
+<!-- start evaluation -->
+## Evaluation protocol
+
+- Generate references offline with a separate, larger budget. [Replay and freeze](bench/reference.ts)
+  the cheapest valid candidate per request before comparison. Retain improvements
+  for the next reference pool.
+- Fix world, movement rules, requests, scoring kernel, protocol, references and
+  resource limits across entrants. Report completion and quality at one second
+  with $\varepsilon=0.10$, plus coverage. Distinguish a prefix of a longer run
+  from a run launched with a shorter deadline.
+- Report build time, peak memory, persistent bytes and load time separately from
+  online latency and memory. Record hardware, concurrency, cache conditions and
+  cancellation tails. Report invalid deliveries, missing inputs and negative
+  controls separately.
+- For Collection, report development and holdout subsets of the census separately.
+  Compare all teleports, added bases, half unlocked, three unlocked, one unlocked
+  and nearest disabled.
+  For Navigation, separate authored, verified reachable and generated requests.
+  Evaluate unseen conditions separately. Selecting another catalog item alone
+  does not establish generalization to unseen destinations. For Mechanisms,
+  score arrival and observed device use independently.
+
+Changes to scoring, timing, validation, reference selection or workload definitions
+that affect comparability require a separate PR from solver changes. Evaluate an
+unchanged solver under both protocols first. Reuse recorded plans only if the
+change cannot affect search or delivery.
+<!-- end evaluation -->
+
+<!-- start development -->
+## Development
+
+Use Node 26, the workspace pnpm and Rust with edition 2024 support. Run commands
+from this package. `pnpm check` builds the native module and runs fixed checks
+without game data.
+
+| Change | Validation |
+| --- | --- |
+| Solver | Use a minimal reproducer, focused tests and `pnpm check`. Select affected map cases as needed. |
+| Kernel | Run `pnpm check`. Compare TypeScript and Rust at action and plan execution. Run `pnpm stress --seed 1 --count 32768` and map probes separately for affected rules. Revalidate affected references. |
+| Harness | Check controlled deliveries and known plans. Verify denominators and outcomes against the protocol. |
+
+Implement the [solver adapter](src/solver.ts) and publish complete controls as
+soon as available. Apply request conditions during search. Partial results are
+diagnostic. Keep harness output outside solver indexes.
+
+For real maps, set `GANGLIA_PACK` to a [scene pack](../ganglia/bench/scenes/mechanisms/AGENTS.md#scene-packs),
+`GANGLIA_EXTRACTOR` to the matching noclip checkout and `GANGLIA_TRAVEL` to
+`travel-points.json`. See `pnpm benchmark --help` for individual runs and
+`pnpm study --help` for [registered studies](bench/study.ts).
+
+For general comparisons, run Local 50, Mechanisms 266 with controls, the
+Collection development sample (64 targets per map) and Navigation. Report first delivery,
+quality, gained and lost cases and resource costs. Limit claims to measured cases.
+Reserve the full two-map study, including the census, generated queries, cold
+and warm runs and time curves, for new solvers or formal baselines. Cold runs
+restart the solver process and retain OS file caches.
+<!-- end development -->

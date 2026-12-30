@@ -27,9 +27,9 @@ pnpm dev:user-hub
 
 The main dev server proxies the selected app at `/intel/` or `/me/`.
 
-For World setup, routing, renderer integration and deployment, start at
-[the World guide](docs/world.md). For standalone solver development, see
-[Ganglia](packages/ganglia/README.md).
+Use [Ganglia Next](packages/ganglia-next/README.md) for new pathfinding work.
+The [Ganglia v1/v2 package](packages/ganglia/README.md) is in maintenance mode
+and still powers route planning in [World](docs/world.md).
 
 ## Build and check
 
