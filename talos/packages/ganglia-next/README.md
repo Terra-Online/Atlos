@@ -118,6 +118,8 @@ Lead with completion at one second, quality within 10% at one second, and refere
 
 ## Developing a solver
 
+Local ranks available origins by estimated travel time and prepares terrain along short corridors. It explores walks, jumps, drops and device transfers from verified contacts, retaining the controls needed to replay each prefix. Wider windows can retry a partial route. The search caps windows and expansions, so it can miss a distant shortcut or detour. It builds no persistent index. Its default backend is TypeScript. Use `--options '{"backend":"rust"}'` for batched kernel calls or `rust-single` to measure the same binding one call at a time.
+
 Export an `Adapter` from [the solver contract](src/solver.ts) as the default export of a TypeScript module and pass its path to `--solver`. The optional `build` method receives a map, a movement profile, a directory and the full offline catalog. It runs in a separate process. The `load` method opens a solver with `solve` and `close`. For each request, `solve` receives the query, scenario conditions, a monotonic deadline and an abort signal. Apply the conditions to local geometry with `snapshot`. Send complete controls with `publish`. Use `partial` for diagnostic progress. Return once the search is exhausted or cancelled. Solvers can call `advance` for prefix validation and `execute` for a complete plan. Only complete plans can score. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
 
 ### What to run
