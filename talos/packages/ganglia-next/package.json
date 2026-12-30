@@ -10,19 +10,22 @@
   },
   "exports": {
     ".": "./src/kernel/index.ts",
-    "./native": "./src/kernel/native.ts"
+    "./native": "./src/kernel/native.ts",
+    "./solver": "./src/solver.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "lint": "oxlint --deny typescript/no-explicit-any src test scripts",
+    "lint": "oxlint --deny typescript/no-explicit-any src test scripts bench",
     "native": "node scripts/build.ts",
     "test": "pnpm native && node --test test/*.test.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && cargo fmt --all --check && cargo test --locked --all-targets -p ganglia-kernel",
     "micro": "pnpm native && node scripts/micro.ts",
     "stress": "pnpm native && node scripts/stress.ts",
-    "probe": "pnpm native && node --max-old-space-size=6144 scripts/world-probes.ts"
+    "probe": "pnpm native && node --max-old-space-size=6144 scripts/world-probes.ts",
+    "benchmark": "node --max-old-space-size=6144 bench/cli.ts",
+    "study": "node --max-old-space-size=6144 bench/study.ts"
   },
   "dependencies": {
     "@opendfieldmap/ganglia": "workspace:*"

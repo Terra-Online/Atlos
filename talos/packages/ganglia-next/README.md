@@ -4,8 +4,6 @@ Ganglia Next is a framework for real-time motion planning in a known game world.
 
 Two clocks matter. The player might wait 200 milliseconds for a plan that takes 18 seconds to execute. A solver that spends another 500 milliseconds searching might find a 12-second trip from a more distant teleport. We measure both answers at the time they arrive.
 
-> **Design preview.** This document describes the proposed framework. The command examples below are illustrative until the package is implemented.
-
 ## Who decides what?
 
 | Module | Responsibility | Example decision |
@@ -118,7 +116,7 @@ Lead with completion at one second, quality within 10% at one second, and refere
 
 ## Developing a solver
 
-Implement preparation, query handling, plan publication and cancellation through a solver adapter. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
+Export an `Adapter` from [the solver contract](src/solver.ts) as the default export of a TypeScript module and pass its path to `--solver`. The optional `build` method receives a map, a movement profile, a directory and the full offline catalog. It runs in a separate process. The `load` method opens a solver with `solve` and `close`. For each request, `solve` receives the query, scenario conditions, a monotonic deadline and an abort signal. Apply the conditions to local geometry with `snapshot`. Send complete controls with `publish`. Use `partial` for diagnostic progress. Return once the search is exhausted or cancelled. Solvers can call `advance` for prefix validation and `execute` for a complete plan. Only complete plans can score. Start with a tiny world where the expected trip time is known. Send the harness executable controls and verify that it can reproduce the trip without access to solver internals.
 
 ### What to run
 
@@ -142,10 +140,19 @@ Measure the old solver under the new rules first. Then compare both solvers unde
 
 ## Quick start
 
-Proposed commands from the package directory, with the local map data configured for benchmark runs.
+Run from this package with Node 24.12 or newer, pnpm and a Rust toolchain supporting edition 2024. The fixed suite needs no map data. It builds the native module before exercising the two kernel implementations. Use `pnpm check` for formatting, lint, types, the default tests and Rust checks. Use `pnpm stress --seed 1 --count 32768` for the separate randomized experiment.
+
+For real workloads set `GANGLIA_PACK` to the scene pack containing `input-index.json` and `routing/`, `GANGLIA_EXTRACTOR` to the compatible noclip checkout, and `GANGLIA_TRAVEL` to the matching `travel-points.json`. The two maps run separately. `GANGLIA_RUNS` defaults to `.local/runs` inside this package. Store results outside solver index directories. Run `pnpm benchmark --help` for input overrides and experiment options.
 
 ```sh
 pnpm test
+pnpm benchmark --list --workload mechanisms --scene map01
 pnpm benchmark --solver local --workload local-50
 pnpm benchmark --solver indexed --workload collection --sample development --budget-ms 1000
 ```
+
+To try a standalone adapter, run `pnpm benchmark --solver ./test/participant.ts --workload local-50 --limit 1`. This test participant attempts a direct walk and can fail on real terrain. A run without a reference library measures completion and delivery times only. The harness can export candidate plans with `--evidence`. Use `--freeze` on independent candidates for the selected workload and `--output` for the resulting library. For multi-source generation, register the time limits and sampling order with [the reference builder](bench/reference.ts). Load the frozen library with `--reference` and write a trial ledger with `--output`. The `--compare` option checks a previous ledger against this run's conditions. A request key binds all candidate starts, including locked starts, player state, conditions, movement rules and the scoring implementation. Changing a price or unlocking another start requires fresh validation.
+
+The two-map study runs one scene at a time using `pnpm study --config FILE --scene MAP --stage STAGE`. Use [the study registration](bench/study.ts) to specify solver modules, index roots, source quotas, memory limits, samples and budgets. Build both indexes before `prepare`, then run `freeze`, `measure`, `compare` and `research`. Only independent offline plans enter the library. Generation checkpoints are resumable and separate from the frozen file. The one-second census supplies the all-unlocked development and holdout subsets. The separate development run with a sixty-second budget provides the time curve. Run `pnpm study --help` to restrict a measurement.
+
+For a local diagnosis, pass `--case ID --inspect view.html` or `--inspect view.png` to the benchmark command. Add `--plan FILE` to show matching controls, their verified trace or the first failure. The HTML is standalone. The PNG renderer uses the existing workspace Playwright dependency and Chrome. A coverage expansion is an independent diagnostic experiment, excluded from the official ledger. The cold mode resets the solver process only. Operating system file caches remain shared.
