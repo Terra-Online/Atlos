@@ -75,6 +75,8 @@ export type Episode = {
   unresolved: boolean;
   arms?: Record<string, Arm>;
 };
+// Resolve paths relative to the manifest. Level labels group sampling windows
+// for train/test separation and convey no surface ownership.
 type Entry = {
   id: string;
   ground: string;
@@ -260,12 +262,13 @@ function evaluator(ground: Ground, world: CollisionWorld, model: JumpModel) {
     };
     const finish = (reason: string, arc?: Arc | null): Decision => ({
       ...candidate,
+      // Direct walking can disqualify a legal arc. A surviving witness establishes
+      // only local motion feasibility. Route connectivity and resource costs remain open.
       valid: Boolean(arc),
       reason,
       duration: arc?.times.at(-1) ?? null,
       sweeps,
       elapsedMs: performance.now() - started,
-      // These are primitive witnesses, not resource-scheduled whole routes.
       ...(arc ? { motion: arc } : {}),
     });
     const start = standingFoot(candidate.start, counted, options);
@@ -448,7 +451,9 @@ async function runEntry(
     };
     if (weights) {
       const arms: Record<string, Arm> = {};
-      // Rotate execution order to reduce systematic JIT/thermal bias. No result cache is shared.
+      // Label collection warms geometry. Policy timings exclude cold extraction,
+      // source preparation, HTTP latency and offline training. Each policy pays
+      // for its own validation. Rotate order to reduce JIT and thermal bias.
       const names = ['reference', 'cem', 'learned', 'hybrid'];
       for (let offset = 0; offset < names.length; offset++) {
         const name = names[(episodes.length + offset) % names.length],

@@ -335,6 +335,4 @@ explicitly unconfirmed context views.
 
 ## Ground journeys
 
-World consumes the editable Ganglia workspace package. For solver behavior,
-configuration and benchmark policy, start at the
-[Ganglia package](../packages/ganglia/README.md).
+World uses the [Ganglia v1/v2 package](../packages/ganglia/README.md) for route planning.

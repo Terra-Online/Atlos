@@ -1,6 +1,7 @@
 # Ganglia v1 and v2
 
-These rules cover changes in `talos/packages/ganglia`, the solver package used by World.
+Maintain the solvers used by World and the data utilities shared with Ganglia Next.
+Use one game snapshot for geometry, device facts and movement data.
 Maintain noclip adapters and renderer extensions in `talos/integrations/noclip` patches.
 The `.cache/noclip` tree is generated.
 
@@ -16,9 +17,10 @@ affected implementation from this package using Node 26.
 
 ## Optional benchmarks
 
-Use [selected mechanism cases](bench/scenes/mechanisms/README.md#choose-the-runner)
+Use [selected mechanism cases](bench/scenes/mechanisms/AGENTS.md#run-selected-cases)
 when a real map is needed to reproduce a problem. Reserve full runs for an explicit
-baseline or a question that needs the whole workload.
+baseline or a question that needs the whole workload. Keep private data and
+reports under the repository's ignored `.local/` directory or outside the checkout.
 
 For performance claims, compare matching inputs, settings, cutoffs and resources.
 Report the measured scope, gained and lost cases, route costs and timings.

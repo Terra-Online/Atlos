@@ -73,7 +73,7 @@ Apply these rules to both code comments and other documentation:
 Target `feat/ganglia` for solver PRs. Base dependent PRs on their direct prerequisite.
 Record results in the Atlos commit or PR. No separate Ganglia checkout or handoff update is required.
 
-- Develop new solvers, movement models and benchmarks in [Ganglia Next](talos/packages/ganglia-next/README.md#what-to-run). Its checks suffice when only Next changes, even when it reads shared inputs.
+- Develop new solvers, movement models and benchmarks in [Ganglia Next](talos/packages/ganglia-next/AGENTS.md). Its checks suffice when only Next changes, even when it reads shared inputs.
 - Follow the [v1/v2 checks](talos/packages/ganglia/AGENTS.md) when maintaining `talos/packages/ganglia`. Check both packages when shared behavior changes.
 - For map integration, follow the [World guide](talos/docs/world.md).
 
