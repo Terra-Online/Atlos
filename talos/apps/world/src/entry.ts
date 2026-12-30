@@ -14,14 +14,14 @@ icon.href = favicon;
 document.head.append(icon);
 
 // Start release I/O while the renderer, locale and GPU initialize. Keep the
-// entry independent of the React/WebGPU graph so its download cannot block us.
+// entry independent of the renderer graph so its download cannot block us.
 async function boot() {
     const url = new URL(location.href);
     if (import.meta.env.DEV && url.searchParams.has('benchmark'))
         transport.operation('open-scene');
     const problem = startupProblem();
-    if (problem === 'insecure') throw new Error('WebGPU requires a secure context.');
-    if (problem === 'api') throw new Error('WebGPU is unavailable in this browser.');
+    if (problem === 'insecure') throw new Error('World requires a secure context.');
+    if (problem === 'api') throw new Error('WebGPU and WebGL2 are unavailable in this browser.');
     if (problem) throw new Error('Required browser APIs are unavailable.');
     if (needsCompatibility()) await import('./runtime-compat');
     const launch = readLaunch(

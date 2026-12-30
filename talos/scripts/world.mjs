@@ -37,6 +37,7 @@ async function compatibilityNotices() {
     const decoder = viewer.resolve('dds-ktx-parser');
     const notices = await Promise.all([
         'core-js', read(app.resolve('core-js'), 'LICENSE'),
+        'naga-wasm', read(app.resolve('naga-wasm'), 'LICENSE-MIT'),
         'dds-ktx-parser', read(decoder, 'LICENSE'), read(decoder, 'THIRD-PARTY-NOTICES.md'),
     ]);
     await fs.writeFile(path.join(output, 'compatibility-notices.txt'), notices.join('\n\n'));

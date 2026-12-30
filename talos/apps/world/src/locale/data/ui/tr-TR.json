@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Bu sayfayı HTTPS üzerinden açın. WebGPU güvenli bağlantı gerektirir.",
-        "api": "Bu tarayıcıda WebGPU kullanılamıyor. 3B önizleme için yalnızca WebGL yeterli değildir. Tarayıcıyı ve işletim sistemini güncelleyin.",
+        "api": "Önizleme WebGPU veya WebGL2 ile başlatılamadı. Tarayıcınızı ve işletim sisteminizi güncelleyin ya da başka bir cihaz deneyin.",
+        "webgl": "WebGL2 başlatılamadı. Bağlantınızı kontrol edin, diğer 3D sekmelerini kapatıp tekrar deneyin.",
         "runtime": "Tarayıcıda sahneleri okumak veya çözmek için gereken özellikler eksik. Tarayıcıyı güncelleyin veya bağlantıyı sistem tarayıcısında açın.",
-        "adapter": "Kullanılabilir WebGPU bağdaştırıcısı bulunamadı. Diğer 3B sekmelerini kapatın. Sürücü veya tarayıcı ilkesi WebGPU’yu engelliyorsa önizleme çalışmaz.",
+        "adapter": "Tarayıcı kullanılabilir bir WebGPU bağdaştırıcısı bulamadı. Diğer 3D sekmelerini kapatın.",
         "browser": "WebGPU temel özelliklerini destekleyen bir cihazda {browser} {version} veya daha yeni bir sürüm kullanın.",
-        "compatibility": "Yalnızca WebGPU uyumluluk modu kullanılabilir. 3B önizleme temel WebGPU özelliklerini gerektirir. Başka bir ekran kartı veya cihaz deneyin.",
+        "compatibility": "Yalnızca WebGPU uyumluluk modu kullanılabiliyor. WebGPU temel özelliklerini veya WebGL2’yi destekleyen bir cihaz deneyin.",
         "device": "Tarayıcı ekran kartını buldu ancak WebGPU cihazını başlatamadı. Tarayıcıyı yeniden başlatın ve grafik sürücüsünü güncelleyin. Birden fazla ekran kartınız varsa sistem grafik ayarlarında tarayıcı için başka bir kart seçin.",
         "removed": "Görüntü oluşturma başlamadan önce Windows’un GPU ile bağlantısı kesildi. Tarayıcıyı tamamen kapatıp yeniden açın ve ekran kartı sürücüsünü güncelleyin. Birden fazla GPU varsa Windows grafik ayarlarından tarayıcı için başka bir GPU seçin.",
-        "renderer": "WebGPU ile işleme durdu. Tarayıcıyı, sistemi ve grafik sürücüsünü güncelleyin. Cihaz donduysa bu sekmeyi kapatın ve art arda yeniden denemeyin.",
-        "acceleration": "{settings} bölümünde grafik hızlandırmayı açın, tarayıcıyı yeniden başlatın ve {diagnostics} bölümünde WebGPU durumunu kontrol edin."
+        "renderer": "{backend} ile işleme durdu. Tarayıcıyı, sistemi ve grafik sürücüsünü güncelleyin. Cihaz donduysa bu sekmeyi kapatın ve art arda yeniden denemeyin.",
+        "acceleration": "{settings} bölümünde grafik hızlandırmayı açın, tarayıcıyı yeniden başlatın ve {diagnostics} bölümünde {backend} durumunu kontrol edin."
       },
       "title": "3B önizleme açılamadı",
       "retry": "Tekrar dene",

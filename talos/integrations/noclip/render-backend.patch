@@ -1,0 +1,2783 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 9d3018f8..dfc86c4e 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,7 +1,7 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
+ import { nextPreference } from './gfx/preferred-adapter.ts';
+-import { type ReportGraphics, GfxUnsupportedError, isDeviceRemoval, NoAdapterError } from './gfx/device.ts';
++import { type OpenFallback, type ReportGraphics, GfxUnsupportedError, isDeviceRemoval, NoAdapterError, startupInterrupted } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -31,6 +31,7 @@ const setParam = (name: string, value: string | null): void => {
+ 
+ /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
+ export interface AppProps {
++	fallback?: OpenFallback;
+ 	graphics?: ReportGraphics;
+ 	failureView?: (reason: string, retry: () => void, reduced: boolean) => ReactNode;
+ 	/** The host can pause before any device allocation on guarded adapters. */
+@@ -49,7 +50,7 @@ export interface AppProps {
+ 	onBackToTour?: () => void;
+ }
+ 
+-export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
++export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
+ 	const hosted = overlay !== undefined;
+ 	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
+@@ -145,7 +146,10 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 				abort.abort();
+ 			}
+ 			return approved.current;
+-		}, graphics)
++		}, (info) => {
++			if (info.backend === 'webgl2') allocating = true;
++			graphics?.(info);
++		}, fallback)
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+ 				stopDeadline();
+@@ -165,14 +169,14 @@ export const App = ({ graphics, failureView, guardPrompt, guardOnOpen, overlay,
+ 				}
+ 			})
+ 			.catch((err: unknown) => {
+-				fail(describeError(err), !(err instanceof GfxUnsupportedError), err instanceof NoAdapterError);
++				fail(describeError(err), !(err instanceof GfxUnsupportedError) && !startupInterrupted(err), err instanceof NoAdapterError);
+ 			});
+ 		return () => {
+ 			stopDeadline();
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+-	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen, graphics]);
++	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen, graphics, fallback]);
+ 
+ 	// the current level lives in the URL, so a reload or a shared link opens over the same level
+ 	useEffect(() => {
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index d668be13..4afe7d1b 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -21,8 +21,11 @@ export interface GfxFeatures {
+ 	rg11b10ufloatRenderable: boolean;
+ }
+ 
+-/** Public WebGPU information from this attempt, never a second adapter probe. */
++/** Public graphics information from this attempt, never a second adapter probe. */
+ export interface GraphicsInfo {
++	backend?: 'webgl2';
++	/** WebGPU discovery or allocation result that selected WebGL2. */
++	fallbackFrom?: 'no-api' | 'no-adapter' | 'adapter' | 'compatibility-only' | 'device';
+ 	stage: 'adapter' | 'device' | 'renderer' | 'decoder';
+ 	preference: GPUPowerPreference | 'default';
+ 	adapter?: GPUAdapterInfo;
+@@ -34,13 +37,14 @@ export interface GraphicsInfo {
+ 	/** Only a reduced feature level was available. */
+ 	compatibilityOnly?: boolean;
+ 	/** Distinguish exhausted discovery and allocation loss from a stopped renderer. */
+-	failure?: 'no-adapter' | 'device-removed';
++	failure?: 'no-api' | 'no-adapter' | 'device-removed' | 'unsupported';
+ }
+ 
+ export type ReportGraphics = (status: GraphicsInfo) => void;
+ 
+ /** a ready device plus what it supports */
+ export interface GfxDevice {
++	surface?: Pick<GPUCanvasContext, 'getCurrentTexture' | 'unconfigure'>;
+ 	guarded: boolean;
+ 	recovery: boolean;
+ 	device: GPUDevice;
+@@ -53,6 +57,13 @@ export interface GfxDevice {
+ 	presentationFormat: GPUTextureFormat;
+ }
+ 
++/** A host can supply another implementation of the viewer's rendering commands. */
++export type OpenFallback = (
++	canvas: HTMLCanvasElement,
++	signal: AbortSignal,
++	stopped: (reason: string) => void,
++) => Promise<Required<Pick<GfxDevice, 'device' | 'surface' | 'features' | 'adapterName'>>>;
++
+ /** thrown when WebGPU is unavailable or the adapter lacks something the viewer needs */
+ export class GfxUnsupportedError extends Error {
+ 	override name = 'GfxUnsupportedError';
+@@ -67,6 +78,62 @@ export class NoAdapterError extends GfxUnsupportedError {
+ export const isDeviceRemoval = (message: string): boolean =>
+ 	/\b(?:0x887a000[567]|DXGI_ERROR_DEVICE_(?:HUNG|REMOVED|RESET))\b/i.test(message);
+ 
++/** An interrupted driver or an abandoned request must not start another graphics context. */
++export const startupInterrupted = (error: unknown): boolean =>
++	((error instanceof Error || error instanceof DOMException) && (error.name === 'AbortError' || error.name === 'TimeoutError')) ||
++	isDeviceRemoval(String(error)) ||
++	/\b(?:timed? ?out|out[ -]of[ -]memory|(?:device|gpu(?: process)?|driver) (?:was |has been )?(?:lost|removed|reset|hung|crashed))\b/i.test(String(error));
++
++/** Try the host backend once, before any renderer owns the canvas. */
++export const openFallbackDevice = async (
++	cause: unknown,
++	status: GraphicsInfo | undefined,
++	signal: AbortSignal,
++	graphics: ReportGraphics,
++	open: () => ReturnType<OpenFallback>,
++): Promise<GfxDevice> => {
++	signal.throwIfAborted();
++	if (!status || (status.stage !== 'adapter' && status.stage !== 'device') || startupInterrupted(cause)) {
++		throw cause;
++	}
++	const fallbackFrom = status.compatibilityOnly ? 'compatibility-only' :
++		status.failure === 'no-api' || status.failure === 'no-adapter' ? status.failure : status.stage;
++	const opening: GraphicsInfo = {
++		backend: 'webgl2', fallbackFrom, preference: status.preference, stage: 'adapter',
++		adapter: status.adapter, limits: status.limits, features: status.features,
++	};
++	graphics(opening);
++	signal.throwIfAborted();
++	let opened: Awaited<ReturnType<OpenFallback>>;
++	try {
++		opened = await open();
++	} catch (error) {
++		signal.throwIfAborted();
++		const message = (e: unknown) => e instanceof Error || e instanceof DOMException ? e.message : String(e);
++		const detail = message(cause) + '\nWebGL2: ' + message(error);
++		if (error instanceof DOMException && error.name === 'NotSupportedError') {
++			graphics({ ...opening, failure: 'unsupported' });
++			throw new GfxUnsupportedError(detail);
++		}
++		throw new Error(detail);
++	}
++	const { device } = opened;
++	try {
++		signal.throwIfAborted();
++		graphics({
++			backend: 'webgl2', fallbackFrom, preference: 'default', stage: 'renderer',
++			features: [...device.features], limits: device.limits,
++		});
++		return {
++			...opened, root: tgpu.initFromDevice({ device }), presentationFormat: 'rgba8unorm',
++			guarded: false, recovery: false,
++		};
++	} catch (error) {
++		device.destroy();
++		throw error;
++	}
++};
++
+ /**
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
+  * @param profileGpu enable pass timestamps for the diagnostics panel
+@@ -85,11 +152,15 @@ export const createGfxDevice = async (
+ ): Promise<GfxDevice> => {
+ 	let preference: GPUPowerPreference | 'default' = defaultAdapter === true ? 'default' : defaultAdapter || 'high-performance';
+ 	graphics?.({ stage: 'adapter', preference });
+-	if (!navigator.gpu) {
++	if (typeof navigator.gpu?.requestAdapter !== 'function') {
++		graphics?.({ stage: 'adapter', preference, failure: 'no-api' });
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+ 	// A performance preference can fail even when the browser's default adapter is usable.
+-	let adapter = await takeAdapter(!!defaultAdapter);
++	let adapter = await takeAdapter(!!defaultAdapter).catch((error: unknown) => {
++		if (startupInterrupted(error)) throw error;
++		return null;
++	});
+ 	signal?.throwIfAborted();
+ 	const manual = typeof defaultAdapter === 'string';
+ 	if (manual) {
+@@ -125,7 +196,7 @@ export const createGfxDevice = async (
+ 		}
+ 		if (!adapter.features.has('core-features-and-limits')) {
+ 			graphics?.({ stage: 'adapter', preference, adapter: adapter.info, limits: adapter.limits, compatibilityOnly: true });
+-			throw new GfxUnsupportedError('Only a WebGPU compatibility adapter was found. World requires core WebGPU.');
++			throw new GfxUnsupportedError('Only a WebGPU compatibility adapter was found. This backend requires core WebGPU.');
+ 		}
+ 		requestCore = true;
+ 	}
+diff --git a/apps/noclip/viewer/src/gfx/preferred-adapter.ts b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+index ca5fe9fc..2d6e8631 100644
+--- a/apps/noclip/viewer/src/gfx/preferred-adapter.ts
++++ b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+@@ -18,13 +18,16 @@ const preferred = () => probeAdapter({ powerPreference: 'high-performance' });
+ 
+ /** Start the viewer's preferred adapter discovery alongside package metadata. */
+ export function prepareAdapter(): void {
+-	if (pending || !navigator.gpu) return;
++	if (pending || typeof navigator.gpu?.requestAdapter !== 'function') return;
+ 	const id = ++attempt;
+ 	bc = false;
+ 	pending = preferred().then((adapter) => {
+ 		if (id === attempt) bc = adapter?.features.has('texture-compression-bc') ?? false;
+ 		return adapter;
+-	}).catch(() => null);
++	});
++	// Observe early rejections without erasing them. The viewer must be able
++	// to distinguish a driver reset from an empty adapter search.
++	void pending.catch(() => {});
+ }
+ 
+ /** Never delay geometry hints for a device decision. */
+diff --git a/apps/noclip/viewer/src/gfx/staged-write.ts b/apps/noclip/viewer/src/gfx/staged-write.ts
+index 8dda47ef..9640b776 100644
+--- a/apps/noclip/viewer/src/gfx/staged-write.ts
++++ b/apps/noclip/viewer/src/gfx/staged-write.ts
+@@ -98,6 +98,9 @@ const bytesOf = (data: ArrayBuffer | ArrayBufferView): Uint8Array =>
+ 		? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+ 		: new Uint8Array(data);
+ 
++const directUploads = (device: GPUDevice): boolean =>
++	'directUploads' in device.queue && device.queue.directUploads === true;
++
+ /**
+  * writes `data` into a buffer as `queue.writeBuffer` would, in order with the queue's other writes and
+  * submits; large data goes through a staging buffer
+@@ -113,7 +116,7 @@ export const writeBufferStaged = (
+ 	offset: number,
+ 	data: ArrayBuffer | ArrayBufferView<ArrayBuffer>,
+ ): void => {
+-	if (data.byteLength < STAGED_BYTES || data.byteLength % 4 !== 0 || offset % 4 !== 0) {
++	if (data.byteLength < STAGED_BYTES || data.byteLength % 4 !== 0 || offset % 4 !== 0 || directUploads(device)) {
+ 		device.queue.writeBuffer(target, offset, data);
+ 		return;
+ 	}
+@@ -141,6 +144,11 @@ export interface TexelWrite {
+ 	size: GPUExtent3DStrict;
+ }
+ 
++const writeDirect = (device: GPUDevice, write: TexelWrite): void => {
++	const { destination, data, bytesPerRow, rowsPerImage, size } = write;
++	device.queue.writeTexture(destination, data, { bytesPerRow, rowsPerImage }, size);
++};
++
+ /**
+  * writes texels as `queue.writeTexture` would, in order with the queue's other writes and submits; the large
+  * writes share one staging buffer and one submit
+@@ -154,11 +162,16 @@ export const writeTexturesStaged = (device: GPUDevice, writes: readonly TexelWri
+ 		if (staged(write)) {
+ 			stagedBytes += write.data.byteLength;
+ 		} else {
+-			const { destination, data, bytesPerRow, rowsPerImage, size } = write;
+-			device.queue.writeTexture(destination, data, { bytesPerRow, rowsPerImage }, size);
++			writeDirect(device, write);
+ 		}
+ 	}
+ 	if (!stagedBytes) return;
++	// WebGL's mapped staging buffer is an extra JS allocation. Keep the
++	// small-then-large ordering while uploading the decoded views directly.
++	if (directUploads(device)) {
++		for (const write of writes) if (staged(write)) writeDirect(device, write);
++		return;
++	}
+ 	const buffer = device.createBuffer({
+ 		label: 'staged texels',
+ 		size: stagedBytes,
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
+index 22fe7ee3..13439fe2 100644
+--- a/apps/noclip/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
+@@ -1,5 +1,6 @@
+ /** renderer integration surface for an independently built host application */
+-export type { GraphicsInfo } from './gfx/device.ts';
++export type { GraphicsInfo, OpenFallback } from './gfx/device.ts';
++export { RangeAllocator } from './gfx/range-allocator.ts';
+ export { App as ViewerApp } from './app.tsx';
+ export { Viewer, type OverlayFrame } from './viewer/viewer.ts';
+ export { httpSource } from './package/package-source.ts';
+diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
+index 0e3c3a0c..66fa6b9e 100644
+--- a/apps/noclip/viewer/src/render/core/render-targets.ts
++++ b/apps/noclip/viewer/src/render/core/render-targets.ts
+@@ -135,7 +135,7 @@ export interface SceneTextures {
+ 
+ /** owns the canvas context, the depth buffer and the HDR targets */
+ export class RenderTargets {
+-	readonly context: GPUCanvasContext;
++	readonly context: Pick<GPUCanvasContext, 'getCurrentTexture' | 'unconfigure'>;
+ 	/** swapchain format */
+ 	readonly colorFormat: GPUTextureFormat;
+ 	/** the main pass's targets */
+@@ -198,7 +198,7 @@ export class RenderTargets {
+ 		canvas: HTMLCanvasElement,
+ 		colorFormat: GPUTextureFormat,
+ 		pipelines: PipelineCache,
+-		{ stencil, guarded = false }: { stencil: boolean; guarded?: boolean },
++		{ stencil, guarded = false, surface }: { stencil: boolean; guarded?: boolean; surface?: RenderTargets['context'] },
+ 	) {
+ 		this.#device = device;
+ 		this.#guarded = guarded;
+@@ -213,12 +213,16 @@ export class RenderTargets {
+ 			depth: stencil ? DEPTH_STENCIL_FORMAT : DEPTH_FORMAT,
+ 			stencil,
+ 		};
+-		const context = canvas.getContext('webgpu');
+-		if (context === null) {
+-			throw new Error(`couldn't get a WebGPU canvas context`);
++		if (surface) {
++			this.context = surface;
++		} else {
++			const context = canvas.getContext('webgpu');
++			if (context === null) {
++				throw new Error(`couldn't get a WebGPU canvas context`);
++			}
++			this.context = context;
++			context.configure({ device, format: colorFormat, alphaMode: 'opaque' });
+ 		}
+-		this.context = context;
+-		context.configure({ device, format: colorFormat, alphaMode: 'opaque' });
+ 		this.#emptyWetnessMask = device.createTexture({
+ 			label: 'empty wetness mask',
+ 			size: [1, 1],
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 6bdeafc5..80163897 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -43,6 +43,8 @@ export interface FrameSettings {
+ 	scene: boolean;
+ 	/** the lit image, not a debug view */
+ 	lit: boolean;
++	/** the current view requests baked irradiance cells */
++	irradiance: boolean;
+ 	/** the shadow layers are drawn and sampled */
+ 	shadows: boolean;
+ 	localShadows: boolean;
+@@ -69,6 +71,7 @@ export interface FrameSettings {
+ export const frameSettings = (
+ 	options: {
+ 		debugView: DebugView;
++		irradiance: boolean;
+ 		shadows: boolean;
+ 		localShadows: boolean;
+ 		localLights: boolean;
+@@ -85,6 +88,7 @@ export const frameSettings = (
+ 	return {
+ 		scene,
+ 		lit,
++		irradiance: scene && options.irradiance,
+ 		shadows: scene && lit && options.shadows,
+ 		localShadows: scene && lit && options.shadows && options.localShadows,
+ 		localLights: scene && lit && options.localLights,
+@@ -196,6 +200,7 @@ export class ShadowLayerCache {
+ 	/** the casters changed since the far layer was drawn, or it must be drawn */
+ 	#farStale = true;
+ 	#moving = 0;
++	#particles = 0;
+ 	/** frames since the far layer was drawn */
+ 	#farAge = 0;
+ 	/** each sharp cascade's render matrix when it was last drawn */
+@@ -211,6 +216,12 @@ export class ShadowLayerCache {
+ 		if (mask & (1 << (SHADOW_LAYERS - 1))) this.#farStale = true;
+ 	}
+ 
++	/** Clear prior particle shadows after a layer change or the last particle's death. */
++	markParticles(mask: number): void {
++		this.markMoving(this.#particles | mask);
++		this.#particles = mask;
++	}
++
+ 	/** marks the casters changed: a new selection was prepared */
+ 	invalidate(newTarget = false): void {
+ 		if (newTarget) this.#farFit.fill(Number.NaN);
+@@ -335,7 +346,9 @@ export const encodeFrame = (
+ 	const sceneFrame = settings.scene ? context.frame : null;
+ 	let draws = 0;
+ 
+-	systems.irradiance.encode(encoder);
++	// A disabled volume has no prepared window. Keep eviction invalidations
++	// until the next prepare, even if another bake reuses the same address.
++	if (settings.irradiance) systems.irradiance.encode(encoder);
+ 	const skinned = settings.scene && meshes.animate(encoder, context.time);
+ 	if (settings.scene) {
+ 		systems.cloth.step(encoder, context.dt, context.wind);
+diff --git a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+index f5b0ec7a..92207e61 100644
+--- a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
++++ b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+@@ -3,6 +3,34 @@ import { test } from 'node:test';
+ 
+ import { ShadowLayerCache } from './frame-graph.ts';
+ 
++test('particle motion and disappearance refresh only the current and previous shadow layers', () => {
++	const cache = new ShadowLayerCache();
++	const layers = Array.from({ length: 4 }, () => ({
++		sphere: [0, 0, 0, 1] as [number, number, number, number],
++		render: new Float32Array(16),
++		sample: new Float32Array(16),
++		fit: new Float64Array([0, 0, 0, 1]),
++	}));
++	const frame = { shadows: true, skinned: false, animatedLayers: 0, compiling: false, reused: 0, cacheWide: false };
++	const step = (mask: number) => {
++		cache.markParticles(mask);
++		return cache.update(layers, frame);
++	};
++	assert.deepEqual(step(0), [true, true, true, true]);
++	assert.deepEqual(step(0b0010), [false, true, false, false]);
++	assert.deepEqual(step(0b0010), [false, true, false, false]);
++	assert.deepEqual(step(0b0100), [false, true, true, false]);
++	assert.deepEqual(step(0), [false, false, true, false]);
++	assert.deepEqual(step(0), [false, false, false, false]);
++	// Far-only motion must keep the usual far cadence without dirtying the cascades.
++	assert.deepEqual(step(0b1000), [false, false, false, false]);
++	assert.deepEqual(step(0b1000), [false, false, false, false]);
++	assert.deepEqual(step(0b1000), [false, false, false, true]);
++	for (let i = 0; i < 7; i++) assert.deepEqual(step(0), [false, false, false, false]);
++	assert.deepEqual(step(0), [false, false, false, true]);
++	for (let i = 0; i < 8; i++) assert.deepEqual(step(0), [false, false, false, false]);
++});
++
+ test('stationary skinned casters refresh their shadows without redrawing the far scenery', () => {
+ 	const cache = new ShadowLayerCache();
+ 	const layers = Array.from({ length: 4 }, () => ({
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index 4b5ded7e..7acacc75 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -410,7 +410,7 @@ export class InstanceRenderer {
+ 	 */
+ 	prepareList(
+ 		boxes: readonly number[],
+-		sets: readonly { readonly rows: readonly (readonly number[])[]; readonly gpu: GpuRows | null }[],
++		sets: readonly { readonly rows: readonly (readonly number[])[]; readonly gpu: GpuRows | null; readonly casterLayers: number }[],
+ 	): readonly ListedSpan[] {
+ 		this.#mode = 'list';
+ 		const list = this.#listData;
+@@ -437,7 +437,7 @@ export class InstanceRenderer {
+ 				}
+ 				at += count;
+ 				if (g < span.layerCounts.length) {
+-					span.layerCounts[g] = at - span.first;
++					span.layerCounts[g] = sets[s].casterLayers & (1 << g) ? at - span.first : 0;
+ 				}
+ 			}
+ 			span.count = at - span.first;
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+index 50d3d214..9fac5aaa 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+@@ -38,6 +38,50 @@ it('updates every changed physical texel in both directions, including negative
+ 	}
+ });
+ 
++it('splits entering bands at physical seams only within the three available dispatches', () => {
++	const inputs = { shifted: true, cells: [], cellSide: 64, coarse: [] };
++	for (const [axis, side] of SIZE.entries()) {
++		const previous: Vec3 = [0, 0, 0];
++		const next: Vec3 = [0, 0, 0];
++		previous[axis] = -side / 2 - 3;
++		next[axis] = -side / 2 + 2;
++		for (const slices of [irradianceSlices(previous, next, inputs), irradianceSlices(next, previous, inputs)]) {
++			assert.equal(slices.length, 2);
++			for (let i = 0; i < side; i++) {
++				const changed = world(i, side, previous[axis]) !== world(i, side, next[axis]);
++				assert.equal(slices.some(({ origin, size }) => i >= origin[axis] && i < origin[axis] + size[axis]), changed);
++			}
++		}
++	}
++	const full = [{ origin: [0, 0, 0], size: [...SIZE] }];
++	assert.equal(irradianceSlices([-67, 0, 0], [-62, 1, 0], inputs).length, 3);
++	assert.deepEqual(irradianceSlices([-67, -35, 0], [-62, -30, 0], inputs), full);
++	assert.deepEqual(irradianceSlices([-67, 0, 0], [61, 0, 0], inputs), full);
++});
++
++it('propagates coarse writes across the clamped B seam and skips unreachable rows', () => {
++	const center: Vec3 = [0, -33, 0];
++	const rows = (y: number) => irradianceSlices(center, center, {
++		cells: [],
++		cellSide: 32,
++		coarse: [{ origin: [0, y, 0], size: [128, 1, 128] }],
++	});
++	// At i = -2, fract((i/4 + 0.5)/64) = 0. B clamps to the first centre,
++	// whose normalised coordinate can round just inside its second row.
++	assert.ok(rows(1).some(({ origin, size }) => origin[1] <= 62 && origin[1] + size[1] > 62));
++	assert.deepEqual(rows(20), []);
++});
++
++it('clips opposite cells sharing one physical block, including an unused window edge', () => {
++	const center: Vec3 = [-1, 0, 0];
++	const cells: Vec3[] = [[-80, 0, 0], [48, 0, 0], [0, 32, 0]];
++	const slices = irradianceSlices(center, center, { cells, cellSide: 16, coarse: [] });
++	assert.deepEqual(slices, [
++		{ origin: [63, 0, 0], size: [1, 16, 16] },
++		{ origin: [48, 0, 0], size: [15, 16, 16] },
++	]);
++});
++
+ it('copies the changed probes to all three B bands and both wrapped A borders only where needed', () => {
+ 	const [width, height, depth] = SIZE;
+ 	const check = (level: number, previous: Vec3 | null, next: Vec3) => {
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+index fa84c1fa..159d5345 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+@@ -5,28 +5,65 @@ import { IRRADIANCE_SLAB } from './irradiance-clipmap.ts';
+ /** physical resolution of each toroidal clipmap */
+ export const SIZE = [128, 64, 128] as const;
+ 
+-interface Slice {
++/** physical box within one toroidal level */
++export interface Slice {
+ 	origin: Vec3;
+ 	size: Vec3;
+ }
+ 
+ const FULL: readonly Slice[] = [{ origin: [0, 0, 0], size: [...SIZE] }];
+ 
++interface Inputs {
++	/** the new window table covers both parts of a wrapped entering band */
++	shifted?: boolean;
++	/** first world probe of each changed cell in the current window */
++	cells: readonly Vec3[];
++	cellSide: number;
++	coarse: readonly Slice[];
++}
++
++// The shader wraps (i/4 + 0.5) before B clamps to edge centres. Include
++// both neighbours of that nearest texel: even a clamped centre can round
++// towards either neighbour after normalising the slab coordinates. A's
++// repeated borders are the same texels modulo the coarse side.
++const fallback = (center: Vec3, coarse: Slice): Slice | null => {
++	const origin: Vec3 = [...SIZE];
++	const size: Vec3 = [0, 0, 0];
++	for (let axis = 0; axis < 3; axis++) {
++		const side = SIZE[axis];
++		const low = center[axis] - side / 2;
++		let end = 0;
++		for (let i = low; i < low + side; i++) {
++			const offset = (((i + 2) >> 2) - coarse.origin[axis] + 1) & (side - 1);
++			if (offset < coarse.size[axis] + 2) {
++				const texel = i & (side - 1);
++				origin[axis] = Math.min(origin[axis], texel);
++				end = Math.max(end, texel + 1);
++			}
++		}
++		if (end === 0) {
++			return null;
++		}
++		size[axis] = end - origin[axis];
++	}
++	return { origin, size };
++};
++
+ /**
+- * A retained world probe stays at the same physical texel as the volume scrolls. Only the
+- * entering bands change. Dispatch each axis separately, so intersections get the same value
+- * twice without concurrent stores in one dispatch.
++ * A retained world probe stays at the same physical texel as the volume scrolls.
++ * Dispatch entering bands and changed inputs separately so intersections get the
++ * same value twice without concurrent stores in one dispatch.
+  *
+- * @param previous centre in the last encoded frame, or null if any input changed
++ * @param previous centre in the last encoded frame, or null for a full rebuild
+  * @param center next centre, in integral probe coordinates
++ * @param inputs changes to retained cells and physical writes to the next coarser level
+  * @returns up to three physical slices, or the whole volume for a rebuild
+  */
+-export const irradianceSlices = (previous: Vec3 | null, center: Vec3): readonly Slice[] => {
++export const irradianceSlices = (previous: Vec3 | null, center: Vec3, inputs?: Inputs): readonly Slice[] => {
+ 	if (!previous) {
+ 		return FULL;
+ 	}
+ 	const slices: Slice[] = [];
+-	let fraction = 0;
+ 	for (let axis = 0; axis < 3; axis++) {
+ 		const count = Math.abs(center[axis] - previous[axis]);
+ 		if (!count) {
+@@ -35,19 +72,51 @@ export const irradianceSlices = (previous: Vec3 | null, center: Vec3): readonly
+ 		const side = SIZE[axis];
+ 		const low = Math.min(center[axis], previous[axis]) - side / 2;
+ 		const start = low & (side - 1);
+-		fraction += Math.ceil(count / 4) * 4 / side;
+-		// A wrap also crosses a cell boundary in the current layout. Never issue an
+-		// out-of-bounds copy even if this changes, or many moves accumulated between draws.
+-		if (start + count > side || fraction >= 1) {
++		if (count >= side || (start + count > side && !inputs?.shifted)) {
+ 			return FULL;
+ 		}
+ 		const origin: Vec3 = [0, 0, 0];
+ 		const size: Vec3 = [...SIZE];
+ 		origin[axis] = start;
+-		size[axis] = count;
++		size[axis] = Math.min(count, side - start);
+ 		slices.push({ origin, size });
++		if (start + count > side) {
++			const tail: Vec3 = [...SIZE];
++			tail[axis] = start + count - side;
++			slices.push({ origin: [0, 0, 0], size: tail });
++		}
++	}
++	if (inputs) {
++		const { cells, cellSide, coarse } = inputs;
++		// Aligned cells divide each physical side. Clip in world space first:
++		// opposite boundary cells can share a physical block, or be empty.
++		for (const cell of cells) {
++			const origin: Vec3 = [0, 0, 0];
++			const size: Vec3 = [0, 0, 0];
++			for (let axis = 0; axis < 3; axis++) {
++				const side = SIZE[axis];
++				const low = Math.max(cell[axis], center[axis] - side / 2);
++				origin[axis] = low & (side - 1);
++				size[axis] = Math.min(cell[axis] + cellSide, center[axis] + side / 2) - low;
++			}
++			if (size.every((n) => n > 0)) {
++				slices.push({ origin, size });
++			}
++		}
++		for (const parent of coarse) {
++			const affected = fallback(center, parent);
++			if (affected) {
++				slices.push(affected);
++			}
++		}
++	}
++	// Each dispatch needs its own uniform until submission. Avoid dispatching
++	// overlapping boxes when the padded work would exceed a full rebuild.
++	let probes = 0;
++	for (const { size: [x, y, z] } of slices) {
++		probes += Math.ceil(x / 4) * Math.ceil(y / 4) * Math.ceil(z / 4) * 64;
+ 	}
+-	return slices;
++	return slices.length > 3 || probes >= SIZE[0] * SIZE[1] * SIZE[2] ? FULL : slices;
+ };
+ 
+ interface Copy {
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+index 39bda540..9e7a2bbe 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+@@ -17,7 +17,7 @@ export const IrradianceUpdateSchema = d.struct({
+ 	window: d.vec4i,
+ 	/** xyz: window size in cells, w: how many of `regions` apply */
+ 	windowSize: d.vec4i,
+-	/** xyz: physical origin of this dispatch in the toroidal level */
++	/** xyz: physical origin, w: unused lanes of the last 4³ workgroup (2 bits per axis, x first) for WebGL */
+ 	origin: d.vec4i,
+ });
+ 
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
+index f0b1726c..f93e56eb 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
+@@ -14,8 +14,8 @@ import { boxInFrustum, type Plane } from '../../scene/camera.ts';
+ import type { StreamManager } from '../../streaming/stream-manager.ts';
+ import type { ResidentIrradiance } from '../core/resident.ts';
+ 
+-import { IRRADIANCE_SLAB as SLAB } from './irradiance-clipmap.ts';
+-import { irradianceCopies, irradianceSlices, SIZE } from './irradiance-slices.ts';
++import { IRRADIANCE_DEPTH, IRRADIANCE_SLAB as SLAB } from './irradiance-clipmap.ts';
++import { irradianceCopies, irradianceSlices, SIZE, type Slice } from './irradiance-slices.ts';
+ import {
+ 	IrradianceRegionSchema,
+ 	IrradianceUpdateSchema,
+@@ -57,9 +57,13 @@ interface Level {
+ 	slots: Uint32Array;
+ 	/** the window's first word in the windows buffer */
+ 	windowBase: number;
+-	/** re-evaluate the overlapping probes too when inputs change */
++	/** window table moved since the last encode, even if no retained cell changed */
++	shifted: boolean;
++	/** full invalidation on releases, region changes and ambiguous input history */
+ 	dirty: boolean;
+-	/** each of the three possible entering bands needs a separate origin until submit */
++	/** changed cells accumulated across prepares until the next encode */
++	changed: Vec3[];
++	/** each of the three possible slices needs a separate origin until submit */
+ 	uniforms: GPUBuffer[];
+ 	groups: TgpuBindGroup[];
+ }
+@@ -144,7 +148,9 @@ export class IrradianceVolume {
+ 				windowSize: windowSizes[level],
+ 				slots: new Uint32Array(windowWords[level]),
+ 				windowBase,
++				shifted: false,
+ 				dirty: true,
++				changed: [],
+ 				uniforms: SIZE.map((_, axis) =>
+ 					createUniformBuffer(device, `irradiance update ${level}/${axis}`, UPDATE_WORDS * 4),
+ 				),
+@@ -190,7 +196,9 @@ export class IrradianceVolume {
+ 			level.encoded = null;
+ 			level.windowMin = [0, 0, 0];
+ 			level.slots.fill(0);
++			level.shifted = false;
+ 			level.dirty = true;
++			level.changed.length = 0;
+ 		}
+ 		this.#rebindLevels();
+ 	}
+@@ -304,11 +312,20 @@ export class IrradianceVolume {
+ 			const step = 1 << (2 * index);
+ 			const shift = 6 + index;
+ 			const min = vec3From((axis) => ((center[axis] - SIZE[axis] / 2) * step + ORIGIN) >> shift);
+-			if (min.some((v, axis) => v !== level.windowMin[axis])) {
++			const [sx, sy, sz] = level.windowSize;
++			const dx = min[0] - level.windowMin[0];
++			const dy = min[1] - level.windowMin[1];
++			const dz = min[2] - level.windowMin[2];
++			const previous = level.slots;
++			if (dx || dy || dz) {
++				// A second scroll before encode may reintroduce cells dropped by the first.
++				if (level.shifted) {
++					level.dirty = true;
++				}
++				level.shifted = true;
+ 				level.windowMin = min;
+-				level.dirty = true;
++				level.slots = new Uint32Array(previous.length);
+ 			}
+-			const [sx, sy, sz] = level.windowSize;
+ 			for (let z = 0; z < sz; z++) {
+ 				const cz = (min[2] + z) << index;
+ 				for (let y = 0; y < sy; y++) {
+@@ -347,9 +364,24 @@ export class IrradianceVolume {
+ 							}
+ 						}
+ 						const at = x + y * sx + z * sx * sy;
+-						if (level.slots[at] !== slot) {
+-							level.slots[at] = slot;
+-							level.dirty = true;
++						// Compare by world cell. A new cell outside the previous window
++						// only contributes probes in the entering bands.
++						let before = previous[at];
++						if (previous !== level.slots) {
++							const px = x + dx;
++							const py = y + dy;
++							const pz = z + dz;
++							before = px >= 0 && px < sx && py >= 0 && py < sy && pz >= 0 && pz < sz
++								? previous[px + py * sx + pz * sx * sy] : slot;
++						}
++						if (previous !== level.slots || before !== slot) level.slots[at] = slot;
++						if (before !== slot) {
++							if (level.changed.length === level.uniforms.length) {
++								level.dirty = true;
++							} else if (!level.dirty) {
++								const cell = [cx, cy, cz];
++								level.changed.push(vec3From((axis) => (cell[axis] * 64 - ORIGIN) / step));
++							}
+ 						}
+ 					}
+ 				}
+@@ -411,8 +443,7 @@ export class IrradianceVolume {
+ 	}
+ 
+ 	/**
+-	 * scrolls unchanged levels in place. A changed cell, region or coarser fallback
+-	 * invalidates the whole level, including all finer levels that sample it.
++	 * scrolls levels in place and propagates changes through the coarse sampling footprint.
+ 	 *
+ 	 * @param encoder this frame's encoder, before the main pass
+ 	 */
+@@ -426,28 +457,40 @@ export class IrradianceVolume {
+ 			this.#rebindLevels();
+ 		}
+ 		// coarse to fine, since finer levels copy coarser ones
+-		let coarserChanged = false;
++		let coarse: readonly Slice[] = [];
+ 		for (let index = this.#levels.length - 1; index >= 0; index--) {
+ 			const level = this.#levels[index];
+-			const rebuild = coarserChanged || level.dirty;
+-			if (level.center === null || (!rebuild && level.encoded === level.center)) {
++			const inputsChanged = level.dirty || level.shifted || level.changed.length > 0 || coarse.length > 0;
++			if (level.center === null || (!inputsChanged && level.encoded === level.center)) {
+ 				continue;
+ 			}
+-			const slices = irradianceSlices(rebuild ? null : level.encoded, level.center);
+-			level.encoded = level.center;
+-			level.dirty = false;
+-			if (!slices.length) {
+-				continue;
+-			}
+-			coarserChanged = true;
++			// Folded B packs levels along Y without guard rows. Keep full invalidation
++			// there, and outside the range where quarter-probe f32 coordinates are exact.
++			const rebuild = level.dirty || (inputsChanged && (
++				device.limits.maxTextureDimension3D < IRRADIANCE_DEPTH || level.center.some((v) => Math.abs(v) >= 2 ** 22)
++			));
++			const slices = irradianceSlices(rebuild ? null : level.encoded, level.center, {
++				shifted: level.shifted,
++				cells: level.changed,
++				cellSide: 64 >> index,
++				coarse,
++			});
+ 			const [sx, sy, sz] = level.windowSize;
+ 			const regions = index === 0 ? this.#appliedCount : 0;
+-			if (rebuild) {
++			if (level.dirty || level.shifted || level.changed.length) {
+ 				device.queue.writeBuffer(this.#windows, level.windowBase * 4, level.slots);
+ 				if (regions > 0) {
+ 					device.queue.writeBuffer(this.#regionBuffer, 0, this.#applied);
+ 				}
+ 			}
++			coarse = slices;
++			level.encoded = level.center;
++			level.shifted = false;
++			level.dirty = false;
++			level.changed.length = 0;
++			if (!slices.length) {
++				continue;
++			}
+ 			const update = this.#update;
+ 			update.set(level.center, 0);
+ 			update[3] = index;
+@@ -460,6 +503,7 @@ export class IrradianceVolume {
+ 			const pass = encoder.beginComputePass({ label: `irradiance update ${index}` });
+ 			for (const [i, { origin, size }] of slices.entries()) {
+ 				update.set(origin, 12);
++				update[15] = (-size[0] & 3) | ((-size[1] & 3) << 2) | ((-size[2] & 3) << 4);
+ 				device.queue.writeBuffer(level.uniforms[i], 0, update);
+ 				pipeline
+ 					.with(level.groups[i])
+diff --git a/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts b/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts
+index d622371b..96ea93d4 100644
+--- a/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts
++++ b/apps/noclip/viewer/src/render/meshes/cloth-simulator.ts
+@@ -28,6 +28,7 @@ const CLOTH_WIND_SPEED = 8.0;
+ const UNIFORM_BYTES = d.sizeOf(ClothUniformsSchema);
+ /** floats per bone in `skeletons` (3 x vec4f row-major 3x4 matrix) */
+ const BONE_FLOATS = 12;
++const BONE_BYTES = BONE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+ 
+ /**
+  * runs the GPU cloth simulation compute pass (`cloth-sim-shader.ts`) for a scene's simulated cloths and owns
+@@ -50,7 +51,8 @@ export class ClothSimulator {
+ 	#nodes: GPUBuffer | null = null;
+ 	#skeletons: GPUBuffer | null = null;
+ 	#prevSkeletons: GPUBuffer | null = null;
+-	#skeletonBytes = 0;
++	/** Byte ranges of resident pages. Unloaded bones stay at identity in both buffers. */
++	readonly #ranges: { start: number; end: number }[] = [];
+ 	#prevDirty = false;
+ 	#bindGroup: TgpuBindGroup | null = null;
+ 	#version = 0;
+@@ -161,6 +163,7 @@ export class ClothSimulator {
+ 			this.#append(data);
+ 		} else {
+ 			this.#clothCount = data.clothCount;
++			this.#ranges.push({ start: 0, end: data.nodeCount * BONE_BYTES });
+ 		}
+ 		const initSkel = new Float32Array(layout.nodeCount * BONE_FLOATS);
+ 		for (let i = 0; i < layout.nodeCount; i++) {
+@@ -181,7 +184,6 @@ export class ClothSimulator {
+ 			data: initSkel,
+ 			minSize: 48,
+ 		});
+-		this.#skeletonBytes = Math.max(initSkel.byteLength, 48);
+ 		this.#prevDirty = false;
+ 		this.#accumulator = 0;
+ 		this.#windTime = 0;
+@@ -206,6 +208,19 @@ export class ClothSimulator {
+ 			queue.writeBuffer(this.#cache!, cache * CLOTH_PAIR_RECORD_BYTES, data.cache);
+ 		}
+ 		this.#clothCount += data.clothCount;
++		// Pages arrive in visibility order. Merge adjacent groups once on
++		// arrival so a fully resident scene still needs just one copy.
++		const ranges = this.#ranges;
++		const start = node * BONE_BYTES;
++		ranges.push({ start, end: start + data.nodeCount * BONE_BYTES });
++		ranges.sort((a, b) => a.start - b.start);
++		for (let i = ranges.length - 1; i > 0; i--) {
++			const previous = ranges[i - 1], current = ranges[i];
++			if (previous.end >= current.start) {
++				previous.end = Math.max(previous.end, current.end);
++				ranges.splice(i, 1);
++			}
++		}
+ 	}
+ 
+ 	/**
+@@ -257,17 +272,15 @@ export class ClothSimulator {
+ 			loopNum = Math.min(Math.floor(this.#accumulator / CLOTH_DT), MAX_SUBSTEPS);
+ 			this.#accumulator -= loopNum * CLOTH_DT;
+ 		}
+-		if (loopNum === 0) {
+-			if (this.#prevDirty && this.#skeletons !== null && this.#prevSkeletons !== null) {
+-				encoder.copyBufferToBuffer(this.#skeletons, 0, this.#prevSkeletons, 0, this.#skeletonBytes);
+-				this.#prevDirty = false;
++		// A step dirties history for the next rendered frame, including a
++		// frame with no substep where the motion vector must return to zero.
++		if (this.#prevDirty && this.#skeletons !== null && this.#prevSkeletons !== null) {
++			for (const { start, end } of this.#ranges) {
++				encoder.copyBufferToBuffer(this.#skeletons, start, this.#prevSkeletons, start, end - start);
+ 			}
+-			return false;
+-		}
+-		if (this.#skeletons !== null && this.#prevSkeletons !== null) {
+-			encoder.copyBufferToBuffer(this.#skeletons, 0, this.#prevSkeletons, 0, this.#skeletonBytes);
+-			this.#prevDirty = true;
+ 		}
++		this.#prevDirty = loopNum !== 0;
++		if (loopNum === 0) return false;
+ 
+ 		this.#uniforms.write({
+ 			dtInfo: [CLOTH_DT, 1 / CLOTH_DT, loopNum, 0],
+@@ -302,7 +315,7 @@ export class ClothSimulator {
+ 		this.#nodes = null;
+ 		this.#skeletons = null;
+ 		this.#prevSkeletons = null;
+-		this.#skeletonBytes = 0;
++		this.#ranges.length = 0;
+ 		this.#prevDirty = false;
+ 		this.#bindGroup = null;
+ 		if (this.#clothCount > 0) {
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+index 28794ee9..87127cee 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+@@ -93,7 +93,7 @@ export const PHASES = {
+ 	 * opaque phase then shades only where its depth equals this
+ 	 */
+ 	prepassLit: {
+-		key: 'mesh/prepass',
++		key: 'mesh/prepass-lit',
+ 		range: 'opaqueLit',
+ 		textured: false,
+ 		shadow: false,
+diff --git a/apps/noclip/viewer/src/render/meshes/geometry-pools.test.ts b/apps/noclip/viewer/src/render/meshes/geometry-pools.test.ts
+new file mode 100644
+index 00000000..0538ccc3
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/meshes/geometry-pools.test.ts
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import { it, type TestContext } from 'node:test';
++
++import type { DecodedGeometry } from '../../package/decode-protocol.ts';
++
++import { GeometryPools } from './geometry-pools.ts';
++import { uploadGeometry } from './geometry-residency.ts';
++import type { SkinAnimator } from './skin-animation.ts';
++import { VertexBindings } from './vertex-bindings.ts';
++
++const createDevice = (t: TestContext, maxBufferSize = 1 << 24) => {
++	if (!('GPUBufferUsage' in globalThis)) {
++		Object.defineProperty(globalThis, 'GPUBufferUsage', {
++			configurable: true, value: { COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32 },
++		});
++		t.after(() => { Reflect.deleteProperty(globalThis, 'GPUBufferUsage'); });
++	}
++	const storage = new WeakMap<GPUBuffer, ArrayBuffer>();
++	const write = (dst: GPUBuffer, offset: number, source: ArrayBuffer | ArrayBufferView) => {
++		const bytes = ArrayBuffer.isView(source)
++			? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : new Uint8Array(source);
++		new Uint8Array(storage.get(dst)!).set(bytes, offset);
++	};
++	const device = {
++		limits: { maxBufferSize },
++		createBuffer({ size }: GPUBufferDescriptor) {
++			const data = new ArrayBuffer(size);
++			const buffer = { size, getMappedRange: () => data, unmap() {}, destroy() { storage.delete(buffer); } } as GPUBuffer;
++			storage.set(buffer, data);
++			return buffer;
++		},
++		createCommandEncoder: () => ({
++			copyBufferToBuffer(src: GPUBuffer, from: number, dst: GPUBuffer, to: number, size: number) {
++				write(dst, to, new Uint8Array(storage.get(src)!, from, size));
++			},
++			finish() {},
++		}),
++		queue: { writeBuffer: write, submit() {} },
++	} as unknown as GPUDevice;
++	return { device, storage };
++};
++
++it('rebases each submesh once and charges the uploaded index width, including vertex 0xffff', (t) => {
++	const { device, storage } = createDevice(t);
++	const geometry: DecodedGeometry = {
++		id: 0, kind: 'geometry', vertexCount: 65539, indexSize: 2,
++		indices: new Uint16Array([0, 1, 2, 0, 1, 0xffff]).buffer,
++		positionFormat: 'unorm16x4', positions: new ArrayBuffer(65539 * 8),
++		positionOffset: [0, 0, 0], positionScale: [1, 1, 1], normals: null,
++		uvs: [null, null], uvFormat: 'unorm16x2', uvTransforms: [[1, 1, 0, 0], [1, 1, 0, 0]],
++		tangents: null, colors: null, skin: null,
++		submeshes: [
++			{ firstIndex: 0, indexCount: 3, baseVertex: 0 },
++			{ firstIndex: 3, indexCount: 3, baseVertex: 3 },
++		],
++	};
++	const upload = (absoluteIndices: boolean) => {
++		const pools = new GeometryPools(device, { absoluteIndices });
++		const owners = { pools, bindings: new VertexBindings(device), skins: {} as SkinAnimator };
++		// The first allocation forces a nonzero vertex and index offset.
++		uploadGeometry(device, owners, 0, {
++			...geometry, vertexCount: 3, positions: new ArrayBuffer(24),
++			indices: geometry.indices.slice(0, 8), submeshes: [geometry.submeshes[0]],
++		});
++		return uploadGeometry(device, owners, 1, geometry);
++	};
++	const gl = upload(true);
++	const native = upload(false);
++	assert.equal(gl.indices.format, 'uint32');
++	assert.equal(native.indices.format, 'uint16');
++	assert.equal(gl.bytes - native.bytes, 6 * (4 - 2));
++	assert.deepEqual(gl.submeshes.map(s => [s.firstIndex, s.baseVertex]), [[4, 0], [7, 0]]);
++	assert.deepEqual(native.submeshes.map(s => [s.firstIndex, s.baseVertex]), [[4, 3], [7, 6]]);
++	assert.deepEqual([...new Uint32Array(storage.get(gl.indices.buffer)!, 16, 6)], [3, 4, 5, 6, 7, 65541]);
++	assert.deepEqual([...new Uint16Array(storage.get(native.indices.buffer)!, 8, 6)], [0, 1, 2, 0, 1, 0xffff]);
++});
++
++it('rebases across independent vertex and index pages and releases only empty pages', (t) => {
++	// Each vertex page fits two triangles, each index page fits three.
++	const { device, storage } = createDevice(t, 48);
++	const pools = new GeometryPools(device, { absoluteIndices: true });
++	const place = () => pools.place({
++		vertexCount: 3, positionFormat: 'unorm16x4', uvFormat: 'unorm16x2',
++		streams: { position: new ArrayBuffer(24), normal: null, uv0: null, uv1: null, tangent: null, color: null },
++		indices: new Uint16Array([0, 1, 2, 0]).buffer, indexFormat: 'uint16',
++		submeshes: [{ firstIndex: 0, indexCount: 3, baseVertex: 0 }],
++	})!;
++	const a = place(), b = place(), c = place(), d = place();
++	assert.equal(a.vertices, b.vertices);
++	assert.notEqual(b.vertices, c.vertices);
++	assert.equal(b.indices, c.indices);
++	assert.notEqual(c.indices, d.indices);
++	const read = (g: typeof a) => [...new Uint32Array(storage.get(g.indices.buffer)!, g.firstIndex * 4, 3)];
++	assert.deepEqual(read(c), [0, 1, 2]);
++	assert.deepEqual(read(d), [3, 4, 5]);
++	const bytes = pools.bytes;
++	pools.free(a.placement);
++	const e = place();
++	assert.equal(e.vertices, a.vertices);
++	assert.equal(e.firstIndex, a.firstIndex);
++	assert.equal(pools.bytes, bytes);
++	pools.free(e.placement);
++	pools.free(b.placement);
++	assert.equal(storage.has(a.vertices.streams[0].buffer!), false);
++	assert.deepEqual(read(c), [0, 1, 2]);
++	pools.free(c.placement);
++	assert.equal(storage.has(a.indices.buffer), false);
++	assert.deepEqual(read(d), [3, 4, 5]);
++	pools.free(d.placement);
++	assert.equal(pools.bytes, 0);
++});
+diff --git a/apps/noclip/viewer/src/render/meshes/geometry-pools.ts b/apps/noclip/viewer/src/render/meshes/geometry-pools.ts
+index fcefb32a..31eaa526 100644
+--- a/apps/noclip/viewer/src/render/meshes/geometry-pools.ts
++++ b/apps/noclip/viewer/src/render/meshes/geometry-pools.ts
+@@ -7,6 +7,7 @@
+ 
+ import { type RangeAllocation, RangeAllocator } from '../../gfx/range-allocator.ts';
+ import { flushUploadBatch, writeBufferStaged } from '../../gfx/staged-write.ts';
++import type { DecodedGeometry } from '../../package/decode-protocol.ts';
+ import type { GeometryIndices, GeometryPlacement, GeometryVertices } from '../core/resident.ts';
+ 
+ import { POSITION_FORMATS, type PositionFormat, UV_FORMATS, type UvFormat } from './pipeline-variants.ts';
+@@ -45,6 +46,13 @@ const GROWTH = 1.5;
+ /** shrink a grown pool when its high-water mark drops to or below this fraction of capacity */
+ const SHRINK_THRESHOLD = 0.4;
+ 
++// WebGL has to initialise a replacement buffer and copy the entire old pool
++// before drawing again. Keep existing pages immutable in size while streaming.
++interface Page {
++	units: number;
++	release(): void;
++}
++
+ /** buffers sub-allocated together by one range allocator, each with its own bytes per unit */
+ class PoolBuffers {
+ 	buffers: GPUBuffer[];
+@@ -55,6 +63,7 @@ class PoolBuffers {
+ 	readonly #initialUnits: number;
+ 	readonly #maxUnits: number;
+ 	readonly #allocator: RangeAllocator;
++	readonly #page?: Page;
+ 
+ 	constructor(
+ 		device: GPUDevice,
+@@ -63,14 +72,17 @@ class PoolBuffers {
+ 			usage: GPUBufferUsageFlags;
+ 			unitBytes: readonly number[];
+ 			initialUnits: number;
++			page?: Page;
+ 		},
+ 	) {
+ 		this.#device = device;
+ 		this.#label = options.label;
+ 		this.#usage = options.usage | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+ 		this.#unitBytes = options.unitBytes;
+-		this.#maxUnits = Math.floor(device.limits.maxBufferSize / Math.max(...options.unitBytes));
+-		const units = Math.min(options.initialUnits, this.#maxUnits);
++		this.#page = options.page;
++		const limit = Math.floor(device.limits.maxBufferSize / Math.max(...options.unitBytes));
++		this.#maxUnits = Math.min(this.#page?.units ?? limit, limit);
++		const units = Math.min(this.#page?.units ?? options.initialUnits, this.#maxUnits);
+ 		this.#initialUnits = units;
+ 		this.#allocator = new RangeAllocator(units);
+ 		this.buffers = this.#create(units);
+@@ -102,6 +114,11 @@ class PoolBuffers {
+ 	/** @returns whether the buffers were shrunk (so callers must repoint bindings) */
+ 	free(allocation: RangeAllocation): boolean {
+ 		this.#allocator.free(allocation);
++		if (this.#page && !this.#allocator.used) {
++			this.#page.release();
++			this.destroy();
++			return false;
++		}
+ 		return this.#maybeShrink();
+ 	}
+ 
+@@ -202,6 +219,7 @@ class VertexPool {
+ 			compact,
+ 			order,
+ 		}: { positionFormat: PositionFormat; uvFormat: UvFormat; compact: boolean; order: number },
++		page?: Page,
+ 	) {
+ 		// a compact geometry has neither UV set 1 nor colours: its set 1 binds set 0, which the game reads in its
+ 		// place, and its colours bind its normals, which the shaders ignore without `HasColors`
+@@ -216,6 +234,7 @@ class VertexPool {
+ 			usage: GPUBufferUsage.VERTEX,
+ 			unitBytes,
+ 			initialUnits: INITIAL_VERTICES,
++			page,
+ 		});
+ 		this.vertices = {
+ 			streams: STREAMS.map(() => ({ buffer: null, offset: 0, size: undefined })),
+@@ -230,8 +249,9 @@ class VertexPool {
+ 
+ 	/** @returns `count` vertices of every stored stream, or `null` past the device's limit */
+ 	allocate(count: number): RangeAllocation | null {
++		const before = this.#buffers.buffers;
+ 		const allocation = this.#buffers.allocate(count);
+-		this.#point();
++		if (before !== this.#buffers.buffers) this.#point();
+ 		return allocation;
+ 	}
+ 
+@@ -264,12 +284,13 @@ class IndexPool {
+ 	readonly indices: GeometryIndices;
+ 	readonly #buffers: PoolBuffers;
+ 
+-	constructor(device: GPUDevice, format: GPUIndexFormat) {
++	constructor(device: GPUDevice, format: GPUIndexFormat, page?: Page) {
+ 		this.#buffers = new PoolBuffers(device, {
+ 			label: `geometry pool ${format} indices`,
+ 			usage: GPUBufferUsage.INDEX,
+ 			unitBytes: [4],
+ 			initialUnits: INITIAL_INDEX_UNITS,
++			page,
+ 		});
+ 		this.indices = { buffer: this.#buffers.buffers[0], format };
+ 	}
+@@ -317,34 +338,79 @@ export interface PoolableGeometry {
+ 	/** a multiple of 4 bytes */
+ 	indices: ArrayBuffer;
+ 	indexFormat: GPUIndexFormat;
++	submeshes: DecodedGeometry['submeshes'];
+ }
+ 
+-/**
+- * the vertex pools, one per position format, UV format and stream set (compact: without UV set 1 and colours,
+- * as most geometry is; full: every stream), and an index pool per index format. pools grow by copying into
+- * larger buffers and never shrink; the streaming budget bounds them
+- */
++// WebGL2 has no baseVertex. Add the pool and submesh offsets once on
++// upload so adjacent draws can share their vertex attribute pointers.
++// Always widen before addition. 0xffff is a valid authored vertex, but
++// WebGL2 would treat it as primitive restart in a 16-bit element buffer.
++const rebase = (geometry: PoolableGeometry, start: number): Uint32Array<ArrayBuffer> => {
++	const source = geometry.indexFormat === 'uint16' ? new Uint16Array(geometry.indices) : new Uint32Array(geometry.indices);
++	const result = new Uint32Array(source.length);
++	for (const { firstIndex, indexCount, baseVertex } of geometry.submeshes) {
++		const base = start + baseVertex;
++		const end = firstIndex + indexCount;
++		for (let i = firstIndex; i < end; i++) {
++			result[i] = source[i] + base;
++		}
++	}
++	return result;
++};
++
++// Native draws can share a single growable pool per layout. For rebased
++// WebGL indices keep offsets local to a page and reuse holes before adding one.
++const reserve = <T extends VertexPool | IndexPool>(
++	pools: Set<T>, count: number, pageUnits: number, create: (page?: Page) => T,
++): { pool: T; range: RangeAllocation } | null => {
++	for (const pool of pools) {
++		const range = pool.allocate(count);
++		if (range) return { pool, range };
++	}
++	if (!pageUnits && pools.size) return null;
++	// Rare formats stay small. Common layouts reach a bounded page size
++	// after two allocations. One large mesh can take its own larger page.
++	const pool: T = create(pageUnits ? {
++		units: Math.max(count, pageUnits * (1 << Math.min(2, pools.size))),
++		release: () => pools.delete(pool),
++	} : undefined);
++	const range = pool.allocate(count);
++	if (!range) {
++		pool.destroy();
++		return null;
++	}
++	pools.add(pool);
++	return { pool, range };
++};
++
++/** Vertex pools per position format, UV format and stream set, and index pools per index format. */
+ export class GeometryPools {
+ 	readonly #device: GPUDevice;
++	/** whether the backend requires pool-relative indices instead of a per-draw base vertex */
++	readonly absoluteIndices: boolean;
+ 	/** by position format, UV format, then compact and full; created on first use */
+-	readonly #vertexPools: (VertexPool | null)[] = Array.from(
++	readonly #vertexPools = Array.from(
+ 		{ length: POSITION_FORMATS.length * UV_FORMATS.length * 2 },
+-		() => null,
++		() => new Set<VertexPool>(),
+ 	);
+-	readonly #indexPools = new Map<GPUIndexFormat, IndexPool>();
++	readonly #indexPools = new Map<GPUIndexFormat, Set<IndexPool>>();
+ 	/** zeros written over streams a geometry lacks, grown as needed */
+ 	#zeros = new Uint8Array(0);
+ 
+-	/** @param device the device */
+-	constructor(device: GPUDevice) {
++	/**
++	 * @param device the device
++	 * @param options how the backend addresses pooled vertices
++	 */
++	constructor(device: GPUDevice, { absoluteIndices }: { absoluteIndices: boolean }) {
+ 		this.#device = device;
++		this.absoluteIndices = absoluteIndices;
+ 	}
+ 
+ 	/** @returns bytes of every pool's buffers */
+ 	get bytes(): number {
+ 		let bytes = 0;
+-		for (const pool of [...this.#vertexPools, ...this.#indexPools.values()]) {
+-			bytes += pool?.bytes ?? 0;
++		for (const pools of [...this.#vertexPools, ...this.#indexPools.values()]) {
++			for (const pool of pools) bytes += pool.bytes;
+ 		}
+ 		return bytes;
+ 	}
+@@ -364,27 +430,31 @@ export class GeometryPools {
+ 				UV_FORMATS.indexOf(geometry.uvFormat)) *
+ 				2 +
+ 			(compact ? 0 : 1);
+-		const pool = (this.#vertexPools[p] ??= new VertexPool(this.#device, {
+-			positionFormat: geometry.positionFormat,
+-			uvFormat: geometry.uvFormat,
+-			compact,
+-			order: compact ? 0 : 1,
+-		}));
+-		const indexPool = this.#indexPools.getOrInsertComputed(
+-			geometry.indexFormat,
+-			(format) => new IndexPool(this.#device, format),
+-		);
+ 		const vertexCount = Math.max(1, geometry.vertexCount);
+-		const vertices = pool.allocate(vertexCount);
+-		if (vertices === null) {
+-			return null;
+-		}
+-		const indexUnits = Math.max(1, geometry.indices.byteLength / 4);
+-		const indices = indexPool.allocate(indexUnits);
+-		if (indices === null) {
++		const placed = reserve(
++			this.#vertexPools[p], vertexCount, this.absoluteIndices ? INITIAL_VERTICES * 2 : 0,
++			(page) => new VertexPool(this.#device, {
++				positionFormat: geometry.positionFormat,
++				uvFormat: geometry.uvFormat,
++				compact,
++				order: compact ? 0 : 1,
++			}, page),
++		);
++		if (!placed) return null;
++		const { pool, range: vertices } = placed;
++		const format = this.absoluteIndices ? 'uint32' : geometry.indexFormat;
++		const data = this.absoluteIndices ? rebase(geometry, vertices.start) : geometry.indices;
++		const indexUnits = Math.max(1, data.byteLength / 4);
++		const indexed = reserve(
++			this.#indexPools.getOrInsertComputed(format, () => new Set<IndexPool>()),
++			indexUnits, this.absoluteIndices ? INITIAL_INDEX_UNITS * 2 : 0,
++			(page) => new IndexPool(this.#device, format, page),
++		);
++		if (!indexed) {
+ 			pool.free(vertices);
+ 			return null;
+ 		}
++		const { pool: indexPool, range: indices } = indexed;
+ 		const device = this.#device;
+ 		for (const stream of pool.stored) {
+ 			const buffer = pool.buffer(stream);
+@@ -393,12 +463,12 @@ export class GeometryPools {
+ 			const data = streams[stream] ?? (stream === 'uv1' ? streams.uv0 : null);
+ 			writeBufferStaged(device, buffer, offset, data ?? this.#zeroes(geometry.vertexCount * bytes));
+ 		}
+-		writeBufferStaged(device, indexPool.indices.buffer, indices.start * 4, geometry.indices);
++		writeBufferStaged(device, indexPool.indices.buffer, indices.start * 4, data);
+ 		return {
+ 			vertices: pool.vertices,
+ 			indices: indexPool.indices,
+ 			baseVertex: vertices.start,
+-			firstIndex: geometry.indexFormat === 'uint16' ? indices.start * 2 : indices.start,
++			firstIndex: format === 'uint16' ? indices.start * 2 : indices.start,
+ 			bytes: vertexCount * pool.stride + indexUnits * 4,
+ 			placement: { pool, vertices, indexPool, indices },
+ 		};
+@@ -412,8 +482,8 @@ export class GeometryPools {
+ 
+ 	/** destroys every pool; placements and bindings become unusable */
+ 	destroy(): void {
+-		for (const pool of [...this.#vertexPools, ...this.#indexPools.values()]) {
+-			pool?.destroy();
++		for (const pools of [...this.#vertexPools, ...this.#indexPools.values()]) {
++			for (const pool of pools) pool.destroy();
+ 		}
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/render/meshes/geometry-residency.ts b/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
+index a19329a8..49b84e7a 100644
+--- a/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
++++ b/apps/noclip/viewer/src/render/meshes/geometry-residency.ts
+@@ -66,6 +66,7 @@ export const uploadGeometry = (
+ 			streams: data,
+ 			indices: decoded.indices,
+ 			indexFormat,
++			submeshes: decoded.submeshes,
+ 		});
+ 		if (placed !== null) {
+ 			return {
+@@ -76,7 +77,7 @@ export const uploadGeometry = (
+ 				submeshes: decoded.submeshes.map(({ firstIndex, indexCount, baseVertex }) => ({
+ 					firstIndex: placed.firstIndex + firstIndex,
+ 					indexCount,
+-					baseVertex: placed.baseVertex + baseVertex,
++					baseVertex: pools.absoluteIndices ? 0 : placed.baseVertex + baseVertex,
+ 				})),
+ 				placement: placed.placement,
+ 				skin: null,
+@@ -123,10 +124,13 @@ export const uploadGeometry = (
+ 		}),
+ 		order: OWN_ORDER,
+ 	};
++	// A standalone mesh only risks hitting fixed-index primitive restart
++	// when at least one of its local vertex ranges could cover index 0xffff.
++	const widen = pools.absoluteIndices && indexFormat === 'uint16' && decoded.vertexCount >= 65536;
+ 	const indices = createBufferWithData(device, {
+ 		label: `geometry ${blob} indices`,
+ 		usage: GPUBufferUsage.INDEX,
+-		data: decoded.indices,
++		data: widen ? new Uint32Array(new Uint16Array(decoded.indices)) : decoded.indices,
+ 	});
+ 	const skin =
+ 		decoded.skin === null
+@@ -143,7 +147,7 @@ export const uploadGeometry = (
+ 		...common,
+ 		bytes: buffer.size + indices.size + (skin?.bytes ?? 0),
+ 		vertices,
+-		indices: { buffer: indices, format: indexFormat },
++		indices: { buffer: indices, format: widen ? 'uint32' : indexFormat },
+ 		submeshes: decoded.submeshes,
+ 		placement: null,
+ 		skin,
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+index ae653b8e..e7e6a240 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+@@ -61,6 +61,9 @@ export interface MeshBucket {
+ 	pixels: number;
+ 	/** distance from the camera to the nearest instance's bounding sphere this frame, m */
+ 	nearest: number;
++	/** Shadow layers reached by at least one listed caster, and a conservative bound for local-light tiles. */
++	casterLayers: number;
++	casterNear: number;
+ 	/** last frame the bucket had rows */
+ 	frame: number;
+ 	/** whether any row added to the bucket this frame is cross-fading */
+@@ -429,6 +432,8 @@ export class MeshBuckets {
+ 				bands: [],
+ 				pixels: 0,
+ 				nearest: Infinity,
++				casterLayers: 0,
++				casterNear: Infinity,
+ 				frame: -1,
+ 				fading: false,
+ 				gpu: indirect
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index daaac589..d5a3a526 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -19,7 +19,7 @@ import {
+ } from '../core/render-targets.ts';
+ import { SHADOW_DEPTH_STATE, shadowDepthState } from '../lighting/shadow-map.ts';
+ 
+-import { type DrawPhase, PHASES, type VertexStreams } from './draw-ranges.ts';
++import { type DrawPhase, PHASES } from './draw-ranges.ts';
+ import {
+ 	type FaceCull,
+ 	FRONT_FACE,
+@@ -52,7 +52,7 @@ export interface MeshPipelines {
+ 	get(
+ 		phase: DrawPhase,
+ 		variant: number,
+-		options?: { fade?: boolean; stencil?: LookStencil | null },
++		options?: { fade?: boolean; stencil?: LookStencil | null; direct?: boolean },
+ 	): GPURenderPipeline | undefined;
+ 	/**
+ 	 * group 3 of the mesh pipelines: the material's texture slots, then the samplers of its base, detail,
+@@ -135,13 +135,12 @@ const createEffectLayout = (device: GPUDevice, unused: number[] = []): GPUBindGr
+ 	});
+ };
+ 
+-/** @returns the vertex state of a mesh pipeline reading `streams` with `positionFormat` and `uvFormat` */
++/** @returns the vertex state of a mesh phase with `positionFormat` and `uvFormat` */
+ const meshVertex = (
+ 	module: GPUShaderModule,
+ 	positionFormat: PositionFormat,
+ 	uvFormat: UvFormat,
+-	streams: VertexStreams,
+-	main = 'vsMain',
++	phase: DrawPhase,
+ ): GPUVertexState => {
+ 	const uvStride = uvFormat === 'unorm16x2' ? 4 : 8;
+ 	const position = positionStream(positionFormat);
+@@ -153,9 +152,9 @@ const meshVertex = (
+ 		arrayStride: 4,
+ 		attributes: [{ shaderLocation: 5, offset: 0, format: 'unorm8x4' }],
+ 	};
+-	switch (streams) {
++	switch (phase.streams) {
+ 		case 'position': {
+-			return { module, entryPoint: 'vsDepth', buffers: [position, color] };
++			return { module, entryPoint: phase === PHASES.prepassLit ? 'vsDepthLit' : 'vsDepth', buffers: [position, color] };
+ 		}
+ 		case 'uv': {
+ 			return { module, entryPoint: 'vsCutoutDepth', buffers: [position, ...uvs, color] };
+@@ -163,7 +162,7 @@ const meshVertex = (
+ 		case 'all': {
+ 			return {
+ 				module,
+-				entryPoint: main,
++				entryPoint: phase === PHASES.opaqueLit ? 'vsLit' : 'vsMain',
+ 				buffers: [
+ 					position,
+ 					NORMAL_STREAM,
+@@ -237,7 +236,7 @@ export const prepareMeshPipelines = (
+ 	): void => {
+ 		describe(phase, (cullMode, positionFormat, uvFormat) => ({
+ 			layout,
+-			vertex: meshVertex(module, positionFormat, uvFormat, phase.streams, phase === PHASES.opaqueLit ? 'vsLit' : 'vsMain'),
++			vertex: meshVertex(module, positionFormat, uvFormat, phase),
+ 			primitive: { topology: 'triangle-list', frontFace: FRONT_FACE, cullMode, unclippedDepth },
+ 			...stages,
+ 		}));
+@@ -270,10 +269,11 @@ export const prepareMeshPipelines = (
+ 		targets: format.targets,
+ 	};
+ 	const depthOnly: GPUFragmentState = { module: litModule, entryPoint: 'fsDepth', targets: noColor };
++	describeMesh(PHASES.prepassLit, litModule, { fragment: depthOnly, depthStencil: depthWrite });
+ 	describeMesh(PHASES.prepass, litModule, { fragment: depthOnly, depthStencil: depthWrite });
+ 	describe({ ...PHASES.prepass, key: 'mesh/prepass-fade' }, (cullMode, positionFormat, uvFormat) => ({
+ 		layout: meshCoreLayout,
+-		vertex: { ...meshVertex(litModule, positionFormat, uvFormat, 'position'), entryPoint: 'vsDepthFade' },
++		vertex: { ...meshVertex(litModule, positionFormat, uvFormat, PHASES.prepass), entryPoint: 'vsDepthFade' },
+ 		primitive: { topology: 'triangle-list', frontFace: FRONT_FACE, cullMode },
+ 		fragment: { module: litModule, entryPoint: 'fsDepthFade', targets: noColor },
+ 		depthStencil: depthWrite,
+@@ -416,7 +416,7 @@ export const prepareMeshPipelines = (
+ 			const descriptor: GPURenderPipelineDescriptor = {
+ 				layout,
+ 				vertex: {
+-					...meshVertex(module, positionFormat, uvFormat, 'all'),
++					...meshVertex(module, positionFormat, uvFormat, phase),
+ 					entryPoint: 'vsEffect',
+ 				},
+ 				primitive: { topology: 'triangle-list', frontFace: FRONT_FACE, cullMode },
+@@ -558,12 +558,13 @@ export const prepareMeshPipelines = (
+ 		phaseKey: string,
+ 		variant: number,
+ 		stencil: LookStencil | null,
++		direct = false,
+ 	): GPURenderPipeline | undefined => {
+ 		const { cull, positionFormat, uvFormat } = VARIANTS[variant];
+ 		// position-only phases ignore UV format, halving their compiled pipeline variants
+ 		const effectiveUv: UvFormat = positionOnly.has(phaseKey) ? 'unorm16x2' : uvFormat;
+ 		const baseKey = pipelineKey(phaseKey, cull, positionFormat, effectiveUv);
+-		const key = stencil === null ? baseKey : stencilPipelineKey(baseKey, stencil);
++		const key = direct ? baseKey + '/direct' : stencil === null ? baseKey : stencilPipelineKey(baseKey, stencil);
+ 		const ready = pipelines.get(key);
+ 		if (ready !== undefined) {
+ 			return ready;
+@@ -574,6 +575,7 @@ export const prepareMeshPipelines = (
+ 		}
+ 		void pipelines.prepare(key, () => {
+ 			const desc = describer(cull, positionFormat, effectiveUv);
++			if (direct) return { ...desc, depthStencil: { ...depthGreaterEqual, depthWriteEnabled: true } };
+ 			return stencil === null ? desc : withStencil(desc, stencil);
+ 		});
+ 		return undefined;
+@@ -585,6 +587,7 @@ export const prepareMeshPipelines = (
+ 			cull === 'back' && positionFormat === 'unorm16x4' && uvFormat === 'unorm16x2',
+ 	);
+ 	for (const phase of [
++		PHASES.prepassLit,
+ 		PHASES.prepass,
+ 		PHASES.opaqueLit,
+ 		PHASES.opaque,
+@@ -596,13 +599,14 @@ export const prepareMeshPipelines = (
+ 		resolve(phase.key, HOT_VARIANT, null);
+ 	}
+ 
+-	const get: MeshPipelines['get'] = (phase, variant, { fade = false, stencil = null } = {}) => {
+-		const phaseKey = fade && phase.key === 'mesh/prepass' ? 'mesh/prepass-fade' : phase.key;
++	const get: MeshPipelines['get'] = (phase, variant, { fade = false, stencil = null, direct = false } = {}) => {
++		if (direct) return resolve(phase.key, variant, null, true);
++		const phaseKey = fade && phase.streams === 'position' ? 'mesh/prepass-fade' : phase.key;
+ 		const pipeline = resolve(phaseKey, variant, stencil);
+ 		// depth-equal shading requires its paired prepass pipeline to be ready too
+ 		const paired = PAIRED_PREPASS[phaseKey];
+ 		if (paired !== undefined) {
+-			const prepassKey = fade && paired.key === 'mesh/prepass' ? 'mesh/prepass-fade' : paired.key;
++			const prepassKey = fade && paired.streams === 'position' ? 'mesh/prepass-fade' : paired.key;
+ 			if (resolve(prepassKey, variant, null) === undefined) {
+ 				return undefined;
+ 			}
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index 25b0cf23..fe23e004 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -214,6 +214,10 @@ export class MeshRenderer {
+ 		return this.#mips.needsFrame;
+ 	}
+ 
++	get mipRevision(): number {
++		return this.#mips.revision;
++	}
++
+ 	/** Whether texture demand needs to fall back to projected screen size. */
+ 	get mipFeedbackStalled(): boolean {
+ 		return this.#mips.stalled;
+@@ -224,6 +228,7 @@ export class MeshRenderer {
+ 	#fog: { uniforms: GPUBuffer; froxels: GPUTextureView; sampler: GPUSampler };
+ 	#drawGroup: GPUBindGroup;
+ 	#vertexBindings: VertexBindings;
++	readonly #webgl: boolean;
+ 	/** the still geometries' vertex streams and indices */
+ 	#pools: GeometryPools;
+ 	#materials: MaterialBindings;
+@@ -310,12 +315,14 @@ export class MeshRenderer {
+ 			shadow,
+ 			fog,
+ 			features,
++			webgl,
+ 		}: {
+ 			instances: { readonly effectBindGroup: GPUBindGroup; readonly bindGroup: GPUBindGroup; readonly buffers: Omit<CullTargets, 'drawIds'> };
+ 			format: MainPassFormat;
+ 			shadow: { format: GPUTextureFormat; unclippedDepth: boolean };
+ 			fog: { uniforms: GPUBuffer; froxels: GPUTextureView; sampler: GPUSampler };
+ 			features: { indirectFirstInstance: boolean };
++			webgl: boolean;
+ 		},
+ 	) {
+ 		const device = root.device;
+@@ -324,7 +331,8 @@ export class MeshRenderer {
+ 		this.#stencil = format.stencil;
+ 		this.#skins = new SkinAnimator(root, pipelines);
+ 		this.#vertexBindings = new VertexBindings(device);
+-		this.#pools = new GeometryPools(device);
++		this.#webgl = webgl;
++		this.#pools = new GeometryPools(device, { absoluteIndices: webgl });
+ 		this.#params = device.createBuffer({
+ 			label: 'mesh draws',
+ 			size: this.#paramData.byteLength,
+@@ -338,7 +346,8 @@ export class MeshRenderer {
+ 		this.#layouts = layouts;
+ 		this.#fog = fog;
+ 		this.#looks = new LookTable(device);
+-		this.#mips = new MipFeedback(root, pipelines);
++		this.#mips = new MipFeedback(root, pipelines, webgl);
++		this.mips.projectDecals = webgl;
+ 		this.#feedbackBuffer = this.#mips.reserve(0);
+ 		this.#drawGroup = this.#createDrawGroup();
+ 		this.#culler = features.indirectFirstInstance
+@@ -834,7 +843,7 @@ export class MeshRenderer {
+ 				layerCounts: span.layerCounts,
+ 				indirect,
+ 				layerRooms,
+-				casterNear: gpu?.casterNear ?? 0,
++				casterNear: gpu?.casterNear ?? bucket.casterNear,
+ 				material,
+ 				variant,
+ 				effect,
+@@ -856,7 +865,7 @@ export class MeshRenderer {
+ 			draw.count = count;
+ 			draw.layerCounts = span.layerCounts;
+ 			draw.indirect = indirect;
+-			draw.casterNear = gpu?.casterNear ?? 0;
++			draw.casterNear = gpu?.casterNear ?? bucket.casterNear;
+ 			draw.material = material;
+ 			draw.variant = variant;
+ 			draw.effect = effect;
+@@ -1084,12 +1093,17 @@ export class MeshRenderer {
+ 		const region = 1 << (layer + 1);
+ 		for (const phase of PASS_PHASES[which]) {
+ 			const range = this.#range(phase.range);
++			// A second trip through the vertex and table fetches costs more on
++			// WebGL than shading these front-to-back draws once. Retain the
++			// depth pass for dithering, alpha tests and stencil operations.
++			const direct = this.#webgl && which === 'prepass' && phase.streams === 'position';
+ 			// shadow passes draw the casters, cast-only ones first; the rest skip those
+ 			const from = phase.shadow ? range.start : range.castOnlyEnd;
+ 			const to = phase.shadow ? range.castersEnd : range.end;
+ 			for (let i = from; i < to; i++) {
+ 				const draw = this.#draws[i];
+ 				if (casters !== 'all' && (draw.geometry.skin !== null) !== (casters === 'animated')) continue;
++				if (direct && !draw.fading && draw.stencil === null) continue;
+ 				if (draw.afterDof && !phase.shadow) {
+ 					continue;
+ 				}
+@@ -1149,11 +1163,16 @@ export class MeshRenderer {
+ 			state.vertices = null;
+ 			state.material = null;
+ 		}
+-		const useFade = phase.key === 'mesh/prepass' && draw.fading;
++		// The color pipeline also checks readiness of the exact depth variant
++		// that wrote this row, including while the transition shader compiles.
++		const opaque = !phase.shadow &&
++			(phase.range === 'opaqueLit' || phase.range === 'opaquePbr' || phase.range === 'opaque');
++		const useFade = draw.fading && opaque;
+ 		if (draw.variant !== state.variant || useFade !== state.fading || draw.stencil !== state.stencil) {
+ 			const pipeline = this.#meshPipelines.get(phase, draw.variant, {
+ 				fade: useFade,
+ 				stencil: draw.stencil,
++				direct: this.#webgl && opaque && phase.textured && !useFade && draw.stencil === null,
+ 			});
+ 			if (pipeline === undefined) {
+ 				state.variant = -1;
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+index 6b62b722..f390cabe 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+@@ -1,6 +1,5 @@
+ /**
+- * mesh surface vertex and depth/cutout prepass entrypoints (`vsMain`, `vsDepth`, `fsDepth`, `vsDepthFade`,
+- * `fsDepthFade`, `vsCutoutDepth`, `fsCutoutDepth`).
++ * mesh surface vertex and depth/cutout prepass entrypoints.
+  *
+  * @module
+  */
+@@ -9,6 +8,7 @@ import tgpu, { d, std } from 'typegpu';
+ 
+ import {
+ 	frameLayout,
++	InstanceRow,
+ 	sheetUv,
+ 	rowBlock,
+ 	listRow,
+@@ -23,6 +23,7 @@ import {
+ 	meshInstancesLayout,
+ 	meshDrawLayout,
+ 	meshMaterialLayout,
++	DrawSchema,
+ 	HAS_NORMALS,
+ 	HAS_TANGENTS,
+ 	ALPHA_NORMAL,
+@@ -50,10 +51,38 @@ import {
+ } from './common.ts';
+ import { clothSkin, clothSkinPrev, instanceRel, instancePrevRel, vertexOffsetAt, sludgeVertex } from './vertex-motion.ts';
+ 
+-/**
+- * Match vsDepth for plain opaque draws without fetching the large material
+- * record per vertex. Cloth is per instance, even on a static material.
+- */
++// The depth-equal pass and prepass must project exactly the same position.
++// Plain Lit excludes material displacement, but cloth is per instance.
++const LitTransform = d.struct({ p: d.vec3f, origin: d.vec3f, basis: d.mat3x3f, rel: d.vec3f });
++const litTransform = tgpu.fn(
++	[d.vec4f, d.vec4f, InstanceRow, DrawSchema],
++	LitTransform,
++)((position, color, row, draw) => {
++	'use gpu';
++	const p = std.add(draw.offset.xyz, std.mul(position.xyz, draw.scale.xyz));
++	const origin = std.add(
++		d.vec3f(row.t0.w, row.t1.w, row.t2.w),
++		meshInstancesLayout.$.blocks[rowBlock(row.block)].xyz,
++	);
++	const basis = rowBasis(row.t0, row.t1, row.t2, row.info);
++	const rel = std.add(std.mul(basis, clothSkin(p, color, row)), origin);
++	return LitTransform({ p, origin, basis, rel });
++});
++
++/** Plain Lit depth without the material table and its sway branches. */
++export const vsDepthLit = tgpu.vertexFn({
++	in: { ...DepthIn, ii: d.builtin.instanceIndex },
++	out: { position: MeshVertexOut.position },
++})((input) => {
++	'use gpu';
++	const entry = meshInstancesLayout.$.list[input.ii];
++	const row = meshInstancesLayout.$.rows[listRow(entry)];
++	const draw = meshDrawLayout.$.draws[meshDrawLayout.$.drawIds[input.ii]];
++	const transform = litTransform(input.position, input.color, row, draw);
++	return { position: std.mul(frameLayout.$.frame.viewProj, d.vec4f(transform.rel, 1)) };
++});
++
++/** Plain opaque draws with per-instance cloth motion. */
+ export const vsLit = tgpu.vertexFn({
+ 	in: { ...MeshVertexIn, ii: d.builtin.instanceIndex },
+ 	out: { ...LitVaryings, position: MeshVertexOut.position },
+@@ -63,16 +92,12 @@ export const vsLit = tgpu.vertexFn({
+ 	const row = meshInstancesLayout.$.rows[listRow(entry)];
+ 	const drawId = meshDrawLayout.$.drawIds[input.ii];
+ 	const draw = meshDrawLayout.$.draws[drawId];
+-	const p = std.add(draw.offset.xyz, std.mul(input.position.xyz, draw.scale.xyz));
+-	const origin = std.add(
+-		d.vec3f(row.t0.w, row.t1.w, row.t2.w),
+-		meshInstancesLayout.$.blocks[rowBlock(row.block)].xyz,
+-	);
+-	const m = rowBasis(row.t0, row.t1, row.t2, row.info);
+-	const rel = std.add(std.mul(m, clothSkin(p, input.color, row)), origin);
++	const transform = litTransform(input.position, input.color, row, draw);
++	const m = transform.basis;
++	const rel = transform.rel;
+ 	let prevRel = d.vec3f(rel);
+ 	if ((row.info & d.u32(ROW_CLOTH)) !== 0) {
+-		prevRel = std.add(std.mul(m, clothSkinPrev(p, input.color, row)), origin);
++		prevRel = std.add(std.mul(m, clothSkinPrev(transform.p, input.color, row)), transform.origin);
+ 	}
+ 	const mirrored = std.determinant(m) < 0;
+ 	const flags = std.bitcast(d.f32, d.u32)(draw.offset.w);
+diff --git a/apps/noclip/viewer/src/render/shader-programs.ts b/apps/noclip/viewer/src/render/shader-programs.ts
+index e216cb12..abccbae9 100644
+--- a/apps/noclip/viewer/src/render/shader-programs.ts
++++ b/apps/noclip/viewer/src/render/shader-programs.ts
+@@ -21,7 +21,7 @@ import { fsWaterFoam } from './meshes/effects/water-foam.ts';
+ import { fsOpaqueLit } from './meshes/surfaces/lit.ts';
+ import { fsCutoutOverlay, fsFoliage, fsOpaque, fsOpaquePbr } from './meshes/surfaces/surface.ts';
+ import { fsTransparent } from './meshes/surfaces/transparent.ts';
+-import { fsCutoutDepth, fsDepth, fsDepthFade, vsCutoutDepth, vsDepth, vsDepthFade, vsMain, vsLit } from './meshes/surfaces/vertex.ts';
++import { fsCutoutDepth, fsDepth, fsDepthFade, vsCutoutDepth, vsDepth, vsDepthFade, vsDepthLit, vsMain, vsLit } from './meshes/surfaces/vertex.ts';
+ 
+ /** Standalone programs with fixed bindings. The web release resolves them at build time. */
+ const native = {
+@@ -36,7 +36,7 @@ const native = {
+ 	terrain: () => tgpu.resolve([vsTerrain, fsTerrainMain, fsTerrainWire, fsTerrainShadow]),
+ 	boxes: () => tgpu.resolve([vsBoxFill, vsBoxFillList, vsBoxWire, vsBoxWireList, fsBoxFill, fsBoxWire]),
+ 	water: () => tgpu.resolve([vsWater, fsWater, fsWaterDepth]),
+-	lit: () => tgpu.resolve([vsLit, vsDepth, vsDepthFade, vsCutoutDepth, fsDepth, fsDepthFade, fsCutoutDepth, fsOpaqueLit]),
++	lit: () => tgpu.resolve([vsLit, vsDepthLit, vsDepth, vsDepthFade, vsCutoutDepth, fsDepth, fsDepthFade, fsCutoutDepth, fsOpaqueLit]),
+ 	surface: () => tgpu.resolve([vsMain, fsOpaque, fsCutoutOverlay]),
+ 	foliage: () => tgpu.resolve([vsMain, fsFoliage]),
+ 	pbr: () => tgpu.resolve([vsMain, fsOpaquePbr]),
+diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.test.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.test.ts
+new file mode 100644
+index 00000000..8fd45d58
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/textures/mip-feedback.test.ts
+@@ -0,0 +1,75 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++import { setImmediate } from 'node:timers/promises';
++
++import { MipFeedback } from './mip-feedback.ts';
++
++it('combines texture demand in submission order while maps complete independently', async (t) => {
++	for (const [key, value] of Object.entries({
++		GPUBufferUsage: { STORAGE: 128, COPY_SRC: 4, COPY_DST: 8, MAP_READ: 1 },
++		GPUMapMode: { READ: 1 },
++	})) {
++		if (!(key in globalThis)) {
++			Object.defineProperty(globalThis, key, { configurable: true, value });
++			t.after(() => { Reflect.deleteProperty(globalThis, key); });
++		}
++	}
++	// Drive the public readback lifecycle with controlled GPU completions.
++	// One look occupies two words, followed by the terrain visibility bits.
++	const reports: ((footprint: number, terrain: number) => void)[] = [];
++	const device = {
++		createBuffer() {
++			let words: Uint32Array;
++			return {
++				mapAsync(_mode: number, _offset: number, bytes: number) {
++					words = new Uint32Array(bytes / 4);
++					return new Promise<void>((resolve) => reports.push((footprint, terrain) => {
++						words.set([footprint, 0, terrain]);
++						resolve();
++					}));
++				},
++				getMappedRange: () => words.buffer,
++				unmap() {},
++				destroy() {},
++			};
++		},
++	};
++	type Args = ConstructorParameters<typeof MipFeedback>;
++	const root = { device, createUniform: () => ({ write() {} }), createBindGroup: () => ({}) };
++	const pipeline = { with() { return this; }, dispatchWorkgroups() {} };
++	const cache = { prepareTgpuCompute: () => ({ get: () => pipeline }) };
++	const mips = new MipFeedback(root as unknown as Args[0], cache as unknown as Args[1]);
++	mips.reserve(1);
++	const encoder = { beginComputePass: () => ({ end() {} }), copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
++	const submit = () => {
++		mips.encode(encoder, { view: {} as GPUTextureView, width: 8, height: 8 }, 1);
++		mips.afterSubmit();
++	};
++	submit();
++	submit();
++	submit();
++	reports[1](8, 0);
++	await setImmediate();
++	assert.equal(mips.steps(0, 0), -1);
++	reports[0](5, 1);
++	reports[2](7, 1);
++	await setImmediate();
++	assert.equal(mips.steps(0, 0), 7);
++	assert.equal(mips.terrainVisible(0, true), false);
++	const revision = mips.revision;
++	submit();
++	reports[3](7, 1);
++	await setImmediate();
++	assert.equal(mips.terrainVisible(0, true), true);
++	assert.equal(mips.revision, revision);
++	submit();
++	reports[4](9, 1);
++	await setImmediate();
++	assert.ok(mips.revision > revision);
++	submit();
++	mips.reset();
++	reports[5](12, 1);
++	await setImmediate();
++	assert.equal(mips.steps(0, 0), -1);
++	assert.equal(mips.terrainVisible(0), null);
++});
+diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+index ccd04bbd..41c11810 100644
+--- a/apps/noclip/viewer/src/render/textures/mip-feedback.ts
++++ b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+@@ -9,8 +9,6 @@ import tgpu, {
+ 
+ import type { AsyncPipeline, PipelineCache } from '../../gfx/pipeline-cache.ts';
+ 
+-/** Moving views sample one pixel per block. A stationary view can finish in a single pass. */
+-const MIP_FEEDBACK_STRIDE = 4;
+ // A terrain fragment uses a nonzero word with the mesh-valid bit clear.
+ // Aliases on maps above 8192 nodes can only cause conservative extra reads.
+ const TERRAIN_BITS = 8192;
+@@ -86,11 +84,12 @@ const READBACKS = 3;
+  * out of sight stops asking for its textures within two windows
+  */
+ const WINDOW_MS = 400;
+-const WINDOW_READBACKS = MIP_FEEDBACK_STRIDE * MIP_FEEDBACK_STRIDE;
+ const READBACK_TIMEOUT_MS = 1000;
+ 
+ /** how finely the frames just drawn sampled each material's textures */
+ export interface MipSteps {
++	/** Use projected size for decals on backends without fragment atomics. */
++	projectDecals?: boolean;
+ 	/**
+ 	 * @param since time of the last camera or content change, ms
+ 	 * @param now current time, ms
+@@ -137,12 +136,17 @@ export class MipFeedback implements MipSteps {
+ 	#lastTerrain = new Uint32Array(TERRAIN_WORDS);
+ 	#confirmedTerrain = new Uint32Array(TERRAIN_WORDS);
+ 	#lastRead = -Infinity;
++	#merged = Promise.resolve();
++	/** Advances when a new footprint can require a finer texture or terrain page. */
++	revision = 0;
+ 	#outstandingSince: number | null = null;
+ 	#lastSweep = -Infinity;
+ 	#sweep = false;
+ 	#cursor = 0;
+ 	// a late callback from an older view must not validate a new one.
+-	#sampleTimes = new Float64Array(WINDOW_READBACKS).fill(-Infinity);
++	readonly #sampleTimes: Float64Array;
++	readonly #stride: number;
++	#nextReport = 0;
+ 	#windowStart = 0;
+ 	#windowReadbacks = 0;
+ 	/** bumped by {@link reset}: readbacks begun before it are dropped */
+@@ -153,7 +157,12 @@ export class MipFeedback implements MipSteps {
+ 	 * @param root the TypeGPU root
+ 	 * @param pipelines compiles the pass
+ 	 */
+-	constructor(root: TgpuRoot, pipelines: PipelineCache) {
++	constructor(root: TgpuRoot, pipelines: PipelineCache, batchReads = false) {
++		// A pixel-pack read crosses the browser's GPU process even after
++		// its fence signals. Read four times as many samples in each trip
++		// and still visit every pixel within the same feedback window.
++		this.#stride = batchReads ? 2 : 4;
++		this.#sampleTimes = new Float64Array(this.#stride ** 2).fill(-Infinity);
+ 		this.#root = root;
+ 		this.#pipeline = pipelines.prepareTgpuCompute(KEY, () =>
+ 			root.createComputePipeline({ compute: csMipFeedbackReduce }),
+@@ -191,11 +200,13 @@ export class MipFeedback implements MipSteps {
+ 	/** Discard UV footprints from behind arriving walls, keeping terrain coverage. */
+ 	reviewSurfaces(sweep = true): void {
+ 		this.#generation++;
++		this.#merged = Promise.resolve();
+ 		this.#recent.fill(0);
+ 		this.#older.fill(0);
+ 		this.#outstandingSince = null;
+ 		this.#lastSweep = -Infinity;
+ 		this.#sweep = sweep;
++		this.#nextReport = 0;
+ 		this.#cursor = 0;
+ 		this.#sampleTimes.fill(-Infinity);
+ 		this.#windowReadbacks = 0;
+@@ -213,7 +224,7 @@ export class MipFeedback implements MipSteps {
+ 		this.#idle = [];
+ 	}
+ 
+-	/** A demand-driven viewer can stop drawing before all 16 offsets have been sampled. */
++	/** A demand-driven viewer can stop drawing before all offsets have been sampled. */
+ 	get needsFrame(): boolean {
+ 		return this.#sweep;
+ 	}
+@@ -266,6 +277,7 @@ export class MipFeedback implements MipSteps {
+ 		looks: number,
+ 	): void {
+ 		const sweep = this.#sweep;
++		if (!sweep && this.#nextReport && performance.now() < this.#nextReport) return;
+ 		this.#sweep = false;
+ 		const pipeline = this.#pipeline.get();
+ 		if (pipeline === undefined || looks === 0) {
+@@ -286,10 +298,10 @@ export class MipFeedback implements MipSteps {
+ 		}
+ 		// Exposure and animated overlays can redraw one traversal many times.
+ 		// Advance only for actual reductions, independently of traversal ids.
+-		const stride = sweep ? 1 : MIP_FEEDBACK_STRIDE;
++		const stride = sweep ? 1 : this.#stride;
+ 		const offset = sweep ? -1 : this.#cursor;
+ 		if (!sweep) {
+-			this.#cursor = (this.#cursor + 1) % WINDOW_READBACKS;
++			this.#cursor = (this.#cursor + 1) % this.#sampleTimes.length;
+ 		}
+ 		this.#params.write({
+ 			offset: sweep ? [0, 0] : [offset % stride, Math.floor(offset / stride)],
+@@ -307,6 +319,7 @@ export class MipFeedback implements MipSteps {
+ 		pass.end();
+ 		encoder.copyBufferToBuffer(seen, 0, readback, 0, bytes);
+ 		const time = performance.now();
++		if (this.#stride === 2) this.#nextReport = time + 50;
+ 		this.#outstandingSince ??= time;
+ 		if (sweep) {
+ 			this.#lastSweep = time;
+@@ -324,9 +337,19 @@ export class MipFeedback implements MipSteps {
+ 		const { buffer, looks, offset, time } = pending;
+ 		const generation = this.#generation;
+ 		const capacity = this.#capacity;
+-		buffer
+-			.mapAsync(GPUMapMode.READ, 0, feedbackBytes(looks))
+-			.then(() => {
++		// Start all mappings immediately. The worker, a full sweep and the
++		// native readback can finish in any order, but terrain confirmation
++		// needs consecutive submissions. A failed sample breaks that pair.
++		const mapping = buffer.mapAsync(GPUMapMode.READ, 0, feedbackBytes(looks));
++		this.#merged = Promise.allSettled([this.#merged, mapping])
++			.then(([, result]) => {
++				if (result.status === 'rejected') {
++					if (generation === this.#generation) {
++						this.#lastTerrain.fill(0);
++						this.#confirmedTerrain.fill(0);
++					}
++					return;
++				}
+ 				if (generation === this.#generation) {
+ 					this.#merge(new Uint32Array(buffer.getMappedRange(0, feedbackBytes(looks))));
+ 					this.#outstandingSince = null;
+@@ -360,19 +383,23 @@ export class MipFeedback implements MipSteps {
+ 		}
+ 		const recent = this.#recent;
+ 		const end = reports.length - TERRAIN_WORDS;
++		let finer = false;
+ 		for (let i = 0; i < end; i++) {
+ 			if (reports[i] > recent[i]) {
++				if (reports[i] > this.#older[i]) finer = true;
+ 				recent[i] = reports[i];
+ 			}
+ 		}
+ 		for (let i = 0; i < TERRAIN_WORDS; i++) {
+ 			const visible = reports[end + i];
++			if (visible & ~(this.#terrain[i] | this.#previousTerrain[i])) finer = true;
+ 			this.#confirmedTerrain[i] = visible & this.#lastTerrain[i];
+ 			this.#lastTerrain[i] = visible;
+ 			this.#terrain[i] |= visible;
+ 		}
++		if (finer) this.revision++;
+ 		this.#windowReadbacks++;
+-		if (this.#windowReadbacks >= WINDOW_READBACKS && now - this.#windowStart >= WINDOW_MS) {
++		if (this.#windowReadbacks >= this.#sampleTimes.length && now - this.#windowStart >= WINDOW_MS) {
+ 			this.#recent = this.#older;
+ 			this.#older = recent;
+ 			this.#recent.fill(0);
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.test.ts b/apps/noclip/viewer/src/streaming/mesh-selection.test.ts
+new file mode 100644
+index 00000000..03018009
+--- /dev/null
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.test.ts
+@@ -0,0 +1,168 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++
++import { type ChainDraw, ChainDrawFlags, DrawRole } from '@endfield/noclip-format/instances';
++
++import { CULL_FLOATS, ROW_WORDS } from '../content/instance-rows.ts';
++import { GROUP_ROWS, buildRowBounds } from '../content/row-groups.ts';
++import { emptyLook } from '../looks/look.ts';
++import { LazyMaterialLooks } from '../looks/material-looks.ts';
++import { ParticleField } from '../particles/particle-rows.ts';
++import type { ResidentInstances } from '../render/core/resident.ts';
++import { sphereInPlanes } from '../render/meshes/instance-culling.ts';
++import type { TextureStore } from '../render/textures/texture-store.ts';
++import { Camera, type Plane } from '../scene/camera.ts';
++
++import { MeshSelector, type MeshView } from './mesh-selection.ts';
++import type { ContentItem, StreamManager } from './stream-manager.ts';
++import { StreamVisibility } from './stream-visibility.ts';
++
++const draw: ChainDraw = {
++	geometry: 0, submesh: 0, material: 0, lod: 0, minSquared: 0, maxSquared: Infinity,
++	flags: ChainDrawFlags.CastsCascades, role: DrawRole.Lit, sortingLayer: 0, sortingOrder: 0, particles: null,
++};
++
++function fixture(rowsF32: Float32Array<ArrayBuffer>, draws: ChainDraw[], size = 1) {
++	const count = rowsF32.length / ROW_WORDS;
++	const cull = new Float32Array(count * CULL_FLOATS).fill(size);
++	const rows = { rowsF32, cull, runs: new Uint32Array([0, 0, count]), spins: null, rides: null };
++	const resident: ResidentInstances = {
++		...rows, bounds: buildRowBounds(rows), kind: 'instances', bytes: rowsF32.byteLength,
++		alloc: { start: 17, count }, placements: { start: 0, count: 0 }, blockSlot: 0, origin: [0, 0, 0], floaters: null,
++	};
++	const looks = new LazyMaterialLooks({ entries: [{ status: 'failed' }, { status: 'failed' }] });
++	Object.assign(looks.look(0), emptyLook({ drawn: true }));
++	Object.assign(looks.look(1), emptyLook({ drawn: true }), { queue: 'transparent', castsShadows: false });
++	// Only one resident, untextured geometry. No GPU allocation, I/O or material requests.
++	const stream: Pick<StreamManager, 'get' | 'isReady' | 'want' | 'visibility'> = {
++		get: () => ({ blob: 0, resident: null } as ContentItem),
++		isReady: () => true,
++		want: () => null,
++		visibility: new StreamVisibility(),
++	};
++	const particles = new ParticleField({ systems: [] }, { allocateRows: () => null, freeRows() {}, writeRows() {} });
++	const selector = new MeshSelector({
++		// A distance-based chain always needs the CPU list, even in GPU-culling mode.
++		chains: [{ flags: 0, distanceOrigin: [0, 0, 0], draws }],
++		geometries: { count: 1, blob: () => 0 },
++		looks,
++		stream: stream as StreamManager,
++		textures: {} as TextureStore,
++		particles,
++	});
++	const layers = {
++		axes: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
++		layers: new Float64Array([0, 0, 0, 32, 0, 0, 0, 64, 0, 0, 0, 96, 0, 0, 0, 128]), reach: 50,
++	};
++	return { selector, resident, layers, particles };
++}
++
++it('lists the same visible and shadow rows as full plane tests, including GPU segment fallbacks', () => {
++	const count = GROUP_ROWS * 3 + 13;
++	const rowsF32 = new Float32Array(count * ROW_WORDS);
++	for (let i = 0; i < count; i++) {
++		// A fully inside group immediately precedes a caster-only group.
++		// The last two groups straddle one plane and a corner respectively.
++		const x = i >= GROUP_ROWS * 3 ? 8 + (i % 7) : 0;
++		const y = i < GROUP_ROWS ? 0 : i < GROUP_ROWS * 2 ? 18 + (i % 8) : 7 + (i % 9);
++		rowsF32.set([1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, 12, x, y, 12], i * ROW_WORDS);
++	}
++	const { selector, resident, layers } = fixture(rowsF32, [draw]);
++	const planes: Plane[] = [[1, 0, 0, 10], [-1, 0, 0, 10], [0, 1, 0, 10], [0, -1, 0, 10], [0, 0, 1, 0]];
++	const caster: Plane = [0, -1, 0, 20];
++	const camera = new Camera();
++	const ranges = [{ item: { resident } as ContentItem, first: 3, count: count - 5, fade: 47 }];
++	const check = (planes: Plane[], gpuCulling: boolean) => {
++		const { buckets } = selector.run(ranges, {
++			planes, gpuCulling, pixelFactor: 640, viewportHeight: 720, eye: camera.position,
++			minPixels: 0.1, nearDetail: false, textureBias: 0, unsupportedMaterials: true, missingContent: true,
++			shadowLayers: layers, casters: { planes: [caster], layers, lights: new Float64Array() }, mips: null,
++			particles: { time: 0, eye: camera.position, widthPerDepth: 1, right: camera.right(), up: camera.up(), forward: camera.forward() },
++		});
++		const full = new Float64Array(planes.flat());
++		const visible: number[] = [], shadows: number[] = [];
++		for (let i = ranges[0].first; i < ranges[0].first + ranges[0].count; i++) {
++			const at = i * ROW_WORDS + 12;
++			const row = ((ranges[0].fade << 24) | (resident.alloc.start + i)) >>> 0;
++			if (sphereInPlanes(full, full.length, rowsF32[at], rowsF32[at + 1], rowsF32[at + 2], 1)) visible.push(row);
++			else if (rowsF32[at + 1] <= 21) shadows.push(row);
++		}
++		assert.deepEqual(buckets.filter(b => !b.castOnly).flatMap(b => b.rows.flat()), visible);
++		assert.deepEqual(buckets.filter(b => b.castOnly).flatMap(b => b.rows.flat()), shadows);
++		// This chain casts into the three realtime cascades only. A non-empty
++		// row prefix alone must not turn it into a static or local caster.
++		for (const bucket of buckets) {
++			assert.equal(bucket.casterLayers, 0b0111);
++			assert.equal(bucket.casterNear, Infinity);
++		}
++	};
++	for (const gpu of [false, true]) {
++		check(planes, gpu);
++		for (const aspect of [0.65, 1, 1.75]) check(camera.frustumPlanes(aspect, []), gpu);
++	}
++	// A water-level change can move a previously off-screen row into the view.
++	resident.floaters = { rows: new Uint32Array([GROUP_ROWS]), volumes: new Uint32Array([0]) };
++	rowsF32[GROUP_ROWS * ROW_WORDS + 13] = 0;
++	check(planes, false);
++	check(planes, true);
++});
++
++function emitters(flags: number, mixed = false) {
++	const rows = new Float32Array(3 * ROW_WORDS);
++	for (const [row, z] of [20, 44, 110].entries()) {
++		rows.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, z, 0, 0, z], row * ROW_WORDS);
++	}
++	// System zero has an emitter too small to cast by the mesh-size rule.
++	const { selector, resident, layers, particles } = fixture(rows, [
++		{ ...draw, flags, particles: 0 },
++		{ ...draw, material: 1, particles: 1 },
++		{ ...draw, flags: 0, submesh: mixed ? 0 : 1 },
++	], 0.1);
++	const camera = new Camera();
++	const view: MeshView = {
++		eye: camera.position, planes: camera.frustumPlanes(1, []), pixelFactor: 100, viewportHeight: 720,
++		minPixels: 0.01, nearDetail: false, textureBias: 0, unsupportedMaterials: true, missingContent: true,
++		gpuCulling: false, shadowLayers: layers, casters: null, mips: null,
++		particles: { time: 0, eye: camera.position, widthPerDepth: 1, right: camera.right(), up: camera.up(), forward: camera.forward() },
++	};
++	const live = [[[100], [101], [102]], [[201], [202], [203]]];
++	particles.rows = (_block, row, system) => live[system][row];
++	const select = () => selector.run([{ item: { resident } as ContentItem, first: 0, count: 3, fade: 0 }], view);
++	let time = 0;
++	const relist = () => selector.relistParticles({ ...view.particles, time: ++time });
++	return { select, relist, live };
++}
++
++it('relists changing emitters exactly, including transparent order, disabled layers and the last shadow', () => {
++	const { select, relist, live } = emitters(ChainDrawFlags.CastsCascades | ChainDrawFlags.CastsStatic);
++	const selected = select();
++	assert.equal(selected.particleLayers, 0b1111);
++	assert.equal(selected.buckets[0].casterNear, 0);
++	for (const [i, mask] of [0b1110, 0b1000, 0].entries()) {
++		live[0][i] = [];
++		live[1][i].push(300 + i);
++		assert.equal(relist(), true);
++		assert.equal(selected.particleLayers, mask);
++		const snapshot = () => selected.buckets.map(({ rows, distances, bands }) => ({ rows, distances, bands }));
++		const listed = structuredClone(snapshot());
++		assert.deepEqual(listed[1].rows[4], [...live[1]].reverse().flat());
++		select();
++		assert.equal(selected.particleLayers, mask);
++		assert.deepEqual(snapshot(), listed);
++	}
++	// A newly visible material must go through texture selection again.
++	live[0][0] = [103];
++	assert.equal(relist(), false);
++	assert.equal(select().particleLayers, 0b1111);
++});
++
++it('does not mark excluded caster layers or erase a mesh sharing an emitter bucket', () => {
++	const { select, relist, live } = emitters(ChainDrawFlags.CastsCascades, true);
++	const selected = select();
++	assert.equal(selected.particleLayers, 0b0111);
++	const before = structuredClone(selected.buckets[0].rows);
++	live[0][0] = [];
++	assert.equal(relist(), false);
++	assert.deepEqual(selected.buckets[0].rows, before);
++	assert.equal(select().particleLayers, 0b0110);
++});
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index f9aa98e5..477dfb5b 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -81,6 +81,8 @@ export interface MeshSelection {
+ 	particles: boolean;
+ 	/** whether any drawn particle system casts shadows */
+ 	shadowParticles: boolean;
++	/** Shadow layer mask of live opaque or cutout particles. */
++	particleLayers: number;
+ 	/** Animated rows that can enter the view or cast into it, including their full range of motion. */
+ 	moving: boolean;
+ 	movingLayers: number;
+@@ -142,6 +144,13 @@ export interface MeshSelectorInit {
+ 
+ /** priority multiplier for shadow casters outside the view */
+ const CASTER_PRIORITY = 0.1;
++
++// Match prepareList's prefix counts, including holes in the authored
++// cascade mask. The final row group is never drawn into shadows.
++const particleLayers = (bucket: MeshBucket, group: number): number =>
++	bucket.look.queue === 'opaque' || bucket.look.queue === 'cutout'
++		? bucket.casterLayers & (-1 << group) : 0;
++
+ /**
+  * how far a group's LOD bands are widened when picking the LODs its rows can reach, as a factor of the
+  * squared metric: the GPU measures rows in f32, so a row at a band's edge may land on either side
+@@ -294,20 +303,40 @@ interface StandIn {
+ 	slots: ChainSlot[];
+ }
+ 
++// classifySphere can reject a group before writing its crossing mask.
++// Its rows can still shadow the view, but none need another camera test.
++const OUTSIDE = -1;
++
+ /** the group {@link MeshSelector.run} hands to the GPU path, as it tested it */
+ interface CulledGroup {
+-	/** Camera planes crossing this group, valid while it intersects the view. */
++	/** Camera planes crossing this group, zero when fully inside or OUTSIDE when rejected. */
+ 	crossing: number;
+ 	/** the rows of the selected range in it */
+ 	first: number;
+ 	end: number;
+-	inside: boolean;
+-	/** whether the group's bounds touch the view; if not, its rows can only cast shadows */
+-	inView: boolean;
+ 	/** the first shadow layer its bounds reach */
+ 	layer: number;
+ }
+ 
++// The other planes contain the group's entire swept sphere. Usually only
++// one or two cut through it, for both GPU segments and CPU-listed rows.
++const inCrossingPlanes = (
++	planes: Float64Array,
++	mask: number,
++	x: number,
++	y: number,
++	z: number,
++	radius: number,
++): boolean => {
++	for (; mask; mask &= mask - 1) {
++		const p = (31 - Math.clz32(mask & -mask)) * 4;
++		if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] < -radius) {
++			return false;
++		}
++	}
++	return true;
++};
++
+ /** minimum squared relative screen size a shadow-only caster must exceed for `layer` */
+ const minShadowLayerSquared = (layer: number): number =>
+ 	layer === 0 ? SHADOW_LAYER_MIN_SQUARED[0] : SHADOW_LAYER_MIN_SQUARED[3];
+@@ -347,6 +376,7 @@ export class MeshSelector {
+ 		boxes: [],
+ 		particles: false,
+ 		shadowParticles: false,
++		particleLayers: 0,
+ 		moving: false,
+ 		movingLayers: 0,
+ 		reusable: false,
+@@ -378,6 +408,7 @@ export class MeshSelector {
+ 	#planes = new Float64Array(4 * 5);
+ 	/** floats of {@link #planes} in use this frame */
+ 	#planeFloats = 0;
++	#allPlanes = 0;
+ 	// Five frustum planes plus at most 2 × 3 opposing slope pairs.
+ 	#casterPlanes = new Float64Array(4 * 11);
+ 	/** floats of {@link #casterPlanes} in use this frame, 0 without casters */
+@@ -408,8 +439,6 @@ export class MeshSelector {
+ 		crossing: 0,
+ 		first: 0,
+ 		end: 0,
+-		inside: false,
+-		inView: false,
+ 		layer: 0,
+ 	};
+ 	/** what {@link #gpuBucket} adds, reused */
+@@ -434,6 +463,12 @@ export class MeshSelector {
+ 	readonly #pair: [unmirrored: number, mirrored: number] = [0, 0];
+ 	/** the geometries asked about this frame, wanted at their highest priority once the selection is done */
+ 	readonly #asked: number[] = [];
++	/** Listed emitters keep their sorted order and shadow membership across still frames. */
++	readonly #emitters: {
++		block: ResidentInstances; row: number; system: number; bucket: MeshBucket;
++		group: number; fade: number; distance: number; band: number | null;
++	}[] = [];
++	readonly #emitted = new Map<MeshBucket, { count: number; first: number }>();
+ 
+ 	/** @param init tables and residency */
+ 	constructor(init: MeshSelectorInit) {
+@@ -466,6 +501,48 @@ export class MeshSelector {
+ 		return this.#particles.refreshActive(++this.#frame, view);
+ 	}
+ 
++	/** Rebuild only particle lists while a stationary, fully resident scene keeps all other draws. */
++	relistParticles(view: ParticleView): boolean {
++		if (!this.#emitters.length || this.selection.gpu.itemCount || this.selection.moving || this.selection.boxes.length) return false;
++		// A mesh and an emitter can use the same material and submesh. Only
++		// replace buckets whose entire previous list was emitted here.
++		for (const [bucket, { count }] of this.#emitted) {
++			let total = 0;
++			for (const rows of bucket.rows) total += rows.length;
++			if (total !== count) return false;
++		}
++		const frame = ++this.#frame;
++		this.#particles.beginFrame();
++		this.selection.particleLayers = 0;
++		for (const bucket of this.#emitted.keys()) {
++			for (const rows of bucket.rows) rows.length = 0;
++			bucket.distances.length = 0;
++			bucket.bands.length = 0;
++		}
++		for (const { block, row, system, bucket, group, fade, distance, band } of this.#emitters) {
++			const live = this.#particles.rows(block, row, system, frame, view);
++			if (live.length) this.selection.particleLayers |= particleLayers(bucket, group);
++			const rows = bucket.rows[group];
++			for (const particle of live) {
++				rows.push((particle | fade) >>> 0);
++				if (band !== null) {
++					bucket.distances.push(distance);
++					bucket.bands.push(band);
++				}
++			}
++		}
++		for (const [bucket, previous] of this.#emitted) {
++			let total = 0;
++			for (const rows of bucket.rows) total += rows.length;
++			// A newly visible material needs its normal texture requests.
++			if (total && !previous.count) return false;
++			previous.count = total;
++			if (bucket.distances.length) sortFarToNear(bucket);
++		}
++		this.#particles.endFrame(view);
++		return true;
++	}
++
+ 	/**
+ 	 * @param ranges the instance ranges the tree traversal selected
+ 	 * @param view camera inputs
+@@ -473,6 +550,8 @@ export class MeshSelector {
+ 	 */
+ 	run(ranges: readonly InstanceRange[], view: MeshView): MeshSelection {
+ 		const frame = ++this.#frame;
++		this.#emitters.length = 0;
++		this.#emitted.clear();
+ 		this.#particles.beginFrame();
+ 		this.#textures.beginFrame(frame);
+ 		const selection = this.selection;
+@@ -480,6 +559,7 @@ export class MeshSelector {
+ 		selection.boxes.length = 0;
+ 		selection.particles = false;
+ 		selection.shadowParticles = false;
++		selection.particleLayers = 0;
+ 		selection.moving = false;
+ 		selection.movingLayers = 0;
+ 		selection.reusable = view.gpuCulling && !view.motionLods;
+@@ -495,6 +575,7 @@ export class MeshSelector {
+ 			planes[p] = view.planes[p >> 2][p & 3];
+ 		}
+ 		this.#planeFloats = planeFloats;
++		this.#allPlanes = (1 << (planeFloats >> 2)) - 1;
+ 		const casterPlanes = this.#casterPlanes;
+ 		let casterFloats = 0;
+ 		if (casters !== null) {
+@@ -585,9 +666,8 @@ export class MeshSelector {
+ 					if (radius !== Infinity && maxRelative * maxRelative <= minShadowLayerSquared(layer)) {
+ 						continue;
+ 					}
++					this.#group.crossing = OUTSIDE;
+ 				}
+-				// every row of a group wholly in view is in view too
+-				const inside = coverage > 0;
+ 				const rowFirst = Math.max(spanFirst, g * GROUP_ROWS);
+ 				const rowEnd = Math.min(spanEnd, (g + 1) * GROUP_ROWS);
+ 				// a group holding moving rows has no bounds to pick its LODs by
+@@ -595,12 +675,11 @@ export class MeshSelector {
+ 					const group = this.#group;
+ 					group.first = rowFirst;
+ 					group.end = rowEnd;
+-					group.inside = inside;
+-					group.inView = inView;
+ 					group.layer = layer;
+ 					this.#cullGroup(instances, block, g);
+ 				} else {
+-					this.#selectRows(instances, rowFirst, rowEnd, inside, block);
++					const mask = radius === Infinity ? this.#allPlanes : this.#group.crossing;
++					this.#selectRows(instances, rowFirst, rowEnd, mask, block);
+ 				}
+ 			}
+ 		};
+@@ -699,6 +778,11 @@ export class MeshSelector {
+ 		}
+ 
+ 		this.#particles.endFrame(view.particles);
++		// More than one chain can contribute to the same bucket. Its final
++		// mask is only known once every slot has been listed.
++		for (const [bucket, { first }] of this.#emitted) {
++			selection.particleLayers |= particleLayers(bucket, first);
++		}
+ 		this.#wantAsked();
+ 		const texturePixels = 2 ** -view.textureBias;
+ 		const now = performance.now();
+@@ -714,7 +798,8 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 			const decal = look.queue === 'litDecal';
+-			const mips = decal || sampledInMainPass(look) ? view.mips : null;
++			const reports = decal ? !view.mips?.projectDecals : sampledInMainPass(look);
++			const mips = reports ? view.mips : null;
+ 			const feedback = gpu?.feedback;
+ 			const recent = view.mips !== null && feedback != null && now - feedback.time < 250;
+ 			const sampled = mips !== null && mips.steps(bucket.material, 0) >= 0;
+@@ -1204,7 +1289,7 @@ export class MeshSelector {
+ 			if (!ready) {
+ 				// Preserve the chosen foliage density when switching to resident LODs.
+ 				for (let i = 0; i < spanCount; i += 2) {
+-					this.#selectRows(instances, spans[i], spans[i + 1], inside, block, r * 3);
++					this.#selectRows(instances, spans[i], spans[i + 1], inside ? 0 : this.#allPlanes, block, r * 3);
+ 				}
+ 				continue;
+ 			}
+@@ -1278,8 +1363,9 @@ export class MeshSelector {
+ 		const group = this.#group;
+ 		const groupFirst = group.first;
+ 		const groupEnd = group.end;
+-		const groupInside = group.inside;
+-		const groupInView = group.inView;
++		const crossing = group.crossing;
++		const groupInside = crossing === 0;
++		const groupInView = crossing !== OUTSIDE;
+ 		const groupLayer = group.layer;
+ 		const groupCastOnly = !groupInView;
+ 		const { pixelFactor, viewportHeight, shadowLayers } = view;
+@@ -1288,7 +1374,6 @@ export class MeshSelector {
+ 		const oy = this.#oy;
+ 		const oz = this.#oz;
+ 		const planes = this.#planes;
+-		const crossing = group.crossing;
+ 		const casterPlanes = this.#casterPlanes;
+ 		const casterFloats = this.#casterFloats;
+ 		const lightCasters = this.#lightCasters;
+@@ -1340,7 +1425,7 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 			if (gpuRuns[run] === 0) {
+-				this.#selectRows(instances, first, end, groupInside, block, run * 3);
++				this.#selectRows(instances, first, end, crossing, block, run * 3);
+ 				continue;
+ 			}
+ 			// the metric's widest range over the segment's rows: the largest nearest, the smallest farthest
+@@ -1357,18 +1442,7 @@ export class MeshSelector {
+ 			const segRadius = segments[at + SegmentFloat.radius];
+ 			// A group entirely off screen can touch a light with just one
+ 			// segment. Match the GPU caster test before fetching its siblings.
+-			// The remaining planes already contain every swept row of this
+-			// group. Usually just one or two planes cut through its sphere.
+-			let segInView = groupInView;
+-			if (groupInView && !whole) {
+-				for (let mask = crossing; mask; mask &= mask - 1) {
+-					const p = (31 - Math.clz32(mask & -mask)) * 4;
+-					if (planes[p] * sx + planes[p + 1] * sy + planes[p + 2] * sz + planes[p + 3] < -segRadius) {
+-						segInView = false;
+-						break;
+-					}
+-				}
+-			}
++			const segInView = groupInView && (whole || groupInside || inCrossingPlanes(planes, crossing, sx, sy, sz, segRadius));
+ 			if (
+ 				!segInView &&
+ 				(runCasts[run] === 0 ||
+@@ -1443,7 +1517,7 @@ export class MeshSelector {
+ 				}
+ 				if (!isReady || (!castOnly && this.#handoff && this.#maskPending(slot))) {
+ 					if (blockBoxes[run] === 1 && !castOnly) {
+-						this.#selectRows(instances, first, end, groupInside, block, run * 3);
++						this.#selectRows(instances, first, end, crossing, block, run * 3);
+ 					}
+ 					continue;
+ 				}
+@@ -1515,7 +1589,7 @@ export class MeshSelector {
+ 			// rows with no LOD resident draw their box, which only listed rows can
+ 			const chain = instances.runs[run * 3];
+ 			if (masked || (!ready && blockBoxes[run] === 1 && !castOnly && this.#needsBox(chain, slots, count))) {
+-				this.#selectRows(instances, first, end, groupInside, block, run * 3);
++				this.#selectRows(instances, first, end, crossing, block, run * 3);
+ 				continue;
+ 			}
+ 			const rows = end - first;
+@@ -1729,7 +1803,7 @@ export class MeshSelector {
+ 		instances: ResidentInstances,
+ 		first: number,
+ 		end: number,
+-		inside: boolean,
++		crossing: number,
+ 		block: SelectedBlock,
+ 		// Segment fallbacks already have the chain run. Only whole
+ 		// groups without GPU culling need a binary search.
+@@ -1748,6 +1822,11 @@ export class MeshSelector {
+ 		const { pixelFactor, viewportHeight, minPixels, shadowLayers } = view;
+ 		const planes = this.#planes;
+ 		const planeFloats = this.#planeFloats;
++		// Keyframed props and water floaters can change their centres after
++		// the worker builds bounds. Keep their original per-row camera tests.
++		const mask = crossing !== 0 && (instances.motions || instances.floaters) ? this.#allPlanes : crossing;
++		const outside = mask === OUTSIDE;
++		const all = mask === this.#allPlanes;
+ 		const casterPlanes = this.#casterPlanes;
+ 		const casterFloats = this.#casterFloats;
+ 		const lightCasters = this.#lightCasters;
+@@ -1768,9 +1847,13 @@ export class MeshSelector {
+ 			const slots = block.slots[r / 3];
+ 			if (slots.length === 0) continue;
+ 			const casts = block.runCasts[r / 3] !== 0;
++			if (outside && !casts) continue;
+ 			const box = block.boxes[r / 3] === 1;
+ 			// effect distance bands measure from the effect's origin, in the instance's frame
+ 			const origin = block.origins[r / 3];
++			// Every screen-size band has an open lower bound. Distance bands
++			// measure a transformed origin instead, so they cannot use this cut.
++			const minimum = origin === null ? block.minimum[r / 3] : -Infinity;
+ 			const last = Math.min(end, runEnd);
+ 			for (let i = Math.max(first, runFirst); i < last; i++) {
+ 				const at = i * ROW_WORDS;
+@@ -1782,20 +1865,20 @@ export class MeshSelector {
+ 				if ((radius * pixelFactor) / distance < minPixels) {
+ 					continue;
+ 				}
+-				let castOnly = false;
+-				if (!inside && !sphereInPlanes(planes, planeFloats, x, y, z, radius)) {
+-					if (!casts || !inCasterVolume(casterPlanes, casterFloats, lightCasters, x, y, z, radius)) {
+-						continue;
+-					}
+-					castOnly = true;
++				// Unity's LODGroup metric: the object's size relative to the screen height
++				const relative = (2 * cull[i * CULL_FLOATS + 1] * pixelFactor) / (distance * viewportHeight);
++				const relativeSquared = relative * relative;
++				if (relativeSquared <= minimum) continue;
++				const castOnly = outside || (mask !== 0 && !(all
++					? sphereInPlanes(planes, planeFloats, x, y, z, radius)
++					: inCrossingPlanes(planes, mask, x, y, z, radius)));
++				if (castOnly && (!casts || !inCasterVolume(casterPlanes, casterFloats, lightCasters, x, y, z, radius))) {
++					continue;
+ 				}
+ 				const group = !casts || shadowLayers === null ? SHADOW_LAYERS : firstShadowLayer(shadowLayers, x, y, z, radius);
+ 				if (castOnly && group === SHADOW_LAYERS) {
+ 					continue;
+ 				}
+-				// Unity's LODGroup metric: the object's size relative to the screen height
+-				const relative = (2 * cull[i * CULL_FLOATS + 1] * pixelFactor) / (distance * viewportHeight);
+-				const relativeSquared = relative * relative;
+ 				if (castOnly && relativeSquared <= minShadowLayerSquared(group)) {
+ 					continue;
+ 				}
+@@ -1875,6 +1958,10 @@ export class MeshSelector {
+ 				for (let p = 0; p < pendingCount; p++) {
+ 					const slot = pending[p];
+ 					const cast = castOnly || slot.shadowOnly;
++					// Apply the same size and authored cascade/static flags as
++					// indirect draws. Keep particle bounds conservative.
++					const layers = slot.sorted ? 0 : casterLayerBits(slot, group, slot.particles !== null ? Infinity : relativeSquared);
++					if (cast && !layers) continue;
+ 					const index = bucketIndex(mirrored, cast);
+ 					const bucket = slot.buckets[index] ?? this.#buckets.bucketOf(slot, index);
+ 					if (bucket.frame !== frame) {
+@@ -1888,19 +1975,21 @@ export class MeshSelector {
+ 						}
+ 						bucket.pixels = 0;
+ 						bucket.nearest = Infinity;
++						bucket.casterLayers = 0;
++						bucket.casterNear = Infinity;
+ 						bucket.fading = false;
+ 						buckets.push(bucket);
+ 					}
+ 					if (fade !== 0) {
+ 						bucket.fading = true;
+ 					}
+-					// listed rows draw into a prefix of the layers: a static caster only from the far layer on, and a
+-					// realtime one into the far layer too. the transparent pass's rows draw no shadows
+-					let slotGroup = group;
+-					if (!slot.castsShadows || slot.sorted) {
+-						slotGroup = SHADOW_LAYERS;
+-					} else if (!slot.castsRealtime && group < SHADOW_LAYERS) {
+-						slotGroup = SHADOW_LAYERS - 1;
++					// Each layer draws a prefix. Exclude whole empty layers without
++					// duplicating the list for objects that cast into several of them.
++					const slotGroup = layers ? 31 - Math.clz32(layers & -layers) : SHADOW_LAYERS;
++					bucket.casterLayers |= layers;
++					if (layers & (1 << (SHADOW_LAYERS - 1))) {
++						const moving = slot.particles !== null || instances.motions || instances.floaters;
++						bucket.casterNear = moving ? 0 : Math.min(bucket.casterNear, distance - radius);
+ 					}
+ 					const groupRows = bucket.rows[slotGroup];
+ 					const listed = groupRows.length;
+@@ -1908,6 +1997,19 @@ export class MeshSelector {
+ 						groupRows.push((row | fadeBits) >>> 0);
+ 					} else {
+ 						const particles = this.#particles.rows(instances, i, slot.particles, frame, view.particles);
++						if (!view.gpuCulling) {
++							this.#emitters.push({ block: instances, row: i, system: slot.particles, bucket,
++								group: slotGroup, fade: fadeBits, distance, band: slot.sorted ? slot.band : null });
++						}
++						if (!view.gpuCulling || (particles.length && slotGroup < SHADOW_LAYERS)) {
++							let emitted = this.#emitted.get(bucket);
++							if (!emitted) {
++								emitted = { count: 0, first: SHADOW_LAYERS };
++								this.#emitted.set(bucket, emitted);
++							}
++							emitted.count += particles.length;
++							if (particles.length && slotGroup < emitted.first) emitted.first = slotGroup;
++						}
+ 						this.selection.particles = true;
+ 						if (slot.castsShadows) {
+ 							this.selection.shadowParticles = true;
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index 70b3ae1a..8ff13d49 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -149,6 +149,7 @@ export class Renderer {
+ 		this.targets = new RenderTargets(device, canvas, gfx.presentationFormat, this.pipelines, {
+ 			stencil: gfx.features.depth32floatStencil8,
+ 			guarded: gfx.guarded,
++			surface: gfx.surface,
+ 		});
+ 		this.#layouts = createBindLayouts(device);
+ 		// the main pass's frame, one per shadow layer, one for a local light's shadow tile, and one for vertical occlusion
+@@ -209,6 +210,7 @@ export class Renderer {
+ 			shadow: this.shadows,
+ 			fog: this.composer.fogInputs,
+ 			features: gfx.features,
++			webgl: gfx.surface !== undefined,
+ 		});
+ 		this.water = new WaterRenderer(this.root, this.pipelines, {
+ 			frame: layouts.frame,
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index e093af31..e67e15eb 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -70,6 +70,7 @@ export class Traversal {
+ 	#shadowVersion = -1;
+ 	#shadowTime = Number.NaN;
+ 	#motionMask = 0;
++	#mipRevision = 0;
+ 	/** Whether the last prepared view can re-cull moving rows without changing its candidate set. */
+ 	#reuseMotion = false;
+ 	readonly #renderer: Renderer;
+@@ -84,23 +85,34 @@ export class Traversal {
+ 		if (!scene.meshes || (this.movingShown && !this.#reuseMotion)) {
+ 			return false;
+ 		}
++		// A finer texture request can arrive after the stream went idle,
++		// including in views whose only remaining motion is offscreen.
++		if (!this.#renderer.meshes.gpuCulling && this.#mipRevision !== this.#renderer.meshes.mipRevision) return false;
+ 		if (this.particlesShown) {
+ 			const { targets } = this.#renderer;
+ 			const aspect = targets.outputWidth / targets.outputHeight;
+-			if (!scene.meshes.refreshParticles({
++			const view = {
+ 				time,
+ 				eye: camera.position,
+ 				widthPerDepth: 2 * Math.tan(camera.fovY / 2) * aspect,
+ 				right: camera.right(),
+ 				up: camera.up(),
+ 				forward: camera.forward(),
+-			})) {
++			};
++			if (this.#reuseMotion && !this.#renderer.meshes.gpuCulling) {
++				if (!scene.meshes.relistParticles(view)) return false;
++				const { buckets, gpu, particleLayers } = scene.meshes.selection;
++				const spans = this.#renderer.instances.prepareList([], buckets);
++				this.#renderer.meshes.prepare(buckets, spans, scene.textures, gpu);
++				this.#renderer.frame.shadowLayers.markParticles(particleLayers);
++			} else if (!scene.meshes.refreshParticles(view)) {
+ 				return false;
+ 			}
+ 		}
+ 		if (this.movingShown && time !== this.#shadowTime) {
+ 			this.#moveRows(scene.selector.selection.instances, scene.stream, time);
+-			// Reuse the swept descriptors, never last pose's visible rows or depths.
++			// Visible motion requires GPU retesting. Listed motion can only
++			// reach this path when its complete sweep missed the draw list.
+ 			this.#renderer.meshes.retestRows();
+ 			this.#renderer.frame.shadowLayers.markMoving(this.#motionMask);
+ 			this.#shadowTime = time;
+@@ -290,7 +302,7 @@ export class Traversal {
+ 			water.clear();
+ 		}
+ 		times.span('sky, water');
+-		if (options.irradiance) {
++		if (settings.irradiance) {
+ 			renderer.irradiance.prepare(stream, camera.position, view.planes);
+ 		}
+ 		beginUploadBatch(renderer.device);
+@@ -330,8 +342,7 @@ export class Traversal {
+ 		if (
+ 			poseChanged ||
+ 			stream.version !== this.#shadowVersion ||
+-			(prevFading && !this.fadingShown) ||
+-			(meshSelection?.shadowParticles ?? false)
++			(prevFading && !this.fadingShown)
+ 		) {
+ 			pose[0] = eye[0];
+ 			pose[1] = eye[1];
+@@ -344,12 +355,19 @@ export class Traversal {
+ 		} else if (this.#shadowTime !== input.time || this.#motionMask !== motionMask) {
+ 			renderer.frame.shadowLayers.markMoving(this.#motionMask | motionMask);
+ 		}
++		renderer.frame.shadowLayers.markParticles(meshSelection?.particleLayers ?? 0);
+ 		// A staggered travel fit, a visibility handoff or a pending light tile
+ 		// can change the caster set even if the next frame has no input.
+-		this.#reuseMotion = !!meshSelection?.reusable && !input.showBounds && !this.fadingShown &&
++		// Local packages allow placeholder boxes even after all their geometry
++		// is resident. Keep ticking animations, but don't select the entire
++		// scene again for offscreen rotors when there are no boxes to update.
++		const offscreen = meshSelection !== null && !meshes.gpuCulling && !meshSelection.moving &&
++			!meshSelection.boxes.length && !input.motionLods && !settings.prefill;
++		this.#reuseMotion = (offscreen || (!!meshSelection?.reusable && !input.showBounds)) && !this.fadingShown &&
+ 			!input.canopy && !view.casters?.lights.length && !renderer.shadows.reused &&
+ 			!stream.visibility.pending && !stream.visibility.cruising && stream.version === this.seenVersion;
+ 		this.#motionMask = motionMask;
++		this.#mipRevision = meshes.mipRevision;
+ 		this.#shadowTime = input.time;
+ 		times.span('prepare');
+ 	}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 0f02c1ed..772685d8 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -23,7 +23,7 @@ import { ROW_BYTES, ROW_WORDS } from '../content/instance-rows.ts';
+ import { type AppliedVolume, sameApplied } from '../environment/blend.ts';
+ import { windClockRate } from '../environment/environment.ts';
+ import { limitOptions } from '../gfx/workload.ts';
+-import { type GfxDevice, type GraphicsInfo, type ReportGraphics, createGfxDevice } from '../gfx/device.ts';
++import { type GfxDevice, type GraphicsInfo, type OpenFallback, type ReportGraphics, createGfxDevice, openFallbackDevice } from '../gfx/device.ts';
+ import { compareStrings } from '../math/compare.ts';
+ import { DecodePool, DecoderLost } from '../package/decode-pool.ts';
+ import type { PackageSource } from '../package/package-source.ts';
+@@ -410,7 +410,7 @@ export class Viewer {
+ 	 * @param signal abandons the creation; once aborted, the canvas is left untouched
+ 	 * @param profileGpu request per-pass timestamps only if a consumer will show them
+ 	 * @returns a running viewer
+-	 * @throws {GfxUnsupportedError} without WebGPU
++	 * @throws {GfxUnsupportedError} without a usable graphics backend
+ 	 * @throws the signal's reason when aborted
+ 	 */
+ 	static async create(
+@@ -421,6 +421,7 @@ export class Viewer {
+ 		defaultAdapter: boolean | GPUPowerPreference = false,
+ 		beforeDevice?: (guarded: boolean) => boolean | void,
+ 		graphics?: ReportGraphics,
++		fallback?: OpenFallback,
+ 	): Promise<Viewer> {
+ 		let status: GraphicsInfo | undefined;
+ 		let viewer: Viewer | undefined;
+@@ -432,16 +433,21 @@ export class Viewer {
+ 			}
+ 			onLost(reason);
+ 		};
+-		const gfx = await createGfxDevice(stopped, profileGpu, defaultAdapter, signal, beforeDevice, (info) => {
++		const report = (info: GraphicsInfo) => {
+ 			status = info;
+ 			graphics?.(info);
+-		});
++		};
++		let gfx: GfxDevice;
++		try {
++			gfx = await createGfxDevice(stopped, profileGpu, defaultAdapter, signal, beforeDevice, report);
++		} catch (cause) {
++			if (!fallback) throw cause;
++			gfx = await openFallbackDevice(cause, status, signal, report, () => fallback(canvas, signal, stopped));
++		}
+ 		const decoderFailed = () => {
+ 			if (status) graphics?.({ ...status, stage: 'decoder' });
+ 		};
+-		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+-		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+-		// replaced it, so drop the device before touching the canvas
++		// An abandoned viewer must not reconfigure a replacement's canvas context.
+ 		if (signal.aborted) {
+ 			gfx.device.destroy();
+ 			throw signal.reason;
+@@ -1341,7 +1347,9 @@ export class Viewer {
+ 				camera: this.camera,
+ 				settings,
+ 				look,
+-				index: this.#frame,
++				// Fog and reflection samples advance on rendered frames even
++				// when a stationary view can reuse its visibility traversal.
++				index: this.#sceneSubmissions + 1,
+ 				time: this.#time,
+ 				dt: options.animate ? dt : 0,
+ 				windClock: this.#windClock,

@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Abra a página via HTTPS. O WebGPU exige uma conexão segura.",
-        "api": "O navegador não disponibiliza o WebGPU. Apenas o WebGL não é suficiente para a prévia 3D. Atualize o navegador e o sistema operacional.",
+        "api": "Não foi possível abrir a prévia com WebGPU nem com WebGL2. Atualize o navegador e o sistema operacional ou tente outro dispositivo.",
+        "webgl": "Não foi possível iniciar o WebGL2. Verifique a conexão, feche as outras abas com conteúdo 3D e tente de novo.",
         "runtime": "Faltam recursos para ler ou decodificar as cenas. Atualize o navegador ou abra o link no navegador do sistema.",
-        "adapter": "Nenhum adaptador WebGPU disponível foi encontrado. Feche as outras abas 3D. Se um driver ou uma política bloquear o WebGPU, a prévia não funcionará.",
+        "adapter": "O navegador não encontrou um adaptador WebGPU disponível. Feche as outras abas com conteúdo 3D.",
         "browser": "Use o {browser} {version} ou superior em um dispositivo compatível com os recursos básicos do WebGPU.",
-        "compatibility": "Só o modo de compatibilidade do WebGPU está disponível. A prévia 3D exige os recursos básicos do WebGPU. Tente outra GPU ou outro dispositivo.",
+        "compatibility": "Apenas o modo de compatibilidade do WebGPU está disponível. Tente um dispositivo com suporte aos recursos básicos do WebGPU ou ao WebGL2.",
         "device": "O navegador detectou uma GPU, mas não conseguiu iniciar o dispositivo WebGPU. Reinicie o navegador e atualize o driver gráfico. Se houver várias GPUs, escolha outra para o navegador nas configurações gráficas do sistema.",
         "removed": "O Windows perdeu a conexão com a GPU antes de iniciar a renderização. Feche o navegador por completo, abra-o novamente e atualize o driver de vídeo. Se houver várias GPUs, escolha outra para o navegador nas configurações de gráficos do Windows.",
-        "renderer": "A renderização do WebGPU parou. Atualize o navegador, o sistema e o driver gráfico. Se o dispositivo travou, feche esta aba e evite tentar repetidamente.",
-        "acceleration": "Ative a aceleração gráfica em {settings}, reinicie o navegador e verifique o WebGPU em {diagnostics}."
+        "renderer": "A renderização do {backend} parou. Atualize o navegador, o sistema e o driver gráfico. Se o dispositivo travou, feche esta aba e evite tentar repetidamente.",
+        "acceleration": "Ative a aceleração gráfica em {settings}, reinicie o navegador e verifique o {backend} em {diagnostics}."
       },
       "title": "Não foi possível abrir a prévia em 3D",
       "retry": "Tentar de novo",

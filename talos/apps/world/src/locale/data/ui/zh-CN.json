@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "请通过 HTTPS 打开此页。非安全连接无法使用 WebGPU。",
-        "api": "当前浏览器未提供 WebGPU。仅支持 WebGL 的环境无法打开 3D 预览。请更新浏览器和系统。",
+        "api": "WebGPU 和 WebGL2 都无法启动 3D 预览。请更新浏览器和系统，或换一台设备。",
+        "webgl": "WebGL2 启动失败。请检查网络连接，关闭其他 3D 页面后重试。",
         "runtime": "当前环境缺少读取或解码场景所需的浏览器功能。请更新浏览器，或改用系统浏览器打开。",
-        "adapter": "浏览器未找到可用的 WebGPU 适配器。请关闭其他 3D 页面。若驱动或管理策略禁用了 WebGPU，当前环境无法使用预览。",
+        "adapter": "浏览器未找到可用的 WebGPU 适配器。请关闭其他 3D 页面。",
         "browser": "请改用 {browser} {version} 或更高版本，并确认设备支持 WebGPU 核心功能。",
-        "compatibility": "当前仅提供 WebGPU 兼容模式。3D 预览需要 WebGPU 核心功能，请换用其他显卡或设备。",
+        "compatibility": "当前仅提供 WebGPU 兼容模式。请换用支持 WebGPU 核心功能或 WebGL2 的设备。",
         "device": "浏览器找到了显卡，但无法启动 WebGPU 设备。请重启浏览器并更新显卡驱动。多显卡设备可在系统图形设置中为浏览器切换显卡。",
         "removed": "Windows 在开始渲染前就与显卡失去了连接。请完全退出并重启浏览器，更新显卡驱动。如果有多张显卡，可在 Windows 图形设置中为浏览器选择另一张显卡。",
-        "renderer": "WebGPU 渲染已停止。请更新浏览器、系统和显卡驱动。若设备刚才卡死，请关闭此页，避免反复重试。",
-        "acceleration": "请在 {settings} 开启图形加速，重启浏览器后到 {diagnostics} 查看 WebGPU 状态。"
+        "renderer": "{backend} 渲染已停止。请更新浏览器、系统和显卡驱动。若设备刚才卡死，请关闭此页，避免反复重试。",
+        "acceleration": "请在 {settings} 开启图形加速，重启浏览器后到 {diagnostics} 查看 {backend} 状态。"
       },
       "title": "无法打开 3D 预览",
       "retry": "重试",

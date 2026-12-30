@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Open this page over HTTPS. WebGPU requires a secure connection.",
-        "api": "This browser isn’t exposing WebGPU. WebGL alone can’t run the 3D preview. Update your browser and operating system.",
+        "api": "The preview couldn’t start with WebGPU or WebGL2. Update your browser and operating system, or try another device.",
+        "webgl": "WebGL2 couldn’t start. Check your connection, close other 3D tabs and try again.",
         "runtime": "This browser lacks features needed to read or decode scenes. Update it or open the link in your system browser.",
-        "adapter": "The browser couldn’t find a usable WebGPU adapter. Close other 3D tabs. The preview can’t run if a driver or browser policy blocks WebGPU.",
+        "adapter": "The browser couldn’t find a usable WebGPU adapter. Close other 3D tabs.",
         "browser": "Use {browser} {version} or later on a device with core WebGPU support.",
-        "compatibility": "Only WebGPU compatibility mode is available. The 3D preview needs core WebGPU features. Try another GPU or device.",
+        "compatibility": "Only WebGPU compatibility mode is available. Try a device with core WebGPU support or WebGL2.",
         "device": "The browser found a GPU but couldn’t start the WebGPU device. Restart the browser and update your graphics driver. If you have multiple GPUs, try selecting another one for the browser in system graphics settings.",
         "removed": "Windows lost the connection to the GPU before rendering started. Fully quit and restart the browser and update your graphics driver. If you have multiple GPUs, select another one for the browser in Windows graphics settings.",
-        "renderer": "WebGPU rendering stopped. Update your browser, operating system and graphics driver. If your device froze, close this tab and avoid repeated retries.",
-        "acceleration": "Enable graphics acceleration in {settings}, restart the browser and check WebGPU in {diagnostics}."
+        "renderer": "{backend} rendering stopped. Update your browser, operating system and graphics driver. If your device froze, close this tab and avoid repeated retries.",
+        "acceleration": "Enable graphics acceleration in {settings}, restart the browser and check {backend} in {diagnostics}."
       },
       "title": "Can’t open the 3D preview",
       "retry": "Retry",

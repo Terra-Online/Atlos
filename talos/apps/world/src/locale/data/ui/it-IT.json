@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Apri la pagina tramite HTTPS. WebGPU richiede una connessione sicura.",
-        "api": "Il browser non rende disponibile WebGPU. WebGL da solo non basta per l’anteprima 3D. Aggiorna il browser e il sistema operativo.",
+        "api": "Non è stato possibile aprire l’anteprima con WebGPU né con WebGL2. Aggiorna il browser e il sistema operativo o prova un altro dispositivo.",
+        "webgl": "Impossibile avviare WebGL2. Verifica la connessione, chiudi le altre schede 3D e riprova.",
         "runtime": "Mancano le funzioni per leggere o decodificare le scene. Aggiorna il browser o apri il link nel browser di sistema.",
-        "adapter": "Nessun adattatore WebGPU utilizzabile. Chiudi le altre schede 3D. L’anteprima non funziona se un driver o un criterio di amministrazione blocca WebGPU.",
+        "adapter": "Il browser non ha trovato un adattatore WebGPU utilizzabile. Chiudi le altre schede 3D.",
         "browser": "Usa {browser} {version} o successivo su un dispositivo che supporta le funzioni di base di WebGPU.",
-        "compatibility": "È disponibile solo la modalità di compatibilità di WebGPU. L’anteprima 3D richiede le funzioni di base di WebGPU. Prova un’altra GPU o un altro dispositivo.",
+        "compatibility": "È disponibile solo la modalità di compatibilità WebGPU. Prova un dispositivo che supporti le funzioni di base di WebGPU o WebGL2.",
         "device": "Il browser ha rilevato la GPU ma non è riuscito ad avviare il dispositivo WebGPU. Riavvia il browser e aggiorna il driver grafico. Se hai più GPU, assegnane un’altra al browser nelle impostazioni grafiche del sistema.",
         "removed": "Windows ha perso la connessione alla GPU prima dell’inizio del rendering. Chiudi completamente il browser, riaprilo e aggiorna il driver grafico. Se hai più GPU, selezionane un’altra per il browser nelle impostazioni grafiche di Windows.",
-        "renderer": "Il rendering WebGPU si è interrotto. Aggiorna il browser, il sistema e il driver grafico. Se il dispositivo si è bloccato, chiudi questa scheda ed evita tentativi ripetuti.",
-        "acceleration": "Attiva l’accelerazione grafica in {settings}, riavvia il browser e verifica WebGPU in {diagnostics}."
+        "renderer": "Il rendering {backend} si è interrotto. Aggiorna il browser, il sistema e il driver grafico. Se il dispositivo si è bloccato, chiudi questa scheda ed evita tentativi ripetuti.",
+        "acceleration": "Attiva l’accelerazione grafica in {settings}, riavvia il browser e verifica {backend} in {diagnostics}."
       },
       "title": "Impossibile aprire l’anteprima 3D",
       "retry": "Riprova",

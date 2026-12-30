@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Buka halaman ini melalui HTTPS. WebGPU memerlukan sambungan selamat.",
-        "api": "Pelayar ini tidak menyediakan WebGPU. WebGL sahaja tidak mencukupi untuk pratonton 3D. Kemas kini pelayar dan sistem pengendalian.",
+        "api": "Pratonton tidak dapat dibuka dengan WebGPU atau WebGL2. Kemas kini pelayar dan sistem pengendalian atau cuba peranti lain.",
+        "webgl": "WebGL2 tidak dapat dimulakan. Semak sambungan, tutup tab 3D lain dan cuba lagi.",
         "runtime": "Pelayar ini tiada ciri yang diperlukan untuk membaca atau menyahkod adegan. Kemas kini pelayar atau buka pautan dalam pelayar sistem.",
-        "adapter": "Pelayar tidak menemui penyesuai WebGPU yang boleh digunakan. Tutup tab 3D lain. Pratonton tidak boleh dijalankan jika pemacu atau dasar pelayar menyekat WebGPU.",
+        "adapter": "Pelayar tidak menemui penyesuai WebGPU yang boleh digunakan. Tutup tab 3D lain.",
         "browser": "Gunakan {browser} {version} atau versi lebih baharu pada peranti yang menyokong ciri teras WebGPU.",
-        "compatibility": "Hanya mod keserasian WebGPU tersedia. Pratonton 3D memerlukan ciri teras WebGPU. Cuba GPU atau peranti lain.",
+        "compatibility": "Hanya mod keserasian WebGPU tersedia. Cuba peranti yang menyokong ciri teras WebGPU atau WebGL2.",
         "device": "Pelayar mengesan GPU tetapi tidak dapat memulakan peranti WebGPU. Mulakan semula pelayar dan kemas kini pemacu grafik. Jika terdapat beberapa GPU, pilih GPU lain untuk pelayar dalam tetapan grafik sistem.",
         "removed": "Windows terputus sambungan dengan GPU sebelum pemaparan bermula. Tutup pelayar sepenuhnya, buka semula dan kemas kini pemacu grafik. Jika terdapat beberapa GPU, pilih GPU lain untuk pelayar dalam tetapan grafik Windows.",
-        "renderer": "Pemaparan WebGPU terhenti. Kemas kini pelayar, sistem dan pemacu grafik. Jika peranti tidak bertindak balas, tutup tab ini dan elakkan percubaan berulang.",
-        "acceleration": "Hidupkan pecutan grafik di {settings}, mulakan semula pelayar dan semak status WebGPU di {diagnostics}."
+        "renderer": "Pemaparan {backend} terhenti. Kemas kini pelayar, sistem dan pemacu grafik. Jika peranti tidak bertindak balas, tutup tab ini dan elakkan percubaan berulang.",
+        "acceleration": "Hidupkan pecutan grafik di {settings}, mulakan semula pelayar dan semak status {backend} di {diagnostics}."
       },
       "title": "Pratonton 3D tidak dapat dibuka",
       "retry": "Cuba lagi",

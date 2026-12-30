@@ -11,6 +11,7 @@ import 'core-js/stable/map/get-or-insert-computed.js';
 import 'core-js/stable/map/group-by.js';
 import 'core-js/stable/promise/with-resolvers.js';
 import 'core-js/stable/set/is-subset-of.js';
+import 'core-js/stable/typed-array/from-base64.js';
 import 'core-js/stable/weak-map/get-or-insert-computed.js';
 
 ensureStreamIteration();

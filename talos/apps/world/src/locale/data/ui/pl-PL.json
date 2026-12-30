@@ -3,15 +3,16 @@
     "failure": {
       "help": {
         "insecure": "Otwórz stronę przez HTTPS. WebGPU wymaga bezpiecznego połączenia.",
-        "api": "Ta przeglądarka nie udostępnia WebGPU. Sam WebGL nie wystarczy do wyświetlenia podglądu 3D. Zaktualizuj przeglądarkę i system operacyjny.",
+        "api": "Nie udało się uruchomić podglądu ani z WebGPU, ani z WebGL2. Zaktualizuj przeglądarkę i system lub wypróbuj inne urządzenie.",
+        "webgl": "Nie udało się uruchomić WebGL2. Sprawdź połączenie, zamknij pozostałe karty z grafiką 3D i spróbuj ponownie.",
         "runtime": "Brak funkcji potrzebnych do odczytu lub dekodowania scen. Zaktualizuj przeglądarkę lub otwórz link w przeglądarce systemowej.",
-        "adapter": "Nie znaleziono dostępnego adaptera WebGPU. Zamknij inne karty z grafiką 3D. Podgląd nie działa, gdy sterownik lub zasady przeglądarki blokują WebGPU.",
+        "adapter": "Przeglądarka nie znalazła dostępnego adaptera WebGPU. Zamknij pozostałe karty z grafiką 3D.",
         "browser": "Użyj przeglądarki {browser} {version} lub nowszej na urządzeniu z obsługą podstawowych funkcji WebGPU.",
-        "compatibility": "Dostępny jest tylko tryb zgodności WebGPU. Podgląd 3D wymaga podstawowych funkcji WebGPU. Spróbuj użyć innej karty graficznej lub innego urządzenia.",
+        "compatibility": "Dostępny jest tylko tryb zgodności WebGPU. Wypróbuj urządzenie obsługujące podstawowe funkcje WebGPU lub WebGL2.",
         "device": "Przeglądarka wykryła kartę graficzną, ale nie uruchomiła urządzenia WebGPU. Uruchom ponownie przeglądarkę i zaktualizuj sterownik graficzny. Jeśli masz kilka kart, wybierz inną dla przeglądarki w ustawieniach grafiki systemu.",
         "removed": "System Windows utracił połączenie z kartą graficzną przed rozpoczęciem renderowania. Całkowicie zamknij przeglądarkę, uruchom ją ponownie i zaktualizuj sterownik graficzny. Jeśli masz kilka kart graficznych, wybierz inną dla przeglądarki w ustawieniach grafiki systemu Windows.",
-        "renderer": "Renderowanie WebGPU zostało zatrzymane. Zaktualizuj przeglądarkę, system i sterownik graficzny. Jeśli urządzenie się zawiesiło, zamknij tę kartę i unikaj kolejnych prób.",
-        "acceleration": "Włącz akcelerację grafiki w {settings}, uruchom ponownie przeglądarkę i sprawdź stan WebGPU w {diagnostics}."
+        "renderer": "Renderowanie {backend} zostało zatrzymane. Zaktualizuj przeglądarkę, system i sterownik graficzny. Jeśli urządzenie się zawiesiło, zamknij tę kartę i unikaj kolejnych prób.",
+        "acceleration": "Włącz akcelerację grafiki w {settings}, uruchom ponownie przeglądarkę i sprawdź stan {backend} w {diagnostics}."
       },
       "title": "Nie można otworzyć podglądu 3D",
       "retry": "Spróbuj ponownie",

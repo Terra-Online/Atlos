@@ -15,6 +15,19 @@ import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { getDeployChannel, joinCdnPath } from '../../scripts/release-channel.js';
 
+// TypeGPU and the shared viewer use the WebGPU descriptor bit flags even
+// when navigator.gpu is absent. Inline those constants in this bundle only.
+const flags = {
+    GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
+    GPUBufferUsage: { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32,
+        UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 },
+    GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16, TRANSIENT_ATTACHMENT: 32 },
+    GPUColorWrite: { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 },
+    GPUMapMode: { READ: 1, WRITE: 2 },
+};
+const graphicsFlags = Object.fromEntries(Object.entries(flags).flatMap(([group, values]) =>
+    Object.entries(values).map(([name, value]) => [group + '.' + name, String(value)])));
+
 // Share the main build's tile revisions without shipping its search index.
 function tileVersions(raw: string): string {
     const revisions: unknown = JSON.parse(raw);
@@ -68,6 +81,10 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             rollupOptions: { output: { manualChunks } },
         },
         envDir: root,
+        // Vite's dev client assigns top-level defines to window. Use the
+        // transform instead so native read-only GPU constants stay untouched.
+        esbuild: { define: graphicsFlags },
+        optimizeDeps: { esbuildOptions: { define: graphicsFlags } },
         plugins: [
             programs ? shaderPrograms(root, mode, programs) : false,
             typegpu(),
@@ -165,6 +182,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             dedupe: ['react', 'react-dom'],
         },
         define: {
+            ...(building && graphicsFlags),
             __WORLD_EDITIONS__: env.WORLD_EDITIONS || '[]',
             __WORLD_BADGE__: JSON.stringify(await bakeWatermark(
                 resolve(import.meta.dirname, 'src/assets/downloads/beta.svg'),
