@@ -55,12 +55,16 @@ A(W,\theta,I,q;B_{\mathrm{on}})\to ((t_j,\pi_j))_{j=1}^m.
 $$
 
 The public catalog $C$ includes potential starts and known collectible locations.
-Freeze the index before revealing the selected target, unlocks, start costs,
-initial state and scenario conditions. Reveal only the current request. Future
-requests, hidden generation seeds and reference plans remain private.
+Preparation may store any data derived from $W,\theta,C$, including complete
+routes. Declare what the index stores and how search uses it. Account for the
+entire index in preparation and storage costs.
 
-Declare the contents and use of the index. Do not precompute a table of complete
-request answers or replay a cache of completed queries.
+Freeze the index before revealing the selected target, actual unlocks, start
+costs, initial state and scenario conditions. Reveal only the current request.
+Solvers must not access hidden benchmark data, future requests, private seeds
+or reference plans, or carry query answers between independent trials.
+Every delivered plan must satisfy the live request under the same deadline
+and replay rules, regardless of how it was obtained.
 
 ### Delivery and scoring
 
