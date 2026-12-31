@@ -12,8 +12,20 @@ import { gridTiles, tileKey, manifestName, collisionName, groundName } from '#@/
 import { gameModule, run } from '#@/src/tool.ts';
 
 export const profiles = {
-  map01: { states: [0, 1, 4, 5, 8, 11], models: 3327, static: 102, moving: 110 },
-  map02: { states: [0, 2, 4, 7, 9, 10], models: 4605, static: 245, moving: 164 },
+  map01: {
+    navigationMask: 1177,
+    states: [0, 1, 4, 5, 8, 11],
+    models: 3327,
+    static: 102,
+    moving: 110,
+  },
+  map02: {
+    navigationMask: 842,
+    states: [0, 2, 4, 7, 9, 10],
+    models: 4605,
+    static: 245,
+    moving: 164,
+  },
 };
 export type Scene = keyof typeof profiles;
 interface Context {
@@ -108,9 +120,10 @@ async function navigation(
       walls: unknown,
       request: unknown,
       settings: { movement: Movement },
-    ) => Navigation;
+    ) => Navigation & { navigationState: unknown; assets: string[] };
   } = await import(gameModule(tool, 'game/ground-data'));
-  const mask = profiles[scene].states.reduce((m, s) => (s ? m | (1 << (s - 1)) : m), 0);
+  // Quest progression selects navigation variants independently of collision scene states.
+  const mask = profiles[scene].navigationMask;
   const navigationState = Object.fromEntries(
     Array.from({ length: 8 }, (_, i) => ['bucket' + i, i === 0 ? String(mask) : '0']),
   );
@@ -131,6 +144,8 @@ async function navigation(
     },
     { movement },
   );
+  if (!isDeepStrictEqual(ground.navigationState, navigationState) || !ground.assets.length)
+    throw Error('Invalid terminal navigation selection for ' + scene);
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   for (const surface of ground.surfaces)
     for (const [x, , z] of surface.vertices) {

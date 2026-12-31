@@ -61,7 +61,9 @@ export async function extractor(recipe: Awaited<ReturnType<typeof toolRecipe>>) 
   if (receipt.sourceDigest !== (await tools.sourceDigest(dir)))
     throw new Error('Changed extractor at ' + dir + '; remove it and prepare again');
   for (const [name, target] of Object.entries(links)) {
-    if ((await realpath(join(dir, 'node_modules', name))) !== resolve(dir, target))
+    if (
+      (await realpath(join(dir, 'node_modules', name))) !== (await realpath(resolve(dir, target)))
+    )
       throw new Error('Unexpected extractor dependency: ' + name);
   }
   return join(dir, 'apps/noclip/packer/src');

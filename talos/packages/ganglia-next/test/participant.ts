@@ -21,6 +21,7 @@ export default {
           partial('no origin');
           return;
         }
+        if (query.goal[0] === 5) return { failure: 'error' as const, reason: 'invalid district' };
         if (query.goal[0] === 4) throw new MissingBlock('damaged terrain');
         const plan = {
           start: origin.id,

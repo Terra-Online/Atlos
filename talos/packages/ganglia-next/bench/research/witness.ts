@@ -133,7 +133,7 @@ export async function generateWitnesses(
         id,
         query,
         group: {
-          ...stratum(p, query.goal, 'open-world', 'unknown'),
+          ...stratum(p, query.goal, 'unknown'),
           terrain: source.group.terrain,
           sample: kind,
           actions: plan.actions.map((a) => a.mode).join('/'),

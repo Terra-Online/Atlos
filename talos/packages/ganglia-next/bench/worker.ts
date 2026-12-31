@@ -59,7 +59,7 @@ async function handle(cmd: Command) {
       send({
         type: 'done',
         id,
-        outcome: { reason: 'input-unavailable: ' + e.message },
+        outcome: { failure: 'input-unavailable', reason: e.message },
         usage: usage(),
       });
     else throw e;

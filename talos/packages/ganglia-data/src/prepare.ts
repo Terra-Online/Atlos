@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, open, writeFile } from 'node:fs/promises';
+import { readFile, open, writeFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -12,7 +12,7 @@ import {
   checksum,
   directory,
   GiB,
-  id,
+  fingerprint,
   inspect,
   lease,
   plan,
@@ -92,6 +92,7 @@ async function resolve(request: Request) {
     kind: 'physics',
     inputs: {
       ...inputs,
+      navigationMask: profiles[scene].navigationMask,
       states: profiles[scene].states,
       build: await files(
         'src/facts.ts',
@@ -135,8 +136,6 @@ export async function prepare(request: Request) {
   try {
     const { scene, client, tool, catalog, physics } = await resolve(request);
     const steps = await Promise.all([plan(root, catalog), plan(root, physics)]);
-    const extra = steps.reduce((n, x) => n + x.additionalBytes, 0);
-    if (extra) await checkSpace(root, extra);
     let decoder: string | undefined;
     async function checkedTool() {
       if (!decoder) {
@@ -148,9 +147,12 @@ export async function prepare(request: Request) {
     // A shared read lease already protects hits, even during another map build.
     const a = steps[0].hit
       ? steps[0]
-      : await build(root, catalog, async (dir) =>
-          extractCatalog(await checkedTool(), client, scene, dir),
-        );
+      : await build(root, catalog, async (dir) => {
+          // Only the producer reserves space. A waiter may find the result
+          // published after another process has already consumed that space.
+          await checkSpace(root, catalog.budget + (await plan(root, physics)).additionalBytes);
+          await extractCatalog(await checkedTool(), client, scene, dir);
+        });
     const b = steps[1].hit
       ? steps[1]
       : await build(root, physics, async (dir) => {
@@ -160,10 +162,25 @@ export async function prepare(request: Request) {
     await unchanged(client);
     async function ref(item: typeof a) {
       const r = await inspect(item.directory, item.key, request.deep);
-      if (request.pin) await writeFile(join(await directory(join(root, 'pins')), item.key), '');
+      if (request.pin) {
+        const path = join(await directory(join(root, 'pins')), item.key);
+        try {
+          await writeFile(path, '', { flag: 'wx' });
+        } catch (error) {
+          if (
+            !(
+              error instanceof Error &&
+              'code' in error &&
+              error.code === 'EEXIST' &&
+              (await lstat(path)).isFile()
+            )
+          )
+            throw error;
+        }
+      }
       return {
         key: item.key,
-        content: id(r),
+        content: fingerprint(r),
         directory: item.directory,
         bytes: r.files.reduce((n, f) => n + f.size, 0),
       };
@@ -179,7 +196,7 @@ export async function prepare(request: Request) {
         scene,
         extractor: tool.identity,
         elapsedMs: performance.now() - started,
-        additionalBytes: extra,
+        additionalBytes: a.additionalBytes + b.additionalBytes,
         peakProcessBytes: process.resourceUsage().maxRSS * 1024,
         stages: [a, b].map((x) => ({
           kind: x.kind,

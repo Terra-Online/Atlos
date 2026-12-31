@@ -18,16 +18,11 @@ type Terrain = Endpoint['terrain'] | 'mixed' | 'layered' | 'unknown';
 const region = ([x, , z]: Vec3) =>
   tileKey({ x: Math.floor(x / (8 * physicalTileSpan)), z: Math.floor(z / (8 * physicalTileSpan)) });
 
-export function stratum(
-  from: Vec3,
-  to: Vec3,
-  sample: 'long-range' | 'open-world',
-  terrain: Terrain,
-) {
+export function stratum(from: Vec3, to: Vec3, terrain: Terrain) {
   const horizontal = Math.hypot(to[0] - from[0], to[2] - from[2]);
   const rise = to[1] - from[1];
   return {
-    sample,
+    sample: 'open-world',
     horizontal,
     rise,
     distance: horizontal < 50 ? 'local' : horizontal < 500 ? 'regional' : 'long',
@@ -125,7 +120,7 @@ export async function buildNavigation(world: World, seed = 'navigation') {
   for (const [i, a] of points.entries()) {
     for (const b of points.slice(i + 1)) {
       const terrain = a.terrain === b.terrain ? a.terrain : 'mixed';
-      const s = stratum(a.position, b.position, 'open-world', terrain);
+      const s = stratum(a.position, b.position, terrain);
       const key = [s.fromRegion, s.toRegion, s.distance, s.relief, terrain].join('/');
       if (selected.has(key)) continue;
       selected.add(key);
@@ -142,7 +137,7 @@ export async function buildNavigation(world: World, seed = 'navigation') {
             goal: to.position,
           },
         });
-        strata[id] = stratum(from.position, to.position, 'open-world', terrain);
+        strata[id] = stratum(from.position, to.position, terrain);
       }
     }
   }

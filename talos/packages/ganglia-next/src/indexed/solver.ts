@@ -156,7 +156,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       unsupported: string | undefined,
       executionError: string | undefined;
     let motionFailure: Exclude<Execution, { status: 'valid' }> | undefined;
-    const result = (reason?: string): Outcome => {
+    const result = (reason?: string, failure?: Outcome['failure']): Outcome => {
       const { refinement, failures, ordinaryPath, ...counts } = stats;
       const diagnostics: NonNullable<Outcome['diagnostics']> = {
         ...counts,
@@ -179,7 +179,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       }
       for (const [key, n] of Object.entries(failures)) diagnostics['failure/' + key] = n;
       if (!best && stats.terminals && stats.attached === 0) partial('goal-side attachment only');
-      return { reason, diagnostics };
+      return { reason, diagnostics, failure };
     };
     let best: Offer | undefined;
     const tried = new Set<string>();
@@ -275,7 +275,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       }
       const destination = tileKey(districtAt(query.goal));
       if (!index.manifest.regions.some((r) => tileKey(r) === destination))
-        return result('input-unavailable: goal district');
+        return result('input-unavailable: goal district', 'input-unavailable');
       // A changed projection range or interaction needs a fresh physical
       // attachment even when the position or the arrival ID is familiar.
       const points = query.starts.flatMap((s) => {
@@ -342,7 +342,11 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
               const reason = absent
                 ? 'input-unavailable: missing district '
                 : 'input-invalid: invalid district ';
-              if (!best) return result(reason + key + ' (' + String(error) + ')');
+              if (!best)
+                return result(
+                  reason + key + ' (' + String(error) + ')',
+                  absent ? 'input-unavailable' : 'error',
+                );
               truncated = true;
               stats.failures[reason + key] = 1;
               break;
@@ -475,17 +479,17 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         if (!executionError) best = await refine(best);
         return result();
       }
-      if (executionError) return result('execution-error: ' + executionError);
+      if (executionError) return result('execution-error: ' + executionError, 'error');
       if (cacheLimit) return result('regional-cache-limit');
-      if (missing) return result('input-unavailable: ' + missing);
-      if (unsupported) return result('unsupported-setup: ' + unsupported);
+      if (missing) return result('input-unavailable: ' + missing, 'input-unavailable');
+      if (unsupported) return result('unsupported-setup: ' + unsupported, 'unsupported');
       if (!stats.attached && (omittedStart || loaded < order.length)) {
         truncated = true;
         return result('regional-coverage-limit');
       }
-      if (!keys.length) return result('input-unavailable: empty coverage');
+      if (!keys.length) return result('input-unavailable: empty coverage', 'input-unavailable');
       if (!stats.attached && stats.missingStarts === stats.available)
-        return result('input-unavailable: no covered start');
+        return result('input-unavailable: no covered start', 'input-unavailable');
       if (!stats.attached) return result('start-attachment');
       if (!stats.terminals) return result('goal-attachment');
       if (stats.attempts) return result('route-execution');

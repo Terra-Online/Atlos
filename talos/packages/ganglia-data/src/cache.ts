@@ -18,7 +18,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 
 export const GiB = 1024 ** 3;
-export function id(input: unknown) {
+export function fingerprint(input: unknown) {
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 export async function checksum(path: string) {
@@ -31,6 +31,8 @@ export async function directory(path: string) {
   if (!(await lstat(path)).isDirectory()) throw Error('Unsafe storage directory ' + path);
   return path;
 }
+
+class InUse extends Error {}
 
 // SQLite's rollback-journal locks are process scoped and released on crash.
 // Readers share the database. BEGIN IMMEDIATE reserves the single writer
@@ -54,7 +56,7 @@ export async function lease(root: string, mode: 'read' | 'write' | 'clean' = 're
         if (!(error instanceof Error && 'errcode' in error && error.errcode === 5)) throw error;
         if (db.isTransaction) db.exec('ROLLBACK');
         if (mode === 'clean')
-          throw Error('Cache in use. Stop active builds or benchmarks before cleaning.');
+          throw new InUse('Cache in use. Stop active builds or benchmarks before cleaning.');
         await pause(200);
       }
     }
@@ -85,7 +87,7 @@ const record = z.object({
 });
 export type Receipt = z.infer<typeof record>;
 function key({ kind, inputs }: Pick<Stage, 'kind' | 'inputs'>) {
-  return id({ kind, inputs });
+  return fingerprint({ kind, inputs });
 }
 
 async function readReceipt(dir: string, expected: string) {
@@ -193,65 +195,145 @@ async function treeBytes(dir: string) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const file = join(dir, entry.name);
     if (entry.isDirectory()) bytes += await treeBytes(file);
-    else if (entry.isFile()) bytes += (await lstat(file)).size;
+    else if (entry.isFile()) {
+      const s = await lstat(file);
+      // The split ZIP central directory is a sparse file, not a full archive.
+      bytes += Math.min(s.size, s.blocks * 512);
+    }
   }
   return bytes;
 }
 
-export async function inventory(root: string, exclusive = false) {
-  const objects = await directory(join(await directory(root), 'objects'));
-  const items = [];
-  for (const entry of await readdir(objects, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const ref = entry.name;
-    const dir = join(objects, ref);
-    if (/^\.partial-[\w-]+$/.test(ref)) {
-      const marker = join(dir, '.building');
-      if (
-        existsSync(marker) &&
-        (await lstat(marker)).isFile() &&
-        hash.safeParse(await readFile(marker, 'utf8')).success
+export async function rangeCache(root: string, digest: string) {
+  const cache = await directory(join(root, 'ranges'));
+  const dir = join(cache, hash.parse(digest));
+  const marker = join(dir, '.managed');
+  if (!existsSync(dir)) {
+    await mkdir(dir, { mode: 0o700 });
+    await writeFile(marker, digest, { flag: 'wx' });
+  } else if (
+    !(await lstat(dir)).isDirectory() ||
+    !(await lstat(marker)).isFile() ||
+    (await readFile(marker, 'utf8')) !== digest
+  ) {
+    throw Error('Unmanaged download cache');
+  }
+  return cache;
+}
+
+interface Entry {
+  key: string;
+  directory: string;
+  kind: string;
+  bytes: number;
+  inputs?: Stage['inputs'];
+  protectedBy?: string;
+}
+
+async function describe(
+  dir: string,
+  entry: string,
+  area: 'objects' | 'ranges',
+  exclusive: boolean,
+): Promise<Entry> {
+  const base = { directory: dir, key: entry };
+  const unknown = {
+    ...base,
+    kind: 'unverified',
+    bytes: 0,
+    protectedBy: 'Unverified ownership or unmanaged files',
+  };
+  if (area === 'ranges') {
+    const marker = join(dir, '.managed');
+    if (!(await lstat(marker)).isFile() || (await readFile(marker, 'utf8')) !== entry)
+      return unknown;
+    const names = await readdir(dir, { withFileTypes: true });
+    if (
+      names.some(
+        (f) => !f.isFile() || !/^(?:\.managed|index-\d+-\d+\.zip|\d+-\d+-\d+)$/.test(f.name),
       )
+    )
+      return unknown;
+    return { ...base, kind: 'download', bytes: await treeBytes(dir) };
+  }
+  if (entry.startsWith('.partial-')) {
+    if (!exclusive)
+      return { ...base, kind: 'staging', bytes: 0, protectedBy: 'Preparation may still be active' };
+    const marker = join(dir, '.building');
+    if (!(await lstat(marker)).isFile() || !hash.safeParse(await readFile(marker, 'utf8')).success)
+      return unknown;
+    return { ...base, kind: 'interrupted', bytes: await treeBytes(dir) };
+  }
+  // A damaged payload remains reclaimable when the receipt still proves ownership.
+  const r = await readReceipt(dir, entry);
+  const names = new Set(r.files.map((f) => f.name));
+  const entries = await readdir(dir, { withFileTypes: true });
+  if (entries.some((f) => !f.isFile() || (f.name !== 'receipt.json' && !names.has(f.name))))
+    return unknown;
+  return {
+    ...base,
+    kind: r.kind,
+    inputs: r.inputs,
+    bytes: await treeBytes(dir),
+    protectedBy: existsSync(join(dir, '../../pins', entry)) ? 'Pinned snapshot' : undefined,
+  };
+}
+
+export async function inventory(root: string, exclusive = false) {
+  await directory(root);
+  const items: Entry[] = [];
+  for (const area of ['objects', 'ranges'] as const) {
+    const base = join(root, area);
+    if (!existsSync(base)) continue;
+    if (!(await lstat(base)).isDirectory()) throw Error('Unsafe storage directory ' + base);
+    for (const entry of await readdir(base, { withFileTypes: true })) {
+      const key = entry.name;
+      if (
+        !entry.isDirectory() ||
+        (!hash.safeParse(key).success && !(area === 'objects' && /^\.partial-[\w-]+$/.test(key)))
+      )
+        continue;
+      const dir = join(base, key);
+      try {
+        items.push(await describe(dir, key, area, exclusive));
+      } catch {
         items.push({
-          key: ref,
-          kind: exclusive ? 'interrupted' : 'staging',
-          bytes: exclusive ? await treeBytes(dir) : 0,
-          pinned: !exclusive,
+          directory: dir,
+          key,
+          kind: 'unverified',
+          bytes: 0,
+          protectedBy: 'Receipt unavailable',
         });
-      continue;
-    }
-    if (!hash.safeParse(ref).success) continue;
-    try {
-      // A damaged payload remains reclaimable when the receipt still proves
-      // ownership. Never infer ownership from a directory name alone.
-      const r = await readReceipt(dir, ref);
-      const names = new Set(r.files.map((f) => f.name));
-      const entries = await readdir(dir, { withFileTypes: true });
-      if (entries.some((f) => !f.isFile() || (f.name !== 'receipt.json' && !names.has(f.name))))
-        throw Error('Unmanaged content');
-      items.push({
-        key: ref,
-        kind: r.kind,
-        inputs: r.inputs,
-        bytes: await treeBytes(dir),
-        pinned: existsSync(join(root, 'pins', ref)),
-      });
-    } catch {
-      items.push({ key: ref, kind: 'unverified', bytes: 0, pinned: true });
+      }
     }
   }
   return items;
 }
 
 export async function clean(root: string, apply: boolean, key?: string) {
-  const unlock = await lease(root, 'clean');
+  let busy = false,
+    unlock;
   try {
-    const items = (await inventory(root, true)).filter(
-      (i) => !i.pinned && (key === undefined || key === i.key),
-    );
-    if (apply)
-      for (const item of items) await rm(join(root, 'objects', item.key), { recursive: true });
-    return items;
+    unlock = await lease(root, 'clean');
+  } catch (e) {
+    if (apply || !(e instanceof InUse)) throw e;
+    busy = true;
+    unlock = await lease(root);
+  }
+  try {
+    const objects: Entry[] = [],
+      protectedItems: Entry[] = [];
+    for (const item of await inventory(root, !busy)) {
+      if (key !== undefined && item.key !== key) continue;
+      if (busy) item.protectedBy ??= 'Active readers or preparation';
+      if (item.kind === 'download' && !key)
+        item.protectedBy ??=
+          'Resume data. Select --key explicitly to discard it and download again.';
+      if (item.protectedBy) protectedItems.push(item);
+      else objects.push(item);
+    }
+    if (apply) for (const item of objects) await rm(item.directory, { recursive: true });
+    return { objects, protectedItems };
   } finally {
     unlock();
   }

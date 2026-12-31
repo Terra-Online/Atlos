@@ -2,11 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { inspect, id, lease } from '#@/src/cache.ts';
+import { inspect, fingerprint, lease } from '#@/src/cache.ts';
 import type { gameplayCatalog } from '#@/src/catalog.ts';
 import type { Facts } from '#@/src/facts.ts';
 import type { Wall } from '#@/src/geometry.ts';
-import { openSceneLoader, type Window } from '#@/src/loader.ts';
+import { MissingBlock, openSceneLoader, type Window } from '#@/src/loader.ts';
 import type { PhysicalInput } from '#@/src/physical.ts';
 import type { Snapshot } from '#@/src/prepare.ts';
 import {
@@ -45,7 +45,7 @@ async function managed(snapshot: Snapshot) {
     parts.push([r.inputs.client, r.inputs.extractor]);
     if (
       r.kind !== kind ||
-      id(r) !== ref.content ||
+      fingerprint(r) !== ref.content ||
       r.inputs.scene !== scene ||
       !isDeepStrictEqual(source, r.inputs.source)
     )
@@ -90,8 +90,8 @@ export async function openWorld(map: MapOptions) {
     }
     const span = settings.cellSize * settings.tileCells;
     const contains = (t: Tile) => Object.hasOwn(tiles, tileKey(t));
-    const inputs = { scene, source, manifest: loader.digest, facts: id(facts) };
-    const binding = id(inputs);
+    const inputs = { scene, source, manifest: loader.digest, facts: fingerprint(facts) };
+    const binding = fingerprint(inputs);
     async function withWindow<T>(
       window: Window,
       use: (snapshot: PhysicalInput) => T | Promise<T>,
@@ -105,17 +105,11 @@ export async function openWorld(map: MapOptions) {
       const requested = window.tiles?.length ? window.tiles : gridTiles(window, span);
       if (requested.length > 512) throw new WindowLimit('Window exceeds tile limit');
       const loaded = requested.filter(contains);
-      if (!loaded.length) {
-        if (empty) return empty();
-        throw new WindowLimit('No source tiles in requested window');
-      }
+      if (!loaded.length) throw new MissingBlock('Outside physical coverage');
       const region = loader.describe({ ...window, tiles: loaded });
       return loader
         .withWindow({ ...region.bounds, tiles: region.tiles }, signal, async (raw) => {
-          if (!raw.collision.indices.length) {
-            if (empty) return empty();
-            throw new WindowLimit('No collision geometry in physical window');
-          }
+          if (!raw.collision.indices.length && empty) return empty();
           const build = { ...settings, bounds: region.bounds, tiles: region.tiles };
           const identity = { scene, source, selection, coverage: raw.collision.coverage };
           const constraints = [...raw.collision.walls, ...options.walls, ...walls];

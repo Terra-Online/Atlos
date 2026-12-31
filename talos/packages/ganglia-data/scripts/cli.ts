@@ -67,11 +67,12 @@ async function main() {
     Object.keys(v).every((k) => ['key', 'apply', 'dry-run'].includes(k))
   ) {
     const before = await available(await directory(root));
-    const objects = await clean(root, !!v.apply, v.key);
+    const { objects, protectedItems } = await clean(root, !!v.apply, v.key);
     return {
       root,
       applied: !!v.apply,
       objects,
+      protectedItems,
       estimatedBytes: objects.reduce((sum, i) => sum + i.bytes, 0),
       freeChange: (await available(root)) - before,
     };

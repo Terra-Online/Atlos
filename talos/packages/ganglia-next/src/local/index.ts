@@ -67,6 +67,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
       if (performance.now() >= deadline) throw new Deadline();
     }
     let failure = 'frontier exhausted';
+    let unavailable: string | undefined;
     const attempted = new Set<string>();
     const prefixes = new Map<string, Plan>();
     try {
@@ -86,7 +87,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
               (i) => start.position[i * 2] < bounds.min[i] || start.position[i * 2] > bounds.max[i],
             )
           ) {
-            failure = 'outside-coverage';
+            unavailable = 'outside-coverage';
             continue;
           }
           const window = corridor(start.position, goal, world.span, pad, config.maxTiles);
@@ -155,7 +156,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
           } catch (e) {
             if (!(e instanceof WindowLimit)) throw e;
             stats.missing++;
-            failure = e.message;
+            unavailable = e.message;
           }
         }
         if (best) break;
@@ -168,7 +169,8 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
     if (!best && prefixes.size) partial('reachable prefix');
     const { residentBytes, peakReservedBytes, readBytes } = world.stats();
     return {
-      reason: best ? undefined : failure,
+      failure: !best && unavailable ? 'input-unavailable' : undefined,
+      reason: best ? undefined : (unavailable ?? failure),
       diagnostics: {
         ...stats,
         backend: config.backend,

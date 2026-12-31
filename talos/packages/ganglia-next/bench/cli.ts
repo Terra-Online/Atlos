@@ -242,6 +242,7 @@ try {
         unavailable: report.rows.filter(
           (t) => t.status === 'unavailable' || t.status === 'input-unavailable',
         ).length,
+        unsupported: trials.filter((t) => t.status === 'unsupported').length,
         valid: trials.filter((t) => t.best).length,
         errors: report.rows.filter((t) => t.status === 'error' || t.status === 'preparation-failed')
           .length,

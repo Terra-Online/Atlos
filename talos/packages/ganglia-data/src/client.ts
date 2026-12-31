@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { directory, checksum, id, lease } from '#@/src/cache.ts';
+import { directory, checksum, fingerprint, lease } from '#@/src/cache.ts';
 import { extractor, gameModule, pkg, toolRecipe } from '#@/src/tool.ts';
 
 export const home = () => resolve(process.env.GANGLIA_HOME || join(pkg, '../../../.local/ganglia'));
@@ -64,7 +64,7 @@ async function inputs(file: string, deep: boolean) {
     ]);
     if (deep) content.push([name, String(s.size), await checksum(path)]);
   }
-  return { stamp: id(stamps), digest: id(content) };
+  return { stamp: fingerprint(stamps), digest: fingerprint(content) };
 }
 
 export async function register(root: string, version: string, file: string) {
@@ -90,7 +90,7 @@ export async function register(root: string, version: string, file: string) {
   const info = await inputs(config, true);
   if (initial.stamp !== info.stamp)
     throw Error('Client changed during registration. Run pnpm client add again.');
-  const identity = id(['PC', build, info.digest]);
+  const identity = fingerprint(['PC', build, info.digest]);
   const value = client.parse({
     version,
     platform: 'PC',

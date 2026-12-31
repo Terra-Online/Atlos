@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
-import { inspect, build, clean, lease, plan } from '#@/src/cache.ts';
+import { rangeCache, inspect, build, clean, lease, plan } from '#@/src/cache.ts';
 
 test('a failed preparation publishes nothing, existing snapshots survive and live readers exclude cleanup', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ganglia-cache-'));
@@ -26,13 +26,16 @@ test('a failed preparation publishes nothing, existing snapshots survive and liv
   const release = await lease(root);
   try {
     await assert.rejects(clean(root, true), /in use/);
+    const during = await clean(root, false);
+    assert.equal(during.objects.length, 0);
+    assert.match(during.protectedItems[0].protectedBy ?? '', /Active/);
   } finally {
     release();
   }
   await symlink(first.directory, join(root, 'objects', 'f'.repeat(64)));
-  assert.equal((await clean(root, false)).length, 1);
+  assert.equal((await clean(root, false)).objects.length, 1);
   assert.equal(await readFile(join(first.directory, 'facts'), 'utf8'), 'first');
-  assert.equal((await clean(root, true)).length, 1);
+  assert.equal((await clean(root, true)).objects.length, 1);
   assert.equal((await plan(root, step)).hit, false);
 });
 
@@ -69,13 +72,13 @@ test('two processes publish one snapshot and cleanup respects pins and foreign f
   await mkdir(join(root, 'pins'));
   await writeFile(join(root, 'pins', item.key), '');
   await writeFile(join(other.directory, 'private'), 'keep');
-  assert.deepEqual(await clean(root, true), []);
+  assert.equal((await clean(root, true)).objects.length, 0);
   await inspect(item.directory, item.key, true);
   await writeFile(join(other.directory, 'ground.bin'), 'error');
   await assert.rejects(inspect(other.directory, other.key, true), /Damaged/);
   await rm(join(other.directory, 'private'));
   await writeFile(join(other.directory, 'ground.bin'), '');
-  assert.equal((await clean(root, true, other.key)).length, 1);
+  assert.equal((await clean(root, true, other.key)).objects.length, 1);
   await inspect(item.directory, item.key, true);
   await assert.rejects(
     build(
@@ -85,4 +88,21 @@ test('two processes publish one snapshot and cleanup respects pins and foreign f
     ),
     /Insufficient/,
   );
+});
+
+test('only an explicit download selection reclaims owned ranges', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ganglia-ranges-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const key = 'b'.repeat(64);
+  const ranges = await rangeCache(root, key);
+  await writeFile(join(ranges, key, '0-32-10'), '0123456789');
+  const plan = await clean(root, true);
+  assert.equal(plan.objects.length, 0);
+  assert.match(plan.protectedItems[0].protectedBy ?? '', /download/);
+  const file = join(ranges, key, 'unmanaged');
+  await writeFile(file, 'private');
+  assert.equal((await clean(root, true, key)).objects.length, 0);
+  await rm(file);
+  assert.equal((await clean(root, true, key)).objects.length, 1);
+  await assert.rejects(readFile(join(ranges, key, '0-32-10')), { code: 'ENOENT' });
 });

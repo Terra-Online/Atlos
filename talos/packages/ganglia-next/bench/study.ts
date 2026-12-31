@@ -171,11 +171,9 @@ try {
       const strata = Map.groupBy(s.tasks, (t) =>
         s.name === 'census'
           ? String(t.group.airborne) + '/' + t.group.band
-          : s.name === 'mechanisms'
-            ? String(t.group.family)
-            : s.name === 'navigation-1000'
-              ? String(t.group.sample)
-              : 'all',
+          : s.name === 'navigation-1000'
+            ? String(t.group.sample)
+            : 'all',
       );
       for (const [key, items] of strata) groups.push({ name: s.name + '/' + key, tasks: items });
     }

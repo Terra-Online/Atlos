@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 
 import { z } from 'zod';
 
-import { checksum, directory, lease, reserve } from '#@/src/cache.ts';
+import { checksum, rangeCache, lease, reserve } from '#@/src/cache.ts';
 import { gameData, register } from '#@/src/client.ts';
 import { pkg } from '#@/src/tool.ts';
 
@@ -64,7 +64,7 @@ export async function install(
   const dest = dirname(await gameData(config));
   const release = await lease(root, 'write');
   try {
-    const cache = await directory(join(root, 'ranges'));
+    const cache = await rangeCache(root, sha256);
     try {
       await promisify(execFile)(
         'python3',
