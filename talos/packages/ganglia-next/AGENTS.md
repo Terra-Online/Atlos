@@ -159,9 +159,14 @@ pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
 pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1
 ```
 
-In the data package, use `pnpm -s status --json` for machine-readable output
-with full build IDs and cache keys.
-`prepare-world --pin` protects a scene from `pnpm clean --apply`. Inspect
+Data commands and the Next research scripts print a terminal summary by
+default. Use `pnpm -s <command> --json` in pipelines. For example,
+`pnpm -s status --json` in the data package includes full build IDs and cache
+keys. Use `--jsonl` with `study` or `probe` to stream individual events.
+Benchmark `--output FILE` saves the full report in either display mode.
+A timeout can follow a valid delivery. Check the replay verdict separately.
+
+In the data package, `prepare-world --pin` protects a scene from `pnpm clean --apply`. Inspect
 `pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
 files. For optional selective installation, use `pnpm client versions --links FILE`
 on a trusted saved launcher response. Only `client install` downloads game files,

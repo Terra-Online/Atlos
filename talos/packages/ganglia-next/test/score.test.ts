@@ -7,6 +7,7 @@ import { adjudicate, checked } from '#@/bench/judge.ts';
 import { freeze, revalidate, stratify } from '#@/bench/reference.ts';
 import { score, compare } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
+import { trial } from '#@/scripts/summary.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { Plan, Vec3 } from '#@/src/kernel/types.ts';
 import { physical } from '#@/test/scene.ts';
@@ -139,6 +140,16 @@ async function series(id: string) {
   };
   return report;
 }
+test('a timeout keeps on-time delivery and replay information in the terminal', async () => {
+  const { rows } = await series('test');
+  const accepted = trial(rows[0]);
+  assert.match(accepted, /First valid\s+100 ms/);
+  assert.match(accepted, /Best delivery\s+500 ms/);
+  assert.match(accepted, /Game time\s+0\.400 s/);
+  assert.match(accepted, /timeout/);
+  assert.doesNotMatch(trial(rows[1]), /VALID|Game time/);
+});
+
 test('deadlines use all requests and a fixed reference denominator, including misses', async () => {
   const { library } = await references();
   const report = await series(library.id);

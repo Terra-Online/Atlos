@@ -9,6 +9,7 @@ type Scenario = { id: string; physical: PhysicalInput; query: RouteQuery; action
 
 const { values } = parseArgs({
   options: {
+    json: { type: 'boolean' },
     seed: { type: 'string', default: '7351' },
     count: { type: 'string', default: '2000' },
   },
@@ -98,4 +99,9 @@ for (let i = 0; i < count; i++) {
     throw error;
   }
 }
-console.log(JSON.stringify({ seed, count, accepted, rejected: count - accepted }));
+const summary = { seed, count, accepted, rejected: count - accepted };
+if (values.json) console.log(JSON.stringify(summary));
+else
+  console.log(
+    `Kernel agreement   ${count} / ${count}   seed ${seed}\nPlans   ${accepted} valid, ${summary.rejected} rejected`,
+  );

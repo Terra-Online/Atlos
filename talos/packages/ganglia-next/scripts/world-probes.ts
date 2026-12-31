@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
 
 import { prepare } from '@opendfieldmap/ganglia-data/prepare';
 
@@ -13,16 +14,28 @@ type Sample = {
   query: RouteQuery;
   actions: Action[];
 };
-const [dataRoot, extractor, file] = process.argv.slice(2);
-if (!file)
-  throw new Error(
-    'Expected --game BUILD or DATA_ROOT EXTRACTOR, followed by the JSON control list',
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    game: { type: 'string' },
+    json: { type: 'boolean' },
+    jsonl: { type: 'boolean' },
+  },
+});
+if (values.json && values.jsonl) throw Error('Choose --json or --jsonl');
+const { game } = values;
+const [dataRoot, extractor] = positionals;
+const file = positionals.at(-1);
+if (!file || positionals.length !== (game === undefined ? 3 : 1))
+  throw Error(
+    'Expected --game BUILD or DATA_ROOT EXTRACTOR followed by a JSON control list [--json | --jsonl]',
   );
+const groups = [];
 const { cases }: { cases: Sample[] } = JSON.parse(await readFile(file, 'utf8'));
 if (!cases.length) throw new Error('No real controls');
 let accepted = 0;
 for (const [scene, items] of Map.groupBy(cases, (c) => c.scene)) {
-  const ready = dataRoot === '--game' ? await prepare({ game: extractor, scene }) : undefined;
+  const ready = game !== undefined ? await prepare({ game, scene }) : undefined;
   const world = await openWorld({
     ...(ready ? { snapshot: ready.snapshot } : { dataRoot, extractor }),
     scene,
@@ -42,17 +55,29 @@ for (const [scene, items] of Map.groupBy(cases, (c) => c.scene)) {
         ),
       );
       accepted += result.filter((x) => x.status === 'valid').length;
-      console.log(
-        JSON.stringify({
-          scene,
-          binding: world.binding,
-          labels,
-          results: result.map((x) => (x.status === 'valid' ? x.cost : x.reason)),
-        }),
-      );
+      const row = {
+        scene,
+        binding: world.binding,
+        labels,
+        results: result.map((x) => (x.status === 'valid' ? x.cost : x.reason)),
+      };
+      if (values.jsonl) console.log(JSON.stringify(row));
+      else if (values.json) groups.push(row);
+      else
+        for (const [i, outcome] of result.entries()) {
+          const verdict =
+            outcome.status === 'valid'
+              ? `valid   ${outcome.cost.toFixed(3)} s`
+              : `${outcome.status}   ${outcome.reason}`;
+          console.log(`${scene}   ${labels[i]}   ${verdict}`);
+        }
     }
   } finally {
     await world.close();
   }
 }
-console.log(JSON.stringify({ accepted, total: cases.length }));
+const total = cases.length;
+if (values.jsonl) console.log(JSON.stringify({ accepted, total }));
+else if (values.json) console.log(JSON.stringify({ groups, accepted, total }));
+else
+  console.log(`\nKernel agreement   ${total} / ${total}     Valid plans   ${accepted} / ${total}`);
