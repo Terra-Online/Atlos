@@ -1,9 +1,8 @@
-import { sha256 } from '@opendfieldmap/ganglia/scene-pack';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
 import { collectionQuery, type Catalog } from '#@/src/catalog.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 export const selection = z.object({
   group: z.enum(['pilot', 'census']).default('pilot'),

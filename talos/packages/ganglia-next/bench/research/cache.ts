@@ -1,11 +1,11 @@
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+
 import { type Environment, run, dispatched } from '#@/bench/experiment.ts';
 import type { Library } from '#@/bench/reference.ts';
 import { shuffle, random } from '#@/bench/research/sample.ts';
 import type { Participant } from '#@/bench/runner.ts';
 import { at, score } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 function adjacent(tasks: Task[]) {
   const pending = tasks.slice();

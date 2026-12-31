@@ -30,7 +30,7 @@
     "study": "node --max-old-space-size=6144 bench/study.ts"
   },
   "dependencies": {
-    "@opendfieldmap/ganglia": "workspace:*",
+    "@opendfieldmap/ganglia-data": "workspace:*",
     "zod": "4.3.6"
   },
   "devDependencies": {

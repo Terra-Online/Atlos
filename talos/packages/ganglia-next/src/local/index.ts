@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 
-import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
 import { chordTiles, windowFor } from '#@/src/data/window.ts';
@@ -9,8 +10,6 @@ import { prepareTypeScript, type Rules, type Vec3, type Plan } from '#@/src/kern
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import { searchWindow, counters, type Incumbent } from '#@/src/local/search.ts';
 import { snapshot, type Adapter, type Online, type Outcome } from '#@/src/solver.ts';
-
-import { distance, vector } from '../../../ganglia/src/model/placement.ts';
 
 const settings = z.strictObject({
   backend: z.enum(['ts', 'rust', 'rust-single']).default('ts'),

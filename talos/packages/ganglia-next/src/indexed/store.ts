@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
 import '#@/src/indexed/native.ts';
-import { sha256, tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { sha256, tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
 import type { World } from '#@/src/data/world.ts';
@@ -56,10 +56,10 @@ export function binding(world: DistrictSource, rules: Rules) {
           './grid.ts',
           './world.ts',
           './store.ts',
-          '../data/world.ts',
+          import.meta.resolve('@opendfieldmap/ganglia-data/world'),
           '../data/window.ts',
           '../kernel/binary.ts',
-          '../../../ganglia/bench/scene-data/loader.ts',
+          import.meta.resolve('@opendfieldmap/ganglia-data/loader'),
         ].map((f) => sha256(readFileSync(new URL(f, import.meta.url)))),
         implementation: nativeLibrary().sha256,
         rules,

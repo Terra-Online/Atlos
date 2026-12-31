@@ -62,6 +62,9 @@ test('failed preparation and uncooperative query remain distinct', async () => {
   );
   const worker = await start(participant, 'load', 5000, 100);
   try {
+    const missing = await worker.query(request(4), 1000);
+    assert.equal(missing.status, 'input-unavailable');
+    assert.match(missing.reason ?? '', /damaged terrain/);
     const stopped = await worker.query(request(3), 100);
     assert.equal(stopped.status, 'timeout');
     assert(stopped.forced && worker.closed);

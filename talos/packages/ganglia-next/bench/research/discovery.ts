@@ -1,10 +1,10 @@
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+
 import type { Environment } from '#@/bench/experiment.ts';
 import { near, nearby, random, shuffle } from '#@/bench/research/sample.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { Action, PhysicalInput, Vec3, Rules } from '#@/src/kernel/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 type Budget = { calls: number } | { ms: number };
 type Scene = { input: PhysicalInput; origin: Vec3; next: () => number };

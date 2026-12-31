@@ -1,4 +1,5 @@
-import { findGoalHit } from '@opendfieldmap/ganglia/model';
+import { findGoalHit } from '@opendfieldmap/ganglia-data/model';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
 
 import type {
   Motion,
@@ -11,8 +12,6 @@ import type {
   Execution,
 } from '#@/src/kernel/index.ts';
 import { ports, makeGraph, goalSites, layoutIdeas, type Placement } from '#@/src/local/terrain.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 export type Incumbent = { cost: number; plan: Plan };
 type Label = Incumbent & { point: Vec3; step?: Checkpoint; priority: number };

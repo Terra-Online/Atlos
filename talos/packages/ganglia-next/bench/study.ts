@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import {
-  environment,
+  experimentInputs,
   run,
   settingsFor,
   type Experiment,
@@ -49,6 +49,7 @@ const registration = z.strictObject({
 });
 const { values: v } = parseArgs({
   options: {
+    game: { type: 'string' },
     config: { type: 'string' },
     scene: { type: 'string' },
     stage: { type: 'string' },
@@ -60,11 +61,11 @@ const { values: v } = parseArgs({
 });
 if (v.help) {
   console.log(`pnpm study --config FILE --scene map01|map02 --stage prepare|freeze|measure|compare|research
- Use GANGLIA_PACK, GANGLIA_TRAVEL, GANGLIA_EXTRACTOR and GANGLIA_RUNS.
+ Set GANGLIA_RUNS and use --game BUILD or explicit GANGLIA_PACK, GANGLIA_TRAVEL and GANGLIA_EXTRACTOR.
  Put each solver's built indexes under directory/scene before prepare.
  prepare fixes the registration, creates fresh witnesses and records input counts.
  freeze uses all configured sources and optional --extra candidate evidence.
- measure supports --solver NAME and --set NAME. Existing matching runs are reused.
+ measure supports --solver NAME and --set NAME. Completed sets are reported as skipped when resuming a study.
  compare pairs the first two solvers. research measures cache and discovery.
  Use a fresh runs directory for a new registration. See the input schema in bench/study.ts.`);
   process.exit(0);
@@ -75,14 +76,8 @@ const scene = z.enum(['map01', 'map02']).parse(v.scene);
 const stage = z.enum(['prepare', 'freeze', 'measure', 'compare', 'research']).parse(v.stage);
 const path = (name: string) => resolve(positiveText.parse(process.env['GANGLIA_' + name]));
 const dir = join(path('RUNS'), 'study', scene);
-const env = await environment(
-  {
-    scene,
-    dataRoot: path('PACK'),
-    extractor: path('EXTRACTOR'),
-    memoryBytes: config.memoryMiB * 1024 ** 2,
-  },
-  path('TRAVEL'),
+const env = await experimentInputs(
+  { scene, game: v.game, memoryBytes: config.memoryMiB * 1024 ** 2 },
   config.rules,
 );
 const log = (item: unknown) => console.log(JSON.stringify(item));
@@ -264,6 +259,8 @@ try {
             digest(report.settings) !== digest(settingsFor(env, solver, s.settings, s.tasks))
           )
             throw new Error('Different completed run');
+          log({ name, set: s.name, skipped: 'already measured', file });
+          continue;
         } else {
           const plans: Candidate[] = [];
           const began = performance.now();

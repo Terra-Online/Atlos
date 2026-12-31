@@ -2,13 +2,12 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { z } from 'zod';
 
-import { generateGameplay } from '#@/bench/tasks/generate.ts';
 import { buildNavigation } from '#@/bench/tasks/navigation.ts';
 import type { Task, Workload } from '#@/bench/tasks/types.ts';
 import { gameplayWorkload, type selection } from '#@/bench/tasks/workload.ts';
 import type { World } from '#@/src/data/world.ts';
 import { routeQuerySchema } from '#@/src/schema.ts';
-import type { Catalog, Preparation } from '#@/src/solver.ts';
+import type { Catalog } from '#@/src/solver.ts';
 
 export type Selection = z.input<typeof selection>;
 export function validate(tasks: Task[]) {
@@ -22,16 +21,25 @@ export function validate(tasks: Task[]) {
   }
   return tasks;
 }
-export async function population(map: Preparation['map'], travelPoints: string) {
-  const data = await generateGameplay({ ...map, travelPoints }, { group: 'census' });
-  if (map.source && !isDeepStrictEqual(map.source, data.catalog.source))
-    throw new Error('Catalog and physical world differ');
-  const { anchors, targets } = data.catalog;
+export function population(world: World) {
+  if (!world.catalog) throw Error('Missing gameplay catalog');
+  const { catalog, excluded } = world.catalog;
+  const { anchors, targets, moving, scene, source } = catalog;
   const offline: Catalog = { anchors, targets };
   return {
     offline,
-    summary: data.summary,
-    collection: (options: Selection) => gameplayWorkload(data.catalog, options),
+    summary: {
+      scene,
+      source,
+      inputs: world.inputs,
+      unsupported: world.unsupported,
+      initialStamina: world.locomotion.stamina?.initial,
+      staticTargets: targets.length,
+      movingCandidates: moving.length,
+      unresolvedActivation: moving.filter((m) => m.motion.activation === 'unresolved').length,
+      excluded,
+    },
+    collection: (options: Selection) => gameplayWorkload(catalog, options),
   };
 }
 export async function tasksFor(

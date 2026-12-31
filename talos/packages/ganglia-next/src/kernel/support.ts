@@ -1,10 +1,9 @@
-import { createCollisionWorld, projectPoint } from '@opendfieldmap/ganglia/model';
+import type { CollisionGeometry } from '@opendfieldmap/ganglia-data/geometry';
+import { createCollisionWorld, projectPoint } from '@opendfieldmap/ganglia-data/model';
+import { distance, trianglesOf, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { supportIntervals } from '@opendfieldmap/ganglia-data/model/support-coverage';
 
 import type { PhysicalInput, Vec3 } from '#@/src/kernel/types.ts';
-
-import type { CollisionGeometry } from '../../../ganglia/src/geometry.ts';
-import { distance, trianglesOf, vector } from '../../../ganglia/src/model/placement.ts';
-import { supportIntervals } from '../../../ganglia/src/model/support-coverage.ts';
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a: Vec3, b: Vec3) => vector((i) => a[i] - b[i]);

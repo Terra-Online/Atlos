@@ -1,3 +1,5 @@
+import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
+
 import { usage, message, type Command, type Event } from '#@/bench/ipc.ts';
 import type { Solver, Adapter } from '#@/src/solver.ts';
 
@@ -53,6 +55,13 @@ async function handle(cmd: Command) {
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError' && controller.signal.aborted)
       send({ type: 'done', id, outcome: { reason: 'cancelled' }, usage: usage() });
+    else if (e instanceof MissingBlock)
+      send({
+        type: 'done',
+        id,
+        outcome: { reason: 'input-unavailable: ' + e.message },
+        usage: usage(),
+      });
     else throw e;
   } finally {
     clearTimeout(stop);

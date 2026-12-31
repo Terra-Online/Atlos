@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { cpus, totalmem, release } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { prepare } from '@opendfieldmap/ganglia-data/prepare';
 
 import { bytes, digest, root, sourceHash } from '#@/bench/io.ts';
 import { message } from '#@/bench/ipc.ts';
@@ -15,10 +17,60 @@ import { nativeLibrary } from '#@/src/kernel/binary.ts';
 import type { Plan, Rules } from '#@/src/kernel/types.ts';
 
 export type Environment = Awaited<ReturnType<typeof environment>>;
-export async function environment(map: MapOptions, travelPoints: string, rules: Rules) {
+export async function experimentInputs(
+  options: {
+    scene: string;
+    game?: string;
+    pack?: string;
+    extractor?: string;
+    travel?: string;
+    memoryBytes: number;
+  },
+  rules: Rules,
+) {
+  const { game, scene, memoryBytes } = options;
+  const pack = options.pack ?? process.env.GANGLIA_PACK;
+  const extractor = options.extractor ?? process.env.GANGLIA_EXTRACTOR;
+  const travel = options.travel ?? process.env.GANGLIA_TRAVEL;
+  if (game !== undefined) {
+    if (pack || extractor || travel)
+      throw Error(
+        'Choose --game or explicit pack, extractor and travel paths. Unset GANGLIA_PACK, GANGLIA_EXTRACTOR and GANGLIA_TRAVEL before using --game.',
+      );
+    const ready = await prepare({ game, scene });
+    try {
+      console.error('Scene preparation', JSON.stringify(ready.report));
+      return await environment(
+        { scene, snapshot: ready.snapshot, memoryBytes },
+        rules,
+        ready.report,
+      );
+    } finally {
+      ready.release();
+    }
+  }
+  if (!pack || !extractor || !travel)
+    throw Error('Choose --game <registered build> or provide pack, extractor and travel paths');
+  return environment(
+    {
+      scene,
+      dataRoot: resolve(pack),
+      extractor: resolve(extractor),
+      travelPoints: resolve(travel),
+      memoryBytes,
+    },
+    rules,
+  );
+}
+
+export async function environment(
+  map: MapOptions,
+  rules: Rules,
+  preparation?: Awaited<ReturnType<typeof prepare>>['report'],
+) {
   const world = await openWorld(map);
   try {
-    const data = await population({ ...map, source: world.source }, travelPoints);
+    const data = population(world);
     const binding = {
       world: world.binding,
       rules,
@@ -26,16 +78,18 @@ export async function environment(map: MapOptions, travelPoints: string, rules: 
       kernel: await sourceHash(
         'src/kernel',
         'src/data',
+        '../ganglia-data/src/model',
+        '../ganglia-data/src/world.ts',
+        '../ganglia-data/src/loader.ts',
         'src/solver.ts',
         'crates/kernel/src',
         'crates/node/src',
       ),
     };
     const protocol = await sourceHash('bench');
-    const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: root,
-      encoding: 'utf8',
-    }).trim();
+    const revision =
+      spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim() ||
+      'unversioned';
     const catalog = digest(data.offline);
     const judge = await referee(world, rules);
     const key = (task: Task) =>
@@ -44,6 +98,7 @@ export async function environment(map: MapOptions, travelPoints: string, rules: 
       tasksFor(world, data, kind, selection);
     return {
       world,
+      preparation,
       data,
       binding,
       protocol,
@@ -214,6 +269,8 @@ export async function run(
     settings,
     frozen: opts.frozen,
     revision: env.revision,
+    preparation: env.preparation,
+    unsupported: env.world.unsupported,
     solver: participant.module,
     options: participant.config.options,
     loads,

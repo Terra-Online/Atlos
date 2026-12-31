@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
 import { coverage } from '#@/src/indexed/corridor.ts';

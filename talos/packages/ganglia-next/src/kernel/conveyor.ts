@@ -1,10 +1,9 @@
-import type { Surface } from '@opendfieldmap/ganglia';
-import type { SweptSupport } from '@opendfieldmap/ganglia/solver';
+import type { Surface } from '@opendfieldmap/ganglia-data';
+import { distance, shifted, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { supportIntervals } from '@opendfieldmap/ganglia-data/model/support-coverage';
+import type { SweptSupport } from '@opendfieldmap/ganglia-data/physical';
 
 import type { Vec3 } from '#@/src/kernel/types.ts';
-
-import { distance, shifted, vector } from '../../../ganglia/src/model/placement.ts';
-import { supportIntervals } from '../../../ganglia/src/model/support-coverage.ts';
 
 export const capsAt = (device: SweptSupport, at: number, body?: number) =>
   device.surfaces.filter((_, i) =>

@@ -13,7 +13,7 @@ const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const localData = new Set(['out', '.research', '.cache/install', 'apps/noclip/viewer/out']);
 const entryAt = (name) => lstatSync(name, { throwIfNoEntry: false });
 
-async function sourceDigest(base) {
+export async function sourceDigest(base) {
     const hash = createHash('sha256');
     const visit = async (relative = '') => {
         const entries = await fs.readdir(path.join(base, relative), { withFileTypes: true });
@@ -31,14 +31,30 @@ async function sourceDigest(base) {
     return hash.digest('hex');
 }
 
-/** The cache is generated source, never an independent checkout or a place to edit. */
-export async function prepare() {
+/** Both the viewer and offline data builds consume the same pinned archive and ordered patches. */
+export async function recipe(extra = []) {
     const manifestBytes = await fs.readFile(path.join(input, 'source.json'));
     const manifest = JSON.parse(manifestBytes);
     const archive = await fs.readFile(path.join(input, manifest.archive));
     if (digest(archive) !== manifest.sha256) throw new Error('noclip upstream archive checksum differs');
-    const patches = await Promise.all(manifest.patches.map((name) => fs.readFile(path.join(input, name))));
+    const names = [...manifest.patches, ...extra];
+    const patches = await Promise.all(names.map((name) => fs.readFile(path.join(input, name))));
     const identity = digest(Buffer.concat([manifestBytes, ...patches]));
+    return {
+        identity,
+        manifest,
+        unpack(staging) {
+            execFileSync('tar', ['-xzf', path.join(input, manifest.archive), '-C', staging]);
+            for (const name of names) {
+                execFileSync('git', ['apply', '--unsafe-paths', '--directory=' + staging, path.join(input, name)], { cwd: '/tmp' });
+            }
+        },
+    };
+}
+
+/** The cache is generated source, never an independent checkout or a place to edit. */
+export async function prepare() {
+    const { identity, manifest, unpack } = await recipe();
     const receipt = path.join(directory, '.generated.json');
     try {
         const saved = JSON.parse(await fs.readFile(receipt, 'utf8'));
@@ -53,10 +69,7 @@ export async function prepare() {
     const staging = await fs.mkdtemp(directory + '-prepare-');
     const moved = [];
     try {
-        execFileSync('tar', ['-xzf', path.join(input, manifest.archive), '-C', staging]);
-        for (const name of manifest.patches) {
-            execFileSync('git', ['apply', '--unsafe-paths', '--directory=' + staging, path.join(input, name)], { cwd: '/tmp' });
-        }
+        unpack(staging);
         const saved = { identity, upstream: manifest.commit, packageVersion: manifest.packageVersion, sourceDigest: await sourceDigest(staging) };
         await fs.writeFile(path.join(staging, '.generated.json'), JSON.stringify(saved, null, 2) + '\n');
         const previous = staging + '-previous';

@@ -138,10 +138,25 @@ Implement the [solver adapter](src/solver.ts) and publish complete controls as
 soon as available. Apply request conditions during search. Partial results are
 diagnostic. Keep harness output outside solver indexes.
 
-For real maps, set `GANGLIA_PACK` to a [scene pack](../ganglia/bench/scenes/mechanisms/AGENTS.md#scene-packs),
-`GANGLIA_EXTRACTOR` to the matching noclip checkout and `GANGLIA_TRAVEL` to
-`travel-points.json`. See `pnpm benchmark --help` for individual runs and
-`pnpm study --help` for [registered studies](bench/study.ts).
+For PC 1.6.4, register the local installation once using the private noclip
+configuration (absolute gameData path and keys). The first run prepares just
+the selected map. Keep the client in place. Set `GANGLIA_HOME` to share
+a store across checkouts. Leave the explicit pack, extractor and travel
+environment variables unset when selecting a registered build.
+
+```sh
+pnpm --dir ../ganglia-data client add 1.6.4 --config "$GANGLIA_CONFIG"
+pnpm --dir ../ganglia-data prepare-world --game 1.6.4 --scene map01 --dry-run
+pnpm benchmark --game 1.6.4 --scene map01 --solver local --options '{"backend":"rust"}' --sample census --case map01/map01_lv002/200001493 --budget-ms 3000
+```
+
+In the data package, use `pnpm status` for exact build IDs and cache keys.
+`prepare-world --pin` protects a scene from `pnpm clean --apply`. Inspect
+`pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
+files. For optional selective installation, use `pnpm client versions --links FILE`
+on a trusted saved launcher response. Only `client install` downloads game files,
+with Python 3.10+, the matching response digest and an explicit file list.
+See `pnpm benchmark --help` and `pnpm study --help` for [studies](bench/study.ts).
 
 For comparisons, report first delivery, quality, gained and lost cases and resource
 costs on the selected requests. Limit claims to measured cases.

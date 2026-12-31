@@ -1,9 +1,8 @@
-import type { Surface } from '@opendfieldmap/ganglia';
-import { createGoalProjector, findGoalHit } from '@opendfieldmap/ganglia/model';
+import type { Surface } from '@opendfieldmap/ganglia-data';
+import { createGoalProjector, findGoalHit } from '@opendfieldmap/ganglia-data/model';
+import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
 
 import type { Action, Motion, PhysicalInput, Plan, RouteQuery, Vec3 } from '#@/src/kernel/index.ts';
-
-import { distance, vector } from '../../../ganglia/src/model/placement.ts';
 
 export type Placement = NonNullable<Plan['placements']>;
 const cell = (p: Vec3, size: number) => p.map((x) => Math.floor(x / size)).join(',');

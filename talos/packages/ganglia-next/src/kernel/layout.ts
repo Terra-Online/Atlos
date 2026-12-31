@@ -1,11 +1,3 @@
-import type { FollowingSupport, PoseBounds } from '@opendfieldmap/ganglia/solver';
-
-import { coverage } from '#@/src/kernel/coverage.ts';
-import { Failure, reject } from '#@/src/kernel/failure.ts';
-import { terrain } from '#@/src/kernel/ground.ts';
-import { mesh } from '#@/src/kernel/support.ts';
-import type { PhysicalInput, Plan, Execution, Vec3 } from '#@/src/kernel/types.ts';
-
 import {
   corners,
   distance,
@@ -19,8 +11,15 @@ import {
   roofContains,
   shifted,
   vector,
-} from '../../../ganglia/src/model/placement.ts';
-import { supportBounds } from '../../../ganglia/src/model/supports.ts';
+} from '@opendfieldmap/ganglia-data/model/placement';
+import { supportBounds } from '@opendfieldmap/ganglia-data/model/supports';
+import type { FollowingSupport, PoseBounds } from '@opendfieldmap/ganglia-data/physical';
+
+import { coverage } from '#@/src/kernel/coverage.ts';
+import { Failure, reject } from '#@/src/kernel/failure.ts';
+import { terrain } from '#@/src/kernel/ground.ts';
+import { mesh } from '#@/src/kernel/support.ts';
+import type { PhysicalInput, Plan, Execution, Vec3 } from '#@/src/kernel/types.ts';
 
 // A placement can clear a path without supporting the player. Display only
 // roofs touched by grounded samples in the validated layout. The native

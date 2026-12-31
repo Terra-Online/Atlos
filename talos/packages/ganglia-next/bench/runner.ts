@@ -8,7 +8,7 @@ import type { Outcome, Preparation } from '#@/src/solver.ts';
 
 export type Delivery = { ms: number; plan: Plan };
 export type Trial = {
-  status: 'published' | 'empty' | 'timeout' | 'error';
+  status: 'published' | 'empty' | 'timeout' | 'error' | 'input-unavailable';
   deliveries: Delivery[];
   partial?: string;
   reason?: string;
@@ -133,7 +133,14 @@ export async function start(
         if (event.type === 'done')
           finish(
             {
-              status: ms > budgetMs ? 'timeout' : deliveries.length ? 'published' : 'empty',
+              status:
+                ms > budgetMs
+                  ? 'timeout'
+                  : deliveries.length
+                    ? 'published'
+                    : event.outcome?.reason?.startsWith('input-unavailable:')
+                      ? 'input-unavailable'
+                      : 'empty',
               reason: event.outcome?.reason,
               diagnostics: event.outcome?.diagnostics,
               usage: event.usage,

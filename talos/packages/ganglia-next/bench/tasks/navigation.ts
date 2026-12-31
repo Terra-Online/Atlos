@@ -1,14 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { createCollisionWorld } from '@opendfieldmap/ganglia-data/model/collision';
+import { createCoverage, physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
+import { createWallChecker } from '@opendfieldmap/ganglia-data/model/walls';
+import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import type { World } from '#@/src/data/world.ts';
 import type { RouteQuery } from '#@/src/kernel/types.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';
-
-import { createCollisionWorld } from '../../../ganglia/src/model/collision.ts';
-import { createCoverage, physicalTileSpan } from '../../../ganglia/src/model/coverage.ts';
-import { createWallChecker } from '../../../ganglia/src/model/walls.ts';
 
 type Loader = World['loader'];
 type Endpoint = { position: Vec3; terrain: 'flat' | 'slope' };

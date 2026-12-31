@@ -1,3 +1,5 @@
+import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
+
 import type { Adapter } from '#@/src/solver.ts';
 
 // A third-party participant only needs the public protocol. This one is
@@ -19,6 +21,7 @@ export default {
           partial('no origin');
           return;
         }
+        if (query.goal[0] === 4) throw new MissingBlock('damaged terrain');
         const plan = {
           start: origin.id,
           actions: [{ mode: 'walk' as const, to: query.goal, sprint: false, dash: false }],

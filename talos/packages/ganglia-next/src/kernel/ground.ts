@@ -1,13 +1,12 @@
-import type { Surface } from '@opendfieldmap/ganglia';
-import type { Capsule } from '@opendfieldmap/ganglia/collision';
-import { createWallChecker, projectPoint } from '@opendfieldmap/ganglia/model';
+import type { Surface } from '@opendfieldmap/ganglia-data';
+import type { Capsule } from '@opendfieldmap/ganglia-data/collision';
+import { createWallChecker, projectPoint } from '@opendfieldmap/ganglia-data/model';
+import { distance, trianglesOf, vector } from '@opendfieldmap/ganglia-data/model/placement';
 
 import { coverage } from '#@/src/kernel/coverage.ts';
 import { Failure, reject } from '#@/src/kernel/failure.ts';
 import { contactSurface, continuous, mesh, solids } from '#@/src/kernel/support.ts';
 import type { GroundArrival, PhysicalInput, Vec3 } from '#@/src/kernel/types.ts';
-
-import { distance, trianglesOf, vector } from '../../../ganglia/src/model/placement.ts';
 
 export const clearance = 0.005;
 const interpolate = (a: Vec3, b: Vec3, t: number) => vector((i) => a[i] + (b[i] - a[i]) * t);

@@ -1,6 +1,6 @@
-import type { Surface } from '@opendfieldmap/ganglia';
-import type { DeviceFacts } from '@opendfieldmap/ganglia/solver';
-import { circularSupport } from '@opendfieldmap/ganglia/solver/host';
+import type { Surface } from '@opendfieldmap/ganglia-data';
+import { circularSupport } from '@opendfieldmap/ganglia-data/model/circular-support';
+import type { DeviceFacts } from '@opendfieldmap/ganglia-data/physical';
 
 import type { Vec3, PhysicalInput, Request, Action } from '#@/src/kernel/index.ts';
 import { physical } from '#@/test/scene.ts';

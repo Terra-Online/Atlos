@@ -2,10 +2,13 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+
 import type { Environment } from '#@/bench/experiment.ts';
-import { root, save } from '#@/bench/io.ts';
+import { save } from '#@/bench/io.ts';
 import type { Candidate } from '#@/bench/reference.ts';
 import { components, type Graph } from '#@/bench/research/connectivity.ts';
 import { near } from '#@/bench/research/sample.ts';
@@ -13,8 +16,6 @@ import type { Task } from '#@/bench/tasks/types.ts';
 import { chordTiles } from '#@/src/data/window.ts';
 import { WindowLimit } from '#@/src/data/world.ts';
 import type { Vec3, PhysicalInput } from '#@/src/kernel/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 function geometry(p: PhysicalInput, center: Vec3, r: number) {
   const min: Vec3 = [center[0] - r, center[1] - r, center[2] - r];
@@ -184,7 +185,7 @@ export async function inspect(
     for (const output of outputs) {
       if (!['.html', '.png'].includes(extname(output))) throw new Error('Choose .html or .png');
       await promisify(execFile)(process.execPath, [
-        join(root, '../ganglia/scripts/inspect/view.ts'),
+        fileURLToPath(import.meta.resolve('@opendfieldmap/ganglia-data/inspect')),
         '--result',
         input,
         '--annotations',

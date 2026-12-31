@@ -1,4 +1,5 @@
-import { findGoalHit } from '@opendfieldmap/ganglia/model';
+import { findGoalHit } from '@opendfieldmap/ganglia-data/model';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
 
 import { carriers, rideEndpoints } from '#@/src/kernel/carriers.ts';
 import { Failure, reject } from '#@/src/kernel/failure.ts';
@@ -18,8 +19,6 @@ import type {
   Vec3,
   Checkpoint,
 } from '#@/src/kernel/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 function goal(query: RouteQuery, p: Vec3) {
   return query.interaction && findGoalHit([p, p], query.goal, query.interaction);

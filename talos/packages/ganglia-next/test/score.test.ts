@@ -107,6 +107,8 @@ async function series(id: string) {
     rows,
     loads: [],
     wallMs: 3030,
+    preparation: undefined,
+    unsupported: { moving: 0, structures: 0 },
     revision: 'test',
     options: undefined,
     frozen: id,
