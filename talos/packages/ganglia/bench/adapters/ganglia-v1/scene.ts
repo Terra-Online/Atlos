@@ -6,6 +6,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Route, Wall } from '@opendfieldmap/ganglia';
+import { extractorFile, sourceRoot as workspace } from '@opendfieldmap/ganglia-data/unmanaged';
 import {
   type SceneResources,
   type RouteResult,
@@ -65,7 +66,7 @@ export interface SceneHooks {
 }
 
 export async function openGameAdapter(extractor: string, kernelRootOverride?: string) {
-  const entry = resolve(extractor, 'packages/extractor/src/game/physical-input.ts');
+  const entry = extractorFile(extractor, 'game/physical-input.ts');
   const resolvedKernel = createRequire(entry).resolve('@opendfieldmap/ganglia/solver');
   const kernelRoot = resolve(dirname(resolvedKernel), '../..');
   const sourceRoot = kernelRootOverride ?? fileURLToPath(new URL('../../../', import.meta.url));
@@ -87,11 +88,19 @@ export async function openGameAdapter(extractor: string, kernelRootOverride?: st
     throw new Error(
       'Game adapter resolves a different Ganglia source; check its workspace dependency before benchmarking',
     );
-  const { preparePhysicalRoute } = (await import(
-    pathToFileURL(resolve(extractor, 'packages/extractor/src/game/physical-input.ts')).href
-  )) as GameAdapter;
+  const { preparePhysicalRoute } = (await import(pathToFileURL(entry).href)) as GameAdapter;
   const adapterHash = createHash('sha256');
-  for (const directory of ['packages/extractor/src', 'packages/formats/src']) {
+  const directories =
+    resolve(extractor) === workspace
+      ? [
+          'apps/noclip/packer/src',
+          'packages/formats/src',
+          'packages/install/src',
+          'packages/game-data/src',
+          'apps/noclip/format/src',
+        ]
+      : ['packages/extractor/src', 'packages/formats/src'];
+  for (const directory of directories) {
     for (const name of (await readdir(resolve(extractor, directory), { recursive: true })).sort()) {
       if (name.endsWith('.ts'))
         adapterHash

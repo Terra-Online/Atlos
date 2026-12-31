@@ -7,6 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
+import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { compareQuality, qualityGate } from '#@/bench/quality.ts';
 import { cases, preparation } from '#@/bench/scenes/map02.ts';
 import { sourceHash } from '#@/bench/source.ts';
@@ -36,7 +38,7 @@ if (values.help) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const output = resolve(values.output);
   const dataRoot = resolve(values['data-root'] ?? resolve(root, '../../../.local/data'));
-  const extractor = resolve(values.extractor ?? resolve(root, '../../.cache/noclip'));
+  const extractor = resolve(values.extractor ?? sourceRoot);
   mkdirSync(dirname(output), { recursive: true });
   const journal = output + '.events.jsonl';
   writeFileSync(journal, '', { flag: 'wx' });

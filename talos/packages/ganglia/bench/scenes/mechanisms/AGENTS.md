@@ -17,7 +17,7 @@ without reading game data or writing outputs.
 
 ```sh
 pnpm --dir talos/packages/ganglia benchmark:prepare-mechanisms \
-  --config "$GANGLIA_CONFIG" --extractor "$PWD/talos/.cache/noclip" \
+  --config "$GANGLIA_CONFIG" --extractor "$PWD/talos/integrations/noclip/source" \
   --output "$PWD/.local/data/mechanisms-266-pack"
 ```
 
