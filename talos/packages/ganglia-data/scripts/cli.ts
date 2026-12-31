@@ -1,7 +1,8 @@
 import { parseArgs } from 'node:util';
 
-import { available, clean, directory, inventory, reserve } from '#@/src/cache.ts';
-import { clients, describe, home, register } from '#@/src/client.ts';
+import { formatStatus, status } from '#@/scripts/status.ts';
+import { available, clean, directory } from '#@/src/cache.ts';
+import { home, register } from '#@/src/client.ts';
 import { candidate, install } from '#@/src/install.ts';
 import { prepare, preview } from '#@/src/prepare.ts';
 
@@ -22,6 +23,7 @@ const {
     apply: { type: 'boolean' },
     pin: { type: 'boolean' },
     deep: { type: 'boolean' },
+    json: { type: 'boolean' },
   },
 });
 const root = home();
@@ -51,14 +53,8 @@ async function main() {
   if (cmd === 'client' && op === 'add' && version && v.config)
     return register(root, version, v.config);
   if (cmd === 'status' || (cmd === 'client' && !op)) {
-    const installed = (await clients(root)).map(describe);
-    return {
-      root,
-      clients: installed,
-      objects: await inventory(root),
-      availableBytes: await available(root),
-      reservedBytes: reserve(),
-    };
+    const report = await status(root);
+    return cmd === 'status' && !v.json ? formatStatus(report) : report;
   }
   if (
     cmd === 'clean' &&
@@ -82,12 +78,13 @@ async function main() {
 pnpm client versions --links LAUNCHER_RESPONSE
 pnpm client install VERSION --config FILE --links LAUNCHER_RESPONSE --sha256 DIGEST --file-list FILE
 pnpm prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--pin]
-pnpm status
+pnpm status [--json]
 pnpm clean [--dry-run | --apply] [--key KEY]`,
   );
 }
 try {
-  console.log(JSON.stringify(await main(), null, 2));
+  const result = await main();
+  console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Game data operation failed');
   process.exitCode = 1;

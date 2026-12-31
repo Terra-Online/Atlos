@@ -138,19 +138,29 @@ Implement the [solver adapter](src/solver.ts) and publish complete controls as
 soon as available. Apply request conditions during search. Partial results are
 diagnostic. Keep harness output outside solver indexes.
 
-For PC 1.6.4, register the local installation once using the private noclip
-configuration (absolute gameData path and keys). The first run prepares just
-the selected map. Keep the client in place. Set `GANGLIA_HOME` to share
-a store across checkouts. Leave the explicit pack, extractor and travel
-environment variables unset when selecting a registered build.
+For real maps, run `pnpm --dir ../ganglia-data status` to see registered PC
+clients, supported builds and cached scenes. To register an installation,
+set `GAME_VERSION` to its version and `GANGLIA_CONFIG` to the private noclip
+configuration file (absolute gameData path and keys). Keep the client in place.
 
 ```sh
-pnpm --dir ../ganglia-data client add 1.6.4 --config "$GANGLIA_CONFIG"
-pnpm --dir ../ganglia-data prepare-world --game 1.6.4 --scene map01 --dry-run
-pnpm benchmark --game 1.6.4 --scene map01 --solver local --options '{"backend":"rust"}' --sample census --case map01/map01_lv002/200001493 --budget-ms 3000
+pnpm --dir ../ganglia-data client add "$GAME_VERSION" --config "$GANGLIA_CONFIG"
+pnpm --dir ../ganglia-data status
 ```
 
-In the data package, use `pnpm status` for exact build IDs and cache keys.
+Set `GAME` to the value shown after `--game` for a supported build. If several
+clients share a version, the command shows the exact build ID. Leave
+`GANGLIA_PACK`, `GANGLIA_EXTRACTOR` and `GANGLIA_TRAVEL` unset. The first
+run prepares only the selected map. Set `GANGLIA_HOME` to share a store
+across checkouts.
+
+```sh
+pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
+pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1
+```
+
+In the data package, use `pnpm -s status --json` for machine-readable output
+with full build IDs and cache keys.
 `prepare-world --pin` protects a scene from `pnpm clean --apply`. Inspect
 `pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
 files. For optional selective installation, use `pnpm client versions --links FILE`
