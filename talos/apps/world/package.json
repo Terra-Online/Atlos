@@ -9,6 +9,7 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
+    "@atlos/ganglia-server": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
     "@endfield/noclip-viewer": "workspace:*",
     "@fontsource-variable/noto-sans-arabic": "5.3.1",

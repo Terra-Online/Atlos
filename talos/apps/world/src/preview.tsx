@@ -438,6 +438,7 @@ export const Preview = ({
                             if (planRoute && goal) {
                                 setRouteRequest({
                                     ...sceneReference(viewer),
+                                    release: catalog.release,
                                     scene: goal.scene,
                                     level: goal.level,
                                     point: goal.id,

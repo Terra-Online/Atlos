@@ -407,6 +407,22 @@ importers:
         specifier: ^0.1.0
         version: 0.1.0
 
+  apps/ganglia-server:
+    dependencies:
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../.cache/noclip/apps/noclip/format
+      '@opendfieldmap/ganglia-next':
+        specifier: workspace:*
+        version: link:../../packages/ganglia-next
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   apps/intel: {}
 
   apps/layers:
@@ -426,6 +442,9 @@ importers:
 
   apps/world:
     dependencies:
+      '@atlos/ganglia-server':
+        specifier: workspace:*
+        version: link:../ganglia-server
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../../.cache/noclip/apps/noclip/format
@@ -516,6 +535,9 @@ importers:
       '@opendfieldmap/ganglia':
         specifier: workspace:*
         version: link:../ganglia
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -529,9 +551,6 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
-      zod:
-        specifier: 4.3.6
-        version: 4.3.6
 
 packages:
 

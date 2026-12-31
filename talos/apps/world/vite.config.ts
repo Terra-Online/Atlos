@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { hashFiles } from '../../scripts/release-snapshot.mjs';
 import { basename, resolve } from 'node:path';
-import { defineConfig, loadEnv, normalizePath, type UserConfig } from 'vite';
+import { defineConfig, loadEnv, normalizePath, type ProxyOptions, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import typegpu from 'unplugin-typegpu/vite';
@@ -52,8 +52,23 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         : '';
     if (building && !assetsHost && env.VITE_WORLD_CATALOG_URL?.startsWith('https:') && env.ATLOS_SOURCE_ONLY !== '1')
         throw new Error('Configure the main map CDN or VITE_WORLD_MAP_ASSETS_URL before building World');
+    const ganglia: ProxyOptions | undefined =
+        !building && !isPreview && env.VITE_WORLD_GANGLIA_URL
+            ? {
+                  target: env.VITE_WORLD_GANGLIA_URL,
+                  configure(proxy) {
+                      // A solver can still be working when the viewer leaves,
+                      // before Vite has an upstream response to cancel.
+                      proxy.on('proxyReq', (upstream, _request, response) => {
+                          response.once('close', () => {
+                              if (!response.writableEnded) upstream.destroy();
+                          });
+                      });
+                  },
+              }
+            : undefined;
     const devRoutes =
-        command === 'serve' && !isPreview
+        command === 'serve' && !isPreview && !ganglia
             ? (await import('./dev-route-server')).routeServer
             : null;
     return {
@@ -178,6 +193,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         worker: { format: 'es', rollupOptions: { output: { manualChunks } } },
         server: {
             proxy: {
+                ...(ganglia && { '/__ganglia/': ganglia }),
                 '/clips': 'http://127.0.0.1:5173',
                 '/satellite': 'http://127.0.0.1:5173',
                 // App chunks and font manifests are local, map artwork is shared.

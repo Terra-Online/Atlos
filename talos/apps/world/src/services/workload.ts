@@ -140,9 +140,9 @@ export function installWorkload(
             };
             let route: Candidate | undefined;
             const query = async () => {
-                const point = current(),
+                const point = current(), currentRelease = release(),
                     source = viewer.scene?.pkg.manifest.source;
-                if (!point || !source) throw new Error('Scene is not ready');
+                if (!point || !source || !currentRelease) throw new Error('Scene is not ready');
                 const abort = new AbortController();
                 const timeout = setTimeout(
                     () => abort.abort(new Error('Route workload timed out')),
@@ -155,6 +155,7 @@ export function installWorkload(
                     for await (const result of routing.nearest(
                         {
                             ...sceneReference(viewer),
+                            release: currentRelease,
                             scene: point.scene,
                             level: point.level,
                             point: point.id,

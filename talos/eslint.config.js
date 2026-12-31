@@ -105,7 +105,7 @@ export default [
   },
   // Espree in ESLint 9.22 lacks explicit resource management syntax.
   { files: ['apps/layers/scripts/{extract,region}/*.mjs'], languageOptions: { parser: tseslint.parser } },
-  ...['intel', 'user-hub', 'world'].map((app) => ({
+  ...['ganglia-server', 'intel', 'user-hub', 'world'].map((app) => ({
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
     languageOptions: { parserOptions: { project: [`./apps/${app}/tsconfig.json`, ...(app === 'world' ? ['./apps/world/tsconfig.worker.json'] : [])] } },
   })),

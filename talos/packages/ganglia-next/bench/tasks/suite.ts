@@ -2,13 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { z } from 'zod';
 
-import { routeQuerySchema } from '#@/bench/schema.ts';
 import { generateGameplay } from '#@/bench/tasks/generate.ts';
 import { translate } from '#@/bench/tasks/mechanisms.ts';
 import { buildNavigation, stratum } from '#@/bench/tasks/navigation.ts';
 import type { Task, Workload } from '#@/bench/tasks/types.ts';
 import { gameplayWorkload, type selection } from '#@/bench/tasks/workload.ts';
 import type { World } from '#@/src/data/world.ts';
+import { routeQuerySchema } from '#@/src/schema.ts';
 import type { Catalog, Preparation } from '#@/src/solver.ts';
 
 import { cases as local } from '../../../ganglia/bench/scenes/map02.ts';

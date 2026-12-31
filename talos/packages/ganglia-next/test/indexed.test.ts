@@ -10,7 +10,7 @@ import { prepareRegional } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { longActions } from '#@/src/indexed/world.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
-import type { Vec3, RouteQuery, Plan } from '#@/src/kernel/types.ts';
+import type { Vec3, RouteQuery, Plan, Execution } from '#@/src/kernel/types.ts';
 import { physical } from '#@/test/scene.ts';
 
 const goal: Vec3 = [3, 0.005, 2];
@@ -39,18 +39,20 @@ async function ask(
   signal = new AbortController().signal,
 ) {
   const plans: Plan[] = [];
+  const trajectories: Execution[] = [];
   const outcome = await solver.solve({
     query,
     signal,
     conditions: {},
     deadline: performance.now() + 5000,
     budgetMs: 5000,
-    publish(plan) {
+    publish(plan, replay) {
       plans.push(plan);
+      trajectories.push(replay);
     },
     partial() {},
   });
-  return { ...outcome, plans, best: plans.at(-1) };
+  return { ...outcome, plans, trajectories, best: plans.at(-1) };
 }
 test('online prices, resource state and unlocks can change on a single loaded network', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'district-flat-'));
@@ -64,6 +66,7 @@ test('online prices, resource state and unlocks can change on a single loaded ne
   const first = await ask(region, query);
   assert.equal(first.best?.start, 'far', JSON.stringify(first));
   const outcomes = prepareMotion(physical).execute(first.plans.map((plan) => ({ query, plan })));
+  assert.deepEqual(first.trajectories, outcomes);
   let cost = Infinity;
   for (const result of outcomes) {
     assert(result.status === 'valid' && result.cost < cost);

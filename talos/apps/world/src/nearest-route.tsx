@@ -24,16 +24,15 @@ export default function NearestRoute({
     const [log, setLog] = useState<string | null>(null);
     const [data, setData] = useState<Candidate | null>(null);
     const [preview, setPreview] = useState<RoutePreview>();
-    const [message, setMessage] = useState(
-        'Calculating route from the nearest teleport…',
-    );
+    const pending = 'Calculating route from available teleports…';
+    const [message, setMessage] = useState(pending);
     useEffect(() => {
         const abort = new AbortController();
         setData(null);
         setPreview(undefined);
         setLog(null);
         onRoute(null);
-        setMessage('Calculating route from the nearest teleport…');
+        setMessage(pending);
         void (async () => {
             let result: RouteUpdate | undefined;
             let routeSignature = '';

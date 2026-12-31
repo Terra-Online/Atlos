@@ -1,4 +1,5 @@
 packages:
+  - apps/ganglia-server
   - apps/intel
   - apps/user-hub
   - apps/world

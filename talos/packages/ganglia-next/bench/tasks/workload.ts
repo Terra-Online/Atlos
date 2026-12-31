@@ -1,8 +1,7 @@
 import { sha256 } from '@opendfieldmap/ganglia/scene-pack';
 import { z } from 'zod';
 
-import type { Catalog } from '#@/bench/tasks/catalog.ts';
-import type { GroundArrival } from '#@/src/kernel/types.ts';
+import { collectionQuery, type Catalog } from '#@/src/catalog.ts';
 
 import { distance } from '../../../ganglia/src/model/placement.ts';
 
@@ -58,12 +57,11 @@ export function gameplayWorkload(
   const pilotIds = new Set([...pilot].map((t) => t.id));
   const bandById = new Map(ordered.flatMap((band, i) => band.map((t) => [t.id, i] as const)));
   const cases = selected.map(({ id, goal, interaction }) => {
-    const ordered = catalog.anchors.toSorted(
-      (a, b) =>
-        distance(a.position, goal) - distance(b.position, goal) ||
-        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    );
-    const closest = ordered.find((a) => a.kind === 'teleport');
+    const query = collectionQuery(catalog, { goal, interaction }, (a) => unlocked.has(a));
+    if (variant === 'nearest-disabled') {
+      const closest = query.starts.find((a) => a.state === 'available');
+      if (closest) closest.state = 'locked';
+    }
     return {
       id,
       group: {
@@ -73,22 +71,7 @@ export function gameplayWorkload(
         airborne: !!interaction.airborne,
         band: bandById.get(id)!,
       },
-      // A consumer may normalize its mutable RouteQuery in place. Keep the
-      // offline catalog and requests for other trials independent.
-      query: structuredClone({
-        starts: ordered.map((a): GroundArrival => ({
-          id: a.id,
-          position: a.position,
-          cost: 0,
-          state:
-            !unlocked.has(a) || (a === closest && variant === 'nearest-disabled')
-              ? 'locked'
-              : 'available',
-          ...(a.requiresGroundProjection ? { groundRange: a.groundRange } : {}),
-        })),
-        goal,
-        interaction,
-      }),
+      query,
     };
   });
   const byTemplate = new Map<string, number>();
