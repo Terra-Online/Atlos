@@ -1,4 +1,5 @@
-import { tileKey } from '@opendfieldmap/ganglia/scene-pack';
+import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
+import { tileKey } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { message } from '#@/bench/ipc.ts';
 import type { Trial } from '#@/bench/runner.ts';
@@ -33,7 +34,8 @@ export function checked(replay: Judge): Judge {
         throw new Error('Invalid clock');
       return result;
     } catch (e) {
-      if (e instanceof WindowLimit) return { status: 'missing', reason: e.message, index: 0 };
+      if (e instanceof WindowLimit || e instanceof MissingBlock)
+        return { status: 'missing', reason: e.message, index: 0 };
       return { status: 'error', reason: message(e), index: 0 };
     }
   };

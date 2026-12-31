@@ -1,13 +1,17 @@
-import { projectPoint } from '@opendfieldmap/ganglia/model';
-import type { SweptSupport, PoseBounds } from '@opendfieldmap/ganglia/solver';
+import { projectPoint } from '@opendfieldmap/ganglia-data/model';
+import {
+  vector,
+  shifted,
+  distance,
+  trianglesOf,
+} from '@opendfieldmap/ganglia-data/model/placement';
+import type { SweptSupport, PoseBounds } from '@opendfieldmap/ganglia-data/physical';
 
 import { capsAt as surfaces, rigidTranslation, intermediate } from '#@/src/kernel/conveyor.ts';
 import { reject, Failure } from '#@/src/kernel/failure.ts';
 import { tessellate, type Terrain } from '#@/src/kernel/ground.ts';
 import { continuous } from '#@/src/kernel/support.ts';
 import type { Vec3, Segment, Execution } from '#@/src/kernel/types.ts';
-
-import { vector, shifted, distance, trianglesOf } from '../../../ganglia/src/model/placement.ts';
 
 type Receipts = Extract<Execution, { status: 'valid' }>['supportBoxes'];
 type Pose = { device: SweptSupport; at: number; mesh: ReturnType<typeof tessellate> };

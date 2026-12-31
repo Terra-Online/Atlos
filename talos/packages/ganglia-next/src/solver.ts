@@ -1,4 +1,4 @@
-import type { Bounds } from '@opendfieldmap/ganglia/scene-pack';
+import type { Bounds } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import type { MapOptions } from '#@/src/data/world.ts';
 import type {
@@ -46,6 +46,8 @@ export interface Online {
   partial(reason: string): void;
 }
 export interface Outcome {
+  /** A missing input or a failed execution is not a search miss. */
+  failure?: 'input-unavailable' | 'unsupported' | 'error';
   reason?: string;
   diagnostics?: Record<string, string | number | boolean>;
 }

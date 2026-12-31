@@ -1,25 +1,15 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { createCollisionWorld } from '@opendfieldmap/ganglia-data/model/collision';
+import { createCoverage, physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
+import { createWallChecker } from '@opendfieldmap/ganglia-data/model/walls';
+import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
+import type { World } from '#@/src/data/world.ts';
 import type { RouteQuery } from '#@/src/kernel/types.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';
 
-import { parseInputIndex } from '../../../ganglia/bench/mechanisms/input-index.ts';
-import { readSuite } from '../../../ganglia/bench/mechanisms/suite.ts';
-import { openSceneLoader } from '../../../ganglia/bench/scene-data/loader.ts';
-import {
-  cases as longRange,
-  connectedLongCases,
-} from '../../../ganglia/bench/scenes/map02-long-range.ts';
-import { createCollisionWorld } from '../../../ganglia/src/model/collision.ts';
-import { createCoverage, physicalTileSpan } from '../../../ganglia/src/model/coverage.ts';
-import { createWallChecker } from '../../../ganglia/src/model/walls.ts';
-
-type Loader = Awaited<ReturnType<typeof openSceneLoader>>;
+type Loader = World['loader'];
 type Endpoint = { position: Vec3; terrain: 'flat' | 'slope' };
 type Terrain = Endpoint['terrain'] | 'mixed' | 'layered' | 'unknown';
 
@@ -28,16 +18,11 @@ type Terrain = Endpoint['terrain'] | 'mixed' | 'layered' | 'unknown';
 const region = ([x, , z]: Vec3) =>
   tileKey({ x: Math.floor(x / (8 * physicalTileSpan)), z: Math.floor(z / (8 * physicalTileSpan)) });
 
-export function stratum(
-  from: Vec3,
-  to: Vec3,
-  sample: 'long-range' | 'open-world',
-  terrain: Terrain,
-) {
+export function stratum(from: Vec3, to: Vec3, terrain: Terrain) {
   const horizontal = Math.hypot(to[0] - from[0], to[2] - from[2]);
   const rise = to[1] - from[1];
   return {
-    sample,
+    sample: 'open-world',
     horizontal,
     rise,
     distance: horizontal < 50 ? 'local' : horizontal < 500 ? 'regional' : 'long',
@@ -126,66 +111,35 @@ async function sample(loader: Loader, seed: string) {
   return points;
 }
 
-export async function buildNavigation(root: string, scene: string, seed = 'navigation') {
-  const dataset = parseInputIndex(
-    JSON.parse(await readFile(join(root, 'input-index.json'), 'utf8')),
-  );
-  const { source, sources } = await readSuite(
-    fileURLToPath(new URL('../../../ganglia/bench/scenes/mechanisms/suite.json', import.meta.url)),
-  );
+export async function buildNavigation(world: World, seed = 'navigation') {
   const cases: { id: string; query: RouteQuery }[] = [];
   const strata: Record<string, ReturnType<typeof stratum>> = {};
-  const entry = dataset.inputs[scene];
-  if (!entry) throw new Error(`Missing physical pack registration for ${scene}`);
-  const loader = await openSceneLoader(join(root, entry.directory), scene, source, 512 * 1024 ** 2);
-  try {
-    const { settings } = loader.manifest;
-    if (
-      !isDeepStrictEqual(settings.profile, sources[scene].profile) ||
-      settings.cellSize * settings.tileCells !== physicalTileSpan
-    )
-      throw new Error(`Incompatible physical pack settings for ${scene}`);
-
-    if (scene === 'map02') {
-      for (const item of longRange) {
-        const { id, query } = item;
-        cases.push({ id, query: structuredClone(query) });
-        strata[id] = stratum(
-          query.starts[0].position,
-          query.goal,
-          'long-range',
-          connectedLongCases.includes(item) ? 'layered' : 'unknown',
-        );
+  const { source, scene, loader } = world;
+  const points = await sample(loader, seed + '/' + scene);
+  const selected = new Set<string>();
+  for (const [i, a] of points.entries()) {
+    for (const b of points.slice(i + 1)) {
+      const terrain = a.terrain === b.terrain ? a.terrain : 'mixed';
+      const s = stratum(a.position, b.position, terrain);
+      const key = [s.fromRegion, s.toRegion, s.distance, s.relief, terrain].join('/');
+      if (selected.has(key)) continue;
+      selected.add(key);
+      const pair = sha256(Buffer.from(JSON.stringify([a.position, b.position]))).slice(0, 16);
+      for (const [direction, from, to] of [
+        ['forward', a, b],
+        ['reverse', b, a],
+      ] as const) {
+        const id = `${scene}-open-${pair}-${direction}`;
+        cases.push({
+          id,
+          query: {
+            starts: [{ id: 'player', position: from.position, state: 'available', cost: 0 }],
+            goal: to.position,
+          },
+        });
+        strata[id] = stratum(from.position, to.position, terrain);
       }
     }
-    const points = await sample(loader, seed + '/' + scene);
-    const selected = new Set<string>();
-    for (const [i, a] of points.entries()) {
-      for (const b of points.slice(i + 1)) {
-        const terrain = a.terrain === b.terrain ? a.terrain : 'mixed';
-        const s = stratum(a.position, b.position, 'open-world', terrain);
-        const key = [s.fromRegion, s.toRegion, s.distance, s.relief, terrain].join('/');
-        if (selected.has(key)) continue;
-        selected.add(key);
-        const pair = sha256(Buffer.from(JSON.stringify([a.position, b.position]))).slice(0, 16);
-        for (const [direction, from, to] of [
-          ['forward', a, b],
-          ['reverse', b, a],
-        ] as const) {
-          const id = `${scene}-open-${pair}-${direction}`;
-          cases.push({
-            id,
-            query: {
-              starts: [{ id: 'player', position: from.position, state: 'available', cost: 0 }],
-              goal: to.position,
-            },
-          });
-          strata[id] = stratum(from.position, to.position, 'open-world', terrain);
-        }
-      }
-    }
-  } finally {
-    await loader.close();
   }
   return { seed, source, cases: cases.map((c) => ({ ...c, group: strata[c.id] })) };
 }

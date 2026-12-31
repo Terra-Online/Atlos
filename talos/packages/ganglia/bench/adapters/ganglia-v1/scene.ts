@@ -71,9 +71,14 @@ export async function openGameAdapter(extractor: string, kernelRootOverride?: st
   const sourceRoot = kernelRootOverride ?? fileURLToPath(new URL('../../../', import.meta.url));
   const kernelDigest = async (base: string) => {
     const hash = createHash('sha256');
-    for (const name of (await readdir(resolve(base, 'src'), { recursive: true })).sort()) {
-      if (name.endsWith('.ts'))
-        hash.update(name + '\0').update(await readFile(resolve(base, 'src', name)));
+    const shared = createRequire(resolve(base, 'package.json')).resolve(
+      '@opendfieldmap/ganglia-data',
+    );
+    for (const src of [resolve(base, 'src'), dirname(shared)]) {
+      for (const name of (await readdir(src, { recursive: true })).sort()) {
+        if (name.endsWith('.ts'))
+          hash.update(name + '\0').update(await readFile(resolve(src, name)));
+      }
     }
     return hash.digest('hex');
   };

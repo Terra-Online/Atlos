@@ -1,12 +1,11 @@
-import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { planWindow, chordTiles, windowFor } from '#@/src/data/window.ts';
 import { type World, WindowLimit } from '#@/src/data/world.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { PhysicalInput, Rules, Request, Execution, Vec3 } from '#@/src/kernel/types.ts';
 import { snapshot, type Conditions } from '#@/src/solver.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 export function accessTo(
   world: Pick<World, 'span' | 'withWindow'>,

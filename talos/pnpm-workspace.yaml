@@ -13,4 +13,5 @@ packages:
   - .cache/noclip/packages/formats
   - .cache/noclip/packages/install
   - packages/ganglia
+  - packages/ganglia-data
   - packages/ganglia-next

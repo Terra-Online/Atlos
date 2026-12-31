@@ -110,13 +110,10 @@ Report empty denominators as unavailable.
   online latency and memory. Record hardware, concurrency, cache conditions and
   cancellation tails. Report invalid deliveries, missing inputs and negative
   controls separately.
-- For Collection, report development and holdout subsets of the census separately.
-  Compare all teleports, added bases, half unlocked, three unlocked, one unlocked
-  and nearest disabled.
-  For Navigation, separate authored, verified reachable and generated requests.
-  Evaluate unseen conditions separately. Selecting another catalog item alone
-  does not establish generalization to unseen destinations. For Mechanisms,
-  score arrival and observed device use independently.
+- Choose tasks for the research question and record their source, seed and selection.
+  Collection development samples overlap the census. Do not infer generalization
+  from another public catalog target alone. For Navigation, distinguish sampled
+  endpoints from requests with verified witnesses.
 
 Changes to scoring, timing, validation, reference selection or workload definitions
 that affect comparability require a separate PR from solver changes. Evaluate an
@@ -141,14 +138,57 @@ Implement the [solver adapter](src/solver.ts) and publish complete controls as
 soon as available. Apply request conditions during search. Partial results are
 diagnostic. Keep harness output outside solver indexes.
 
-For real maps, set `GANGLIA_PACK` to a [scene pack](../ganglia/bench/scenes/mechanisms/AGENTS.md#scene-packs),
-`GANGLIA_EXTRACTOR` to the matching noclip checkout and `GANGLIA_TRAVEL` to
-`travel-points.json`. See `pnpm benchmark --help` for individual runs and
-`pnpm study --help` for [registered studies](bench/study.ts).
+For real maps, run `pnpm --dir ../ganglia-data status` to see registered PC
+clients, supported builds and cached scenes. To register an installation,
+set `GAME_VERSION` to its version and `GANGLIA_CONFIG` to the private noclip
+configuration file (absolute gameData path and keys).
 
-For general comparisons, run Local 50, Mechanisms 266 with controls, the
-Collection development sample (64 targets per map) and Navigation. Report first delivery,
-quality, gained and lost cases and resource costs. Limit claims to measured cases.
+```sh
+pnpm --dir ../ganglia-data client add "$GAME_VERSION" --config "$GANGLIA_CONFIG"
+pnpm --dir ../ganglia-data status
+```
+
+Set `GAME` to the value shown after `--game` for a supported build. If several
+clients share a version, the command shows the exact build ID. Leave
+`GANGLIA_PACK`, `GANGLIA_EXTRACTOR` and `GANGLIA_TRAVEL` unset. The first
+run prepares only the selected map. Set `GANGLIA_HOME` to share a store
+across checkouts.
+
+The selected catalog and physics stay fixed across toolchain and source
+changes. Keep the client registration. Reading a prepared map works without
+the installation. Extraction needs the matching installation and Node 26.
+Commands can use a single Node 26 distribution in the checkout's
+`.local/toolchain/` and report the switch on stderr. Keep the runtime fixed
+when comparing timings.
+
+Use `prepare-world --refresh --dry-run` to estimate the space required by
+the current build recipe. Remove `--dry-run` to prepare changed stages and
+switch after validation. Managed Indexed runs discover existing indexes by
+world, catalog, solver and rules. An explicit `--index` takes precedence.
+
+```sh
+pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
+pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1
+```
+
+Data commands and the Next research scripts print a terminal summary by
+default. Use `pnpm -s <command> --json` in pipelines. For example,
+`pnpm -s status --json` in the data package includes full build IDs and cache
+keys. Use `--jsonl` with `study` or `probe` to stream individual events.
+Benchmark `--output FILE` saves the full report in either display mode.
+A timeout can follow a valid delivery. Check the replay verdict separately.
+
+In the data package, `pnpm clean --apply` preserves selected objects unless
+you explicitly choose a `--key`. Removing a selected object requires a refresh
+before reuse. Use `prepare-world --pin` to protect a pair even after switching.
+Inspect `pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
+files. For optional selective installation, use `pnpm client versions --links FILE`
+on a trusted saved launcher response. Only `client install` downloads game files,
+with Python 3.10+, the matching response digest and an explicit file list.
+See `pnpm benchmark --help` and `pnpm study --help` for [studies](bench/study.ts).
+
+For comparisons, report first delivery, quality, gained and lost cases and resource
+costs on the selected requests. Limit claims to measured cases.
 Reserve the full two-map study, including the census, generated queries, cold
 and warm runs and time curves, for new solvers or formal baselines. Cold runs
 restart the solver process and retain OS file caches.

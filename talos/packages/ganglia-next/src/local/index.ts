@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 
-import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
 import { chordTiles, windowFor } from '#@/src/data/window.ts';
@@ -9,8 +10,6 @@ import { prepareTypeScript, type Rules, type Vec3, type Plan } from '#@/src/kern
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import { searchWindow, counters, type Incumbent } from '#@/src/local/search.ts';
 import { snapshot, type Adapter, type Online, type Outcome } from '#@/src/solver.ts';
-
-import { distance, vector } from '../../../ganglia/src/model/placement.ts';
 
 const settings = z.strictObject({
   backend: z.enum(['ts', 'rust', 'rust-single']).default('ts'),
@@ -68,6 +67,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
       if (performance.now() >= deadline) throw new Deadline();
     }
     let failure = 'frontier exhausted';
+    let unavailable: string | undefined;
     const attempted = new Set<string>();
     const prefixes = new Map<string, Plan>();
     try {
@@ -87,7 +87,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
               (i) => start.position[i * 2] < bounds.min[i] || start.position[i * 2] > bounds.max[i],
             )
           ) {
-            failure = 'outside-coverage';
+            unavailable = 'outside-coverage';
             continue;
           }
           const window = corridor(start.position, goal, world.span, pad, config.maxTiles);
@@ -156,7 +156,7 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
           } catch (e) {
             if (!(e instanceof WindowLimit)) throw e;
             stats.missing++;
-            failure = e.message;
+            unavailable = e.message;
           }
         }
         if (best) break;
@@ -169,7 +169,8 @@ export function localSolver(world: Terrain, rules: Rules, options: z.input<typeo
     if (!best && prefixes.size) partial('reachable prefix');
     const { residentBytes, peakReservedBytes, readBytes } = world.stats();
     return {
-      reason: best ? undefined : failure,
+      failure: !best && unavailable ? 'input-unavailable' : undefined,
+      reason: best ? undefined : (unavailable ?? failure),
       diagnostics: {
         ...stats,
         backend: config.backend,

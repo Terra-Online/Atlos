@@ -1,18 +1,17 @@
-import type { JumpModel } from '@opendfieldmap/ganglia';
+import type { JumpModel } from '@opendfieldmap/ganglia-data';
 import {
   findGoalHit,
   jumpConnection,
   jumpDuration,
   runOffConnection,
-} from '@opendfieldmap/ganglia/model';
-import type { DeviceFacts } from '@opendfieldmap/ganglia/solver';
+} from '@opendfieldmap/ganglia-data/model';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import type { DeviceFacts } from '@opendfieldmap/ganglia-data/physical';
 
 import { Failure, reject } from '#@/src/kernel/failure.ts';
 import type { Terrain } from '#@/src/kernel/ground.ts';
 import type { Timeline } from '#@/src/kernel/timeline.ts';
 import type { Action, RouteQuery, Segment, Vec3 } from '#@/src/kernel/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 type Device = DeviceFacts['devices'][number];
 function resolve(facts: DeviceFacts, match: (d: Device) => boolean, p: Vec3) {

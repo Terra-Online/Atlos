@@ -1,9 +1,8 @@
-import { tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
+import { tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { chordTiles, windowFor } from '#@/src/data/window.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';
-
-import { physicalTileSpan } from '../../../ganglia/src/model/coverage.ts';
 
 export const side = 5;
 export function districtAt([x, , z]: Vec3): Tile {

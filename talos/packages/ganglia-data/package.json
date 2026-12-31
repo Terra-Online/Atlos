@@ -1,0 +1,61 @@
+{
+  "name": "@opendfieldmap/ganglia-data",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Endfield scene preparation, geometry and read-only physics windows",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "imports": {
+    "#@/*": "./*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model/index.ts",
+    "./model/*": "./src/model/*.ts",
+    "./inspect": "./scripts/inspect/view.ts",
+    "./geometry": "./src/geometry.ts",
+    "./movement": "./src/movement.ts",
+    "./route": "./src/route.ts",
+    "./physical": "./src/physical.ts",
+    "./scene-pack": "./src/scene-pack.ts",
+    "./build": "./src/build.ts",
+    "./collision": "./src/collision.ts",
+    "./loader": "./src/loader.ts",
+    "./terrain/*": "./src/terrain/*.ts",
+    "./catalog": "./src/catalog.ts",
+    "./world": "./src/world.ts",
+    "./prepare": "./src/prepare.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny typescript/no-explicit-any src test scripts",
+    "test": "node --test test/*.test.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
+    "client": "node scripts/cli.ts client",
+    "prepare-world": "node scripts/cli.ts prepare-world",
+    "status": "node scripts/cli.ts status",
+    "clean": "node scripts/cli.ts clean"
+  },
+  "dependencies": {
+    "@mary-ext/array-fns": "0.1.0",
+    "@mary-ext/czar": "0.1.2",
+    "@mary-ext/ds-queue": "0.1.0",
+    "@noble/ciphers": "2.4.0",
+    "@recast-navigation/core": "0.44.0",
+    "meshoptimizer": "1.3.0",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "oxfmt": "0.78.0",
+    "oxlint": "1.93.0",
+    "playwright": "1.66.0",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24.12"
+  },
+  "packageManager": "pnpm@10.5.0"
+}

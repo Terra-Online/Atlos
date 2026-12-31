@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
+import { table } from '#@/scripts/terminal.ts';
 import { encode } from '#@/src/kernel/binary.ts';
 import {
   prepareTypeScript,
@@ -17,6 +18,7 @@ import { physical } from '#@/test/scene.ts';
 
 const { values } = parseArgs({
   options: {
+    json: { type: 'boolean' },
     batch: { type: 'string', default: '16' },
     rounds: { type: 'string', default: '5' },
     count: { type: 'string', default: '256' },
@@ -119,17 +121,18 @@ for (const [i, { op, physical: world, request }] of samples.entries()) {
     batch: stats(methods[2].times),
   });
 }
-console.log(
-  JSON.stringify(
-    {
-      count,
-      rounds,
-      batch,
-      units:
-        'microseconds per control, percentiles across runs; Node includes encoding and decoding',
-      rows,
-    },
-    null,
-    2,
-  ),
-);
+const units =
+  'microseconds per control, percentiles across runs; Node includes encoding and decoding';
+if (values.json) console.log(JSON.stringify({ count, rounds, batch, units, rows }, null, 2));
+else {
+  console.log(`Kernel timings   ${count} controls × ${rounds} rounds   batch ${batch}`);
+  console.log('Median / p95 in µs per control. Node includes encoding and decoding.\n');
+  const pair = ({ medianUs, p95Us }: ReturnType<typeof stats>) =>
+    medianUs.toFixed(2) + ' / ' + p95Us.toFixed(2);
+  console.log(
+    table(
+      ['Operation', 'TypeScript', 'Rust', 'Node', 'Node batched'],
+      rows.map((row) => [row.op, pair(row.ts), pair(row.rust), pair(row.node), pair(row.batch)]),
+    ),
+  );
+}

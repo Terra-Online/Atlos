@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import type { Surface } from '@opendfieldmap/ganglia';
+import type { Surface } from '@opendfieldmap/ganglia-data';
 
 import { prepareRegional } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';

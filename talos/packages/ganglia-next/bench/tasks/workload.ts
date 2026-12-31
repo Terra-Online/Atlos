@@ -1,12 +1,11 @@
-import { sha256 } from '@opendfieldmap/ganglia/scene-pack';
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
 import { collectionQuery, type Catalog } from '#@/src/catalog.ts';
 
-import { distance } from '../../../ganglia/src/model/placement.ts';
-
 export const selection = z.object({
-  group: z.enum(['pilot', 'census', 'holdout']).default('pilot'),
+  group: z.enum(['pilot', 'census']).default('pilot'),
   variant: z.enum(['all', 'bases', 'nearest-disabled', 'partial', 'few', 'single']).default('all'),
   seed: z.string().min(1).default('gameplay'),
 });
@@ -21,14 +20,8 @@ function ranked<T extends { id: string }>(items: T[], seed: string) {
 }
 
 /** Select requests only after the complete scene catalog is available for indexing. */
-export function gameplayWorkload(
-  catalog: Catalog,
-  options: z.input<typeof selection> = {},
-  mechanismTargets?: ReadonlySet<string>,
-) {
+export function gameplayWorkload(catalog: Catalog, options: z.input<typeof selection> = {}) {
   const { group, variant, seed } = selection.parse(options);
-  if (group === 'holdout' && !mechanismTargets)
-    throw new Error('Holdout requires mechanism target identities from the same source');
   const teleports = catalog.anchors.filter((a) => a.kind === 'teleport');
   const anchors = variant === 'bases' ? catalog.anchors : teleports;
   // Unlock once per scene so changing targets cannot move a player's unlocks.
@@ -44,16 +37,12 @@ export function gameplayWorkload(
     const index = bandLimitsMetres.filter((limit) => nearest >= limit).length;
     bands[index].push(target);
   }
-  if (group === 'pilot' && bands.some((band) => band.length < perBand))
-    throw new Error(`Pilot needs ${perBand} targets per distance band for ${catalog.scene}`);
   // Keep development identities fixed across unlock seeds. The census includes
-  // every eligible goal, so it overlaps both development and holdout.
+  // every eligible goal, including the development sample.
   const ordered = bands.map((band) => ranked(band, 'gameplay-pilot'));
   const pilot = new Set(ordered.flatMap((band) => band.slice(0, perBand)));
   const census = ordered.flat();
-  const heldOut = (t: Catalog['targets'][number]) => !pilot.has(t) && !mechanismTargets?.has(t.id);
-  const holdout = census.filter(heldOut);
-  const selected = { census, pilot: [...pilot], holdout }[group];
+  const selected = group === 'pilot' ? [...pilot] : census;
   const pilotIds = new Set([...pilot].map((t) => t.id));
   const bandById = new Map(ordered.flatMap((band, i) => band.map((t) => [t.id, i] as const)));
   const cases = selected.map(({ id, goal, interaction }) => {
@@ -66,8 +55,6 @@ export function gameplayWorkload(
       id,
       group: {
         pilot: pilotIds.has(id),
-        holdout: !mechanismTargets?.has(id) && !pilotIds.has(id),
-        mechanism: !!mechanismTargets?.has(id),
         airborne: !!interaction.airborne,
         band: bandById.get(id)!,
       },
@@ -92,10 +79,6 @@ export function gameplayWorkload(
       overlap: {
         census: cases.length,
         pilot: selected.filter((t) => pilot.has(t)).length,
-        holdout: mechanismTargets ? selected.filter(heldOut).length : null,
-        mechanisms: mechanismTargets
-          ? selected.filter((t) => mechanismTargets.has(t.id)).length
-          : null,
       },
     },
   };

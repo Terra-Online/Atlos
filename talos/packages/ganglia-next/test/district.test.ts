@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { indexDirectory } from '#@/src/indexed/directory.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { nativeLibrary, nativeInput } from '#@/src/kernel/binary.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';
@@ -108,4 +109,24 @@ test('a one-way step stays directed until the ascent limit changes', async () =>
   }
   assert.deepEqual(await directions(0.3), { ascent: false, descent: true });
   assert.deepEqual(await directions(0.5), { ascent: true, descent: true });
+});
+
+test('benchmark discovers a matching index under a different physics key and separates rules', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ganglia-lookup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const world = source();
+  const legacy = join(root, 'a'.repeat(64));
+  const destination = await indexDirectory(root, world, 'standard');
+  await buildIndex(legacy, world);
+  assert.equal(await indexDirectory(root, world, 'standard'), legacy);
+  await buildIndex(destination, world);
+  assert.equal(await indexDirectory(root, world, 'standard'), destination);
+  await rm(join(destination, 'blocks', '-1,0.json.zst'));
+  assert.equal(await indexDirectory(root, world, 'standard'), legacy);
+  await assert.rejects(openIndex(destination, world), /Missing region/);
+  const other = await indexDirectory(root, world, 'approach-speed');
+  assert.notEqual(other, legacy);
+  assert.notEqual(other, destination);
+  await buildIndex(other, world, { rules: 'approach-speed' });
+  assert.equal(await indexDirectory(root, world, 'approach-speed'), other);
 });

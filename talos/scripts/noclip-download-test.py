@@ -74,6 +74,27 @@ class Downloads(unittest.TestCase):
                 archive.extract(archive.select('escape.chk'), self.root / 'install')
             self.assertFalse((self.root / 'escape.chk').exists())
 
+    def test_interrupted_download_resumes_then_releases_verified_ranges(self):
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            entry = archive.select('test.chk')
+            output = self.root / 'install'
+            def stop(url, start, length):
+                if url.endswith('/2'):
+                    raise OSError('disconnected')
+                return self.ranges(url, start, length)
+            with patch.object(downloader, 'fetch_range', side_effect=stop):
+                with self.assertRaisesRegex(OSError, 'disconnected'):
+                    archive.install([entry], output, reserve=0)
+            self.assertFalse((output / entry.filename).exists())
+            with patch.object(downloader, 'fetch_range', side_effect=self.ranges) as fetch:
+                archive.install([entry], output, reserve=0)
+                self.assertTrue(fetch.called)
+                self.assertTrue(all(c.args[0].endswith('/2') for c in fetch.call_args_list))
+            self.assertEqual((output / entry.filename).read_bytes(), self.payload)
+            self.assertEqual(list(archive.cache.glob('[0-9]*')), [])
+
     def test_corrupt_payload_never_published(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
@@ -81,8 +102,12 @@ class Downloads(unittest.TestCase):
             entry = archive.select('test.chk')
             entry.CRC ^= 1
             with self.assertRaisesRegex(ValueError, 'CRC mismatch'):
-                archive.extract(entry, self.root / 'install')
+                archive.install([entry], self.root / 'install', reserve=0)
             self.assertFalse((self.root / 'install' / entry.filename).exists())
+            self.assertEqual(list(archive.cache.glob('[0-9]*')), [])
+            entry.CRC ^= 1
+            archive.install([entry], self.root / 'install', reserve=0)
+            self.assertEqual((self.root / 'install' / entry.filename).read_bytes(), self.payload)
 
     def test_zip64_locator_uses_joined_offsets(self):
         stream = io.BytesIO()

@@ -1,7 +1,6 @@
+import { vec3, interaction } from '@opendfieldmap/ganglia-data/catalog';
 import { z } from 'zod';
-
-export const vec3 = z.tuple([z.number(), z.number(), z.number()]);
-
+export { vec3 };
 export const routeQuerySchema = z.strictObject({
   starts: z.array(
     z.strictObject({
@@ -16,15 +15,7 @@ export const routeQuerySchema = z.strictObject({
     }),
   ),
   goal: vec3,
-  interaction: z
-    .strictObject({
-      radius: z.number().nonnegative(),
-      maxVertical: z.number().optional(),
-      facing: vec3.optional(),
-      halfAngle: z.number().optional(),
-      airborne: z.boolean().optional(),
-    })
-    .optional(),
+  interaction: interaction.optional(),
   initial: z
     .strictObject({
       energy: z.number().nonnegative().optional(),

@@ -1,3 +1,5 @@
+import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+
 import { type Environment } from '#@/bench/experiment.ts';
 import { digest } from '#@/bench/io.ts';
 import type { Candidate } from '#@/bench/reference.ts';
@@ -6,8 +8,6 @@ import { stratum } from '#@/bench/tasks/navigation.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { Action, PhysicalInput, Plan, RouteQuery, Vec3, Rules } from '#@/src/kernel/types.ts';
-
-import { distance } from '../../../ganglia/src/model/placement.ts';
 
 export type Sample = { task: Task; plan: Plan };
 export function wander(
@@ -133,7 +133,7 @@ export async function generateWitnesses(
         id,
         query,
         group: {
-          ...stratum(p, query.goal, 'open-world', 'unknown'),
+          ...stratum(p, query.goal, 'unknown'),
           terrain: source.group.terrain,
           sample: kind,
           actions: plan.actions.map((a) => a.mode).join('/'),

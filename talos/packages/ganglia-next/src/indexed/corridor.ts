@@ -1,4 +1,4 @@
-import { tileKey, type Tile } from '@opendfieldmap/ganglia/scene-pack';
+import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { districtAt } from '#@/src/indexed/grid.ts';
 import type { RouteQuery } from '#@/src/kernel/types.ts';

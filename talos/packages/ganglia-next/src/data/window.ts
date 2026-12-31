@@ -1,11 +1,10 @@
-import { gridTiles, tileKey, type Tile, type Bounds } from '@opendfieldmap/ganglia/scene-pack';
+import { physicalTileSpan as defaultSpan } from '@opendfieldmap/ganglia-data/model/coverage';
+import { shifted, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { supportBounds } from '@opendfieldmap/ganglia-data/model/supports';
+import { gridTiles, tileKey, type Tile, type Bounds } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
 import type { Request, Vec3 } from '#@/src/kernel/types.ts';
-
-import { physicalTileSpan as defaultSpan } from '../../../ganglia/src/model/coverage.ts';
-import { shifted, vector } from '../../../ganglia/src/model/placement.ts';
-import { supportBounds } from '../../../ganglia/src/model/supports.ts';
 export function windowFor(
   tiles: Tile[],
   physicalTileSpan = defaultSpan,

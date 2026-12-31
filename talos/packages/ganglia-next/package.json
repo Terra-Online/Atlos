@@ -26,11 +26,11 @@
     "micro": "pnpm native && node scripts/micro.ts",
     "stress": "pnpm native && node scripts/stress.ts",
     "probe": "pnpm native && node --max-old-space-size=6144 scripts/world-probes.ts",
-    "benchmark": "node --max-old-space-size=6144 bench/cli.ts",
-    "study": "node --max-old-space-size=6144 bench/study.ts"
+    "benchmark": "node scripts/benchmark.ts",
+    "study": "node scripts/study.ts"
   },
   "dependencies": {
-    "@opendfieldmap/ganglia": "workspace:*",
+    "@opendfieldmap/ganglia-data": "workspace:*",
     "zod": "4.3.6"
   },
   "devDependencies": {

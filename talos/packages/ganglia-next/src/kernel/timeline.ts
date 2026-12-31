@@ -1,4 +1,5 @@
-import { createLocomotionRules, findGoalHit } from '@opendfieldmap/ganglia/model';
+import { createLocomotionRules, findGoalHit } from '@opendfieldmap/ganglia-data/model';
+import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
 
 import { reject } from '#@/src/kernel/failure.ts';
 import type {
@@ -11,8 +12,6 @@ import type {
   Checkpoint,
   Execution,
 } from '#@/src/kernel/types.ts';
-
-import { distance, vector } from '../../../ganglia/src/model/placement.ts';
 
 type Boost = NonNullable<Segment['boost']>;
 type Pickup = Extract<Execution, { status: 'valid' }>['boosts'][number];

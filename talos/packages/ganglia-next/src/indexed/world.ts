@@ -1,11 +1,10 @@
+import { physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
 import { z } from 'zod';
 
 import { deviceFacts } from '#@/src/data/window.ts';
 import { openWorld } from '#@/src/data/world.ts';
 import type { Vec3, PhysicalInput } from '#@/src/kernel/types.ts';
 import type { Preparation } from '#@/src/solver.ts';
-
-import { physicalTileSpan } from '../../../ganglia/src/model/coverage.ts';
 
 export function longActions(facts: PhysicalInput['devices']) {
   const pairs: [Vec3, Vec3][] = [];

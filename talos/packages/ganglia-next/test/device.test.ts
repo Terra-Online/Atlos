@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { corners } from '@opendfieldmap/ganglia-data/model/placement';
+
 import { prepareTypeScript, type PhysicalInput, type Vec3 } from '#@/src/kernel/index.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import { compare } from '#@/test/conformance.ts';
 import { scenarios } from '#@/test/controls.ts';
 import { lift, wheel, point, trip, device, liftRide, walk } from '#@/test/devices.ts';
 import { physical } from '#@/test/scene.ts';
-
-import { corners } from '../../ganglia/src/model/placement.ts';
 
 test('a valid prefix cannot score a goal that has not been reached', () => {
   const request = trip(point(0), [walk(2)]);

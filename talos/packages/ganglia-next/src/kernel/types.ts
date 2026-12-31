@@ -3,11 +3,10 @@ import type {
   Segment,
   Route,
   GroundArrival as BaseArrival,
-  PhysicalInput as BasePhysical,
-  RouteQuery as BaseQuery,
-  RouteResult,
-} from '@opendfieldmap/ganglia';
-import type { LocomotionState } from '@opendfieldmap/ganglia/model';
+  PhysicalInput,
+  InteractionGoal,
+} from '@opendfieldmap/ganglia-data';
+import type { LocomotionState } from '@opendfieldmap/ganglia-data/model';
 
 export type { Vec3, Segment, LocomotionState };
 export type GroundArrival = BaseArrival & { groundRange?: [number, number] };
@@ -16,14 +15,14 @@ export interface Initial {
   velocity?: Vec3;
   boost?: { id: string; remaining: number };
 }
-export type RouteQuery = Omit<BaseQuery, 'starts'> & { starts: GroundArrival[]; initial?: Initial };
-export type PhysicalInput = BasePhysical & {
-  ground: {
-    build?: { tiles?: { x: number; z: number }[] } & BasePhysical['ground']['build'];
-    missingTiles?: { x: number; z: number }[];
-  } & BasePhysical['ground'];
+export type RouteQuery = {
+  starts: GroundArrival[];
+  goal: Vec3;
+  interaction?: InteractionGoal;
+  waypoints?: Vec3[];
+  initial?: Initial;
 };
-
+export type { PhysicalInput };
 export type Rules = 'standard' | 'approach-speed';
 export type Contact =
   | { feet: Vec3 }
@@ -86,7 +85,13 @@ export type Execution =
       status: 'valid';
       placements: NonNullable<Complete['placements']>;
       boosts: NonNullable<Complete['boosts']>;
-      supportBoxes: NonNullable<RouteResult['supportBoxes']>;
+      supportBoxes: {
+        min: Vec3;
+        max: Vec3;
+        device: string;
+        family: string;
+        role: 'board' | 'leave' | 'use';
+      }[];
       arrival: GroundArrival;
       cost: number;
       steps: Checkpoint[];

@@ -4,9 +4,7 @@ import type { Conditions } from '#@/src/solver.ts';
 export type Workload =
   | 'collection'
   | 'navigation'
-  | 'local-50'
-  | 'mechanisms'
-  | 'negative'
+  | 'coverage'
   | 'generated'
   | 'unseen-region'
   | 'unseen-state';
