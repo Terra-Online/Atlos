@@ -1,9 +1,9 @@
 import type { WorldIndex } from '@endfield/install/world-index';
 import type { QuestRef } from '@endfield/noclip-format/states';
 
-import { questRef } from '../state/story.ts';
+import { questRef } from '@endfield/game-data/game/state/story';
 
-import type { LevelWaterVolume } from './water-volumes.ts';
+import type { LevelWaterVolume } from '@endfield/game-data/game/water/water-volumes';
 
 // quests whose objectives need a pool drained (docs/game-data/water.md#depletable-pools)
 

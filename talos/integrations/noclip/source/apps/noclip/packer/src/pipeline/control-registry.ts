@@ -15,13 +15,13 @@ import { type Bounds, unionBounds, type Vec3 } from '@endfield/noclip-format/val
 import { mapDefined } from '@mary-ext/array-fns';
 
 import { sourceVisibility } from '../game/state/chunk-sources.ts';
-import { sceneStateControl } from '../game/state/scene-conditions.ts';
+import { sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
 import {
 	CONTROL_CATEGORIES,
 	type DraftControl,
 	type DraftRuleText,
 	type Visibility,
-} from '../game/state/scene-control.ts';
+} from '@endfield/game-data/game/state/scene-control';
 
 // one owner for a package's scene controls, conditional sets and visibility groups (apps/noclip/docs/package-format.md#conditions).
 // mechanisms register controls in any order; finish() orders derived controls after the controls they read,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { MemoCache } from '../ir/cache.ts';
+import type { MemoCache } from '@endfield/game-data/ir/cache';
 
 import { memoizeValue, PipelineRunner } from './runner.ts';
 

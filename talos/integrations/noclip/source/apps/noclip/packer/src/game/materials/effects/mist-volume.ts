@@ -1,7 +1,7 @@
 import type { MistVolumeSurface, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { undrawnBlend } from '../describe-steps.ts';
-import { linearRgb, type MaterialReader } from '../material-values.ts';
+import { linearRgb, type MaterialReader } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * `HGRP/Effect/VFXFakeVolumeFog` (`docs/game-data/effects.md#mist`), drawn only when additive

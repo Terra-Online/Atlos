@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Context } from '@endfield/install/context';
-import { collisionChunkFiles, readColliderGeometry } from './collision-inputs.ts';
+import { collisionChunkFiles, readColliderGeometry } from '@endfield/game-data/game/collision-inputs';
 
 const source = () => ({
 	m_BakedTriangleCollisionMesh: new Uint8Array(0),

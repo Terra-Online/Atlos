@@ -114,7 +114,7 @@ export class FrameQueue {
 	}
 
 	/** @param queue the GPU queue with this frame's work already enqueued */
-	submitted(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
+	submitted(queue: { onSubmittedWorkDone(): Promise<void> }): void {
 		this.#pending++;
 		this.#watch();
 		const start = performance.now();

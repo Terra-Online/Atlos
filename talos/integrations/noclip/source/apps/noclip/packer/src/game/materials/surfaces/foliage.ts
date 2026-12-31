@@ -8,7 +8,7 @@ import type {
 	TrunkInputs,
 } from '@endfield/noclip-format/surfaces';
 
-import { linearRgb, type MaterialReader, scaleRgb } from '../material-values.ts';
+import { linearRgb, type MaterialReader, scaleRgb } from '@endfield/game-data/game/materials/material-values';
 
 /** `HGRP/Foliage/Leaf`'s inputs (`docs/game-data/materials.md#foliage`) */
 export const leafInputsOf = (reader: MaterialReader): LeafInputs => {

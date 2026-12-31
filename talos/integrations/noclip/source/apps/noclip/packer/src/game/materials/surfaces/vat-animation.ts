@@ -1,7 +1,7 @@
 import type { UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { softBodyHdr, vatPadding } from '../effects/soft-body.ts';
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * `HGRP/Lit`'s vertex animations (`docs/game-data/materials.md#vertex-animation-textures`): Houdini's, which

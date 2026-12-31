@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { interactionGoal, interactionPoint, interactionRules } from './interaction-rules.ts';
+import { interactionGoal, interactionPoint, interactionRules } from '@endfield/game-data/game/interaction-rules';
 
 const source = { buildGuid: 'build', contentHash: 'content', path: 'template.json' };
 const bits = (value: number) => {

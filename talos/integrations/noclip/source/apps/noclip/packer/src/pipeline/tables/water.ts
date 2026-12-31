@@ -21,7 +21,7 @@ import type {
 
 import { definite, mapDefined, unique } from '@mary-ext/array-fns';
 
-import { type DraftControl, sceneControl } from '../../game/state/scene-control.ts';
+import { type DraftControl, sceneControl } from '@endfield/game-data/game/state/scene-control';
 import type { WaterDrain } from '../../game/water/water-drains.ts';
 import {
 	loadSectorTexture,
@@ -30,9 +30,9 @@ import {
 	type SceneWater,
 	type SourcedWaterSurface,
 } from '../../game/water/water-source.ts';
-import { type ScriptWaterLevel, waterActionTarget } from '../../game/water/water-volume-scripts.ts';
+import { type ScriptWaterLevel, waterActionTarget } from '@endfield/game-data/game/water/water-volume-scripts';
 import { type LoadedVolumeSurface, loadVolumeSurfaces } from '../../game/water/water-volume-surfaces.ts';
-import type { LevelWaterVolume } from '../../game/water/water-volumes.ts';
+import type { LevelWaterVolume } from '@endfield/game-data/game/water/water-volumes';
 import type { Place } from '../compile/asset-placement.ts';
 import type { PlacedTexture } from '../compile/assets.ts';
 import type { SyntheticMesh } from '../compile/synthetic-mesh.ts';

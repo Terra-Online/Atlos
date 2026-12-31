@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-interactives';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { toScript } from './script-drivers.ts';
-import { scriptedSteamIds, steamHazards } from './steam-hazards.ts';
+import { toScript } from '@endfield/game-data/game/script-drivers';
+import { scriptedSteamIds, steamHazards } from '@endfield/game-data/game/steam-hazards';
 
 const bits = (value: number) => {
 	const view = new DataView(new ArrayBuffer(4));

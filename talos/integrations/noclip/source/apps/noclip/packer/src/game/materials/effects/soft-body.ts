@@ -5,7 +5,7 @@
 
 import type { EffectSoftBody, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * the factor a Houdini VAT bound encodes in its digits, as the shader computes it in f32: `1 + x − ceil(x)`

@@ -74,7 +74,7 @@ test('effects wait for all their textures, unlit looks for their base colour', (
 	const waiting = {
 		castOnly: false,
 		stencil: true,
-		state: { slots: [null], alphaReady: false, complete: false },
+		state: { slots: [null], alphaPending: false, alphaReady: false, complete: false },
 	};
 	assert.equal(drawRangeOf(effect, { ...waiting, state: ready }), 'refract');
 	assert.equal(drawRangeOf(effect, waiting), null);

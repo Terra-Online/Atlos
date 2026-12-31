@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
-import type { PoseClip } from './prefabs/prefab.ts';
-import { bindingKey } from './prefabs/pose-paths.ts';
-import { circularRotations } from './circular-rotations.ts';
+import type { PoseClip } from '@endfield/game-data/game/prefabs/prefab';
+import { bindingKey } from '@endfield/game-data/game/prefabs/pose-paths';
+import { circularRotations } from '@endfield/game-data/game/circular-rotations';
 const path=bindingKey('Rotor');
 const clip=():PoseClip=>({animator:null,transforms:new Map(),active:new Map(),materials:new Map(),renderers:new Map(),
     motion:{materials:()=>new Map(),duration:8,sampleRate:60,loops:true,paths:[path],sample:t=>new Map([[path,[{kind:'rotation',value:[0,0,Math.sin(Math.PI*t/8),Math.cos(Math.PI*t/8)]}]]])}});

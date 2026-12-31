@@ -61,7 +61,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         'user-hub': 'apps/user-hub',
         layers: 'apps/layers',
         world: 'apps/world',
-        extractor: '.cache/noclip/apps/noclip/packer',
+        extractor: 'integrations/noclip/source/apps/noclip/packer',
         ganglia: 'packages/ganglia',
         search: 'oem-search',
         relink: 'oem-relink',
@@ -83,6 +83,10 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
             '--project',
             packageName ? '.' : project,
         ]);
+        if (name === 'extractor') {
+            for (const config of ['tsconfig.app.json', 'tsconfig.node.json'])
+                await runner.run('pnpm', ['--filter', '@endfield/noclip-viewer', 'exec', 'tsc', '--noEmit', '--project', config]);
+        }
         if (name === 'world') await runner.run('pnpm', ['--filter', packageName, 'exec', 'tsc', '--noEmit', '--project', 'tsconfig.worker.json']);
     }
 };
@@ -93,7 +97,7 @@ export const test = async (runner, app = 'all') => {
     )
         throw new Error(`Unknown test app: ${app}`);
     if (app === 'all' || app === 'scripts')
-        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
+        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/world-source.test.mjs']);
     if (app === 'all' || app === 'main' || app === 'relink') {
         await runner.run('pnpm', [
             'exec',
@@ -110,6 +114,7 @@ export const test = async (runner, app = 'all') => {
         await runner.run('pnpm', ['--filter', '@opendfieldmap/ganglia', 'test']);
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
+        await runner.run('node', ['--test', '--test-concurrency=4', 'integrations/noclip/source/**/*.test.ts']);
         await runner.run('node', ['--test', 'apps/world/dev-route-server.test.mjs', 'apps/world/route-worker.test.mjs', 'apps/world/bench/network.test.mjs']);
     }
     if (app === 'all' || app === 'layers')

@@ -23,7 +23,7 @@ import {
 	scaleRgb,
 	unsupported,
 	type Vec4,
-} from '../material-values.ts';
+} from '@endfield/game-data/game/materials/material-values';
 
 import { grassInputsOf, leafInputsOf, mushroomEmissionOf, trunkInputsOf } from './foliage.ts';
 import { layerOf, parallaxGlowOf } from './lit-overlays.ts';

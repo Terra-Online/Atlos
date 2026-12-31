@@ -5,7 +5,7 @@ import { multiplyMatrices, trsMatrix } from '@endfield/formats/unity/transform';
 import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
 
-import type { PrefabPose } from './prefab.ts';
+import type { PrefabPose } from '@endfield/game-data/game/prefabs/prefab';
 import {
 	emitterMotion,
 	placeAvatarBones,
@@ -14,7 +14,7 @@ import {
 	skinMotion,
 	type PoseFrames,
 	type PosedNode,
-} from './skin-pose.ts';
+} from '@endfield/game-data/game/prefabs/skin-pose';
 
 /** a quaternion turning `degrees` about z */
 const aboutZ = (degrees: number): [number, number, number, number] => {

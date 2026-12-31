@@ -151,7 +151,7 @@ it('groups small reads with their transfers and balances workers by outstanding 
 	const large = new SharedBytes(new ArrayBuffer(2 ** 20), 1);
 	const shared = new SharedBytes(new ArrayBuffer(32), 2);
 	const tiny = new SharedBytes(new ArrayBuffer(8), 1);
-	const jobs = [];
+	const jobs: ReturnType<typeof pool.run>[] = [];
 	pool.run(job(large, 0, large.data.byteLength), signal);
 	pool.batch(() => {
 		jobs.push(pool.run(job(shared, 0, 16), signal));

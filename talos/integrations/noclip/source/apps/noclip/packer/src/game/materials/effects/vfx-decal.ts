@@ -8,7 +8,7 @@ import type {
 } from '@endfield/noclip-format/surfaces';
 
 import { pastUvSets, undrawnBlend, undrawnKeywords } from '../describe-steps.ts';
-import { isUnsupported, type MaterialReader, unsupported } from '../material-values.ts';
+import { isUnsupported, type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import { degreesRotation, type EffectSlot, effectTexture, speedOf, UNSET_WHITE } from './effect-steps.ts';
 import { stackSharedOf } from './texture-stack.ts';

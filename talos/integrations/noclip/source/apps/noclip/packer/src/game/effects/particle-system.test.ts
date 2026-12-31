@@ -20,7 +20,7 @@ import {
 	particleShapeMesh,
 	readForceField,
 	readParticleSystem,
-} from './particle-system.ts';
+} from '@endfield/game-data/game/effects/particle-system';
 
 const constant = (value: number) => ({ minMaxState: 0, scalar: value, minScalar: 0 });
 const between = (min: number, max: number) => ({ minMaxState: 3, scalar: max, minScalar: min });

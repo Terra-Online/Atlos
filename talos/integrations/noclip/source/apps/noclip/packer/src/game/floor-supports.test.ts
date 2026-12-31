@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { trsMatrix } from '@endfield/formats/unity/transform';
-import { floorSupportPoses } from './floor-supports.ts';
+import { floorSupportPoses } from '@opendfieldmap/ganglia-data/extractor/game/floor-supports';
 
 test('world floors replace the moving root translation without a second placement transform', () => {
     const body = { movingRoot: trsMatrix([3, 0.5, 0], [0, 0, 0, 1], [1, 1, 1]),

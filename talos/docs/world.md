@@ -22,11 +22,9 @@ second full-frame load. Keep its SVG free of embedded shadows so the entire silh
 one shadow with transparent space around it. Multi-pass overlays still run afterwards.
 Route inspection, the route worker, workload hooks and the solver server are development tools.
 
-The renderer and extractor are generated from the pinned upstream archive and local patches in
-`integrations/noclip`. `pnpm noclip:prepare` materializes `.cache/noclip`; that ignored directory is a
-build input, not another Git checkout. Edit the integration patches, never the generated source.
-All six generated packages join the pnpm workspace. Game keys and exported game content stay
-outside the Atlos build and repository. See [the integration workflow](../integrations/noclip/README.md).
+Edit the renderer and extractor directly in the Talos workspace under `integrations/noclip/source`.
+Use the [integration workflow](../integrations/noclip/README.md) to choose a package and verify changes.
+Keep game keys and game content outside the repository.
 World consumes the viewer's host interface. React is deduplicated in the World bundle; type checking
 resolves the same Atlos React types. World uses TypeScript 7 to match the renderer's platform types.
 
@@ -78,17 +76,14 @@ Follow the [local development guide](world-development.md) to prepare game input
 start the main site and World, inspect routes and run integration checks.
 
 The independent build writes `dist/world` and a private receipt at `dist/.world-build.json`
-with the renderer pin, catalog and file hashes. Its build checks the source pin and uses an immutable
-catalog; local HTTP-catalog artifacts are reviewable but cannot be deployed by the release command.
-To update the renderer, update the archive and patches together against the latest upstream commit,
-prepare the source and validate the complete World and extractor pipeline. Keep only the current
-source archive, patches and Ganglia artifact. Repack incompatible maps instead of retaining old-format
-compatibility code. The upstream noclip checkout remains unmodified.
+with the renderer input digest, immutable catalog and file hashes. Local HTTP catalogs are for
+review. Deployment requires a verified HTTPS catalog and a matching frontend build.
+Repack incompatible maps together and verify their navigation, views and loading before publishing.
 
 ## Deployment
 
 `pnpm world:deploy` explicitly uploads the verified World artifact to its own Pages project. It
-checks the artifact hashes and renderer pin first. It never publishes the main site, game data,
+checks the artifact hashes and renderer digest first. It never publishes the main site, game data,
 DNS records or custom-domain bindings. Do not run it without release authorization.
 For production from a detached commit in the original checkout, use
 `pnpm world:deploy --branch main` to target the World Pages production branch explicitly.

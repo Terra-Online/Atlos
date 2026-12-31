@@ -3,7 +3,7 @@
  * they read past
  */
 
-import type { MaterialReader } from '../material-values.ts';
+import type { MaterialReader } from '@endfield/game-data/game/materials/material-values';
 
 import { VAT_KEYWORDS, vatKeyword, vatOf } from './vat-animation.ts';
 

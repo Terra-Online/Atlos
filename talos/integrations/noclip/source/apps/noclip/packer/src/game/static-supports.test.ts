@@ -3,8 +3,8 @@ import type { LevelInteractive } from '@endfield/formats/endfield/level-interact
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { PrefabPose } from './prefabs/prefab.ts';
-import { supportGeometry, supportMotion, supportObjectKind, representedSupport, paintingVariables } from './static-supports.ts';
+import type { PrefabPose } from '@endfield/game-data/game/prefabs/prefab';
+import { supportGeometry, supportMotion, supportObjectKind, representedSupport, paintingVariables } from '@opendfieldmap/ganglia-data/extractor/game/static-supports';
 
 test('support audit keeps persistent barriers and excludes only explicit removed/control families', () => {
     assert.equal(supportObjectKind('int_bridge_wuling_18m'), 'support');

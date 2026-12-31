@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { navigationPortals } from './navigation-portals.ts';
+import { navigationPortals } from '@opendfieldmap/ganglia-data/extractor/game/navigation-portals';
 
 test('joins only opposing authored boundaries over their shared span and allowed height', () => {
 	const edges = [

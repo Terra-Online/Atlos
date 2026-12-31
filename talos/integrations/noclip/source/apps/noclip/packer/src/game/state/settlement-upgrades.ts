@@ -3,8 +3,8 @@ import { isSparkBean, parseSparkTable, type SparkValue } from '@endfield/formats
 import type { Context } from '@endfield/install/context';
 import { VfsGroup } from '@endfield/install/vfs';
 
-import type { ProgressionLink } from './game-state.ts';
-import { loadProgressions, progressionId, type SceneProgression } from './scenery-variants.ts';
+import type { ProgressionLink } from '@endfield/game-data/game/state/game-state';
+import { loadProgressions, progressionId, type SceneProgression } from '@endfield/game-data/game/state/scenery-variants';
 
 // an outpost's level-up missions (docs/game-data/scene-states.md#outpost-upgrade-missions): each level but the
 // last names the mission that raises the outpost past it, so the mission is complete exactly when the outpost

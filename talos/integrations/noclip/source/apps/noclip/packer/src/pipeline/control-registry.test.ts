@@ -6,7 +6,7 @@ import {
 	derivedSource,
 	sceneControl,
 	SWITCH_VALUES,
-} from '../game/state/scene-control.ts';
+} from '@endfield/game-data/game/state/scene-control';
 
 import { ControlRegistry } from './control-registry.ts';
 

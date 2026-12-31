@@ -14,7 +14,7 @@ import type {
 } from '@endfield/noclip-format/surfaces';
 import type { TextureRef } from '@endfield/noclip-format/textures';
 
-import { type MaterialReader, scaleRgb } from '../material-values.ts';
+import { type MaterialReader, scaleRgb } from '@endfield/game-data/game/materials/material-values';
 
 /** a fade between two view depths that also works with equal ends (then a step at the start) */
 export const fadeRange = (start: number, end: number): FadeRange =>

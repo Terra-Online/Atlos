@@ -57,16 +57,16 @@ import {
 	type SceneVolumes,
 	scenePhaseLoader,
 	type SectionSource,
-} from '../../game/environment.ts';
+} from '@endfield/game-data/game/environment';
 import { type LoadedMaterial, loadMaterial } from '../../game/materials/material-load.ts';
-import { linearRgb, scaleRgb } from '../../game/materials/material-values.ts';
-import { allOf } from '../../game/state/game-state.ts';
+import { linearRgb, scaleRgb } from '@endfield/game-data/game/materials/material-values';
+import { allOf } from '@endfield/game-data/game/state/game-state';
 import {
 	type DraftControl,
 	sceneControl,
 	SWITCH_VALUES,
 	type Visibility,
-} from '../../game/state/scene-control.ts';
+} from '@endfield/game-data/game/state/scene-control';
 import {
 	bundleSources,
 	relocateSaved,

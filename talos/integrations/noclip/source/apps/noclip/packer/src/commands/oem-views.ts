@@ -1,3 +1,4 @@
+import { type DecodeJob, type DecodePool, type Decoded, type PackageSource, SharedBytes, buildTileTree, decodeData, openViewerPackage, pointPreview, pointViewKey } from '@endfield/noclip-viewer/offline';
 import { createHash, hash, randomUUID } from 'node:crypto';
 import { open, readFile, mkdir, mkdtemp, writeFile, rename, link, realpath, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -22,14 +23,6 @@ import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
 import { isTerrainHole, TERRAIN_PAGE_SAMPLES, terrainHeight } from '@endfield/noclip-format/terrain';
 import { tileAt, tileId } from '@endfield/noclip-format/tiles';
 
-import { decodeData } from '../../../viewer/src/package/decode-data.ts';
-import { SharedBytes, type DecodeJob, type DecodePool } from '../../../viewer/src/package/decode-pool.ts';
-import type { Decoded } from '../../../viewer/src/package/decode-protocol.ts';
-import type { PackageSource } from '../../../viewer/src/package/package-source.ts';
-import { openViewerPackage } from '../../../viewer/src/package/viewer-package.ts';
-import { pointPreview } from '../../../viewer/src/scene/point-preview.ts';
-import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
-import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
 import { arrivalFraming } from '../game/arrival-view.ts';
 import { writeClothPages } from '../game/cloth-pages.ts';
 import { firstViewBlobs } from '../game/first-view.ts';

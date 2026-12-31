@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-interactives';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
-import type { LevelWaterVolume } from './water/water-volumes.ts';
+import type { LevelWaterVolume } from '@endfield/game-data/game/water/water-volumes';
 import {
 	waterCurveOf,
 	waterFloaterOf,
 	waterFloaterPositions,
 	waterProgressGroups,
 	waterLevelDomain,
-} from './water-supports.ts';
+} from '@opendfieldmap/ganglia-data/extractor/game/water-supports';
 
 const bits = (value: number) => {
 	const b = new DataView(new ArrayBuffer(4));

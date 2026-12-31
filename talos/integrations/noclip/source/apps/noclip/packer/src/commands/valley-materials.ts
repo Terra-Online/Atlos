@@ -1,11 +1,10 @@
+import { Slot, materialLooks } from '@endfield/noclip-viewer/offline';
 import type { BlobRecord } from '@endfield/noclip-format/blob-table';
 import { BlobKind } from '@endfield/noclip-format/blobs';
 import { CORE_ARCHIVE_INDEX } from '@endfield/noclip-format/manifest';
 import type { MaterialTable } from '@endfield/noclip-format/materials';
 import type { TextureTable } from '@endfield/noclip-format/texture-table';
 
-import { Slot } from '../../../viewer/src/looks/look.ts';
-import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
 
 /** A shared input stays full size if even one draw uses it for a special surface or alpha test. */
 export function opaqueMaps(materials: MaterialTable, excluded: Set<number>): Set<number> {

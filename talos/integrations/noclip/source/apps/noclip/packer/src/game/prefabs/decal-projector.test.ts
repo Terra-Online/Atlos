@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { readDecalProjector } from './decal-projector.ts';
+import { readDecalProjector } from '@endfield/game-data/game/prefabs/decal-projector';
 
 // Si's Painting's carved grid (`P_rdecal_com_marking_carving+1_003_01` in `int_drawing_puzzle_01_postmodel`)
 const projector = (overrides: Record<string, unknown> = {}) => ({

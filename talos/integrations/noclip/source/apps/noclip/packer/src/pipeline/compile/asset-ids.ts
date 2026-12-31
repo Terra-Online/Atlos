@@ -2,7 +2,7 @@ import { createHash, hash as cryptoHash } from 'node:crypto';
 
 import { type LocatedObject, locatedObject, type ObjectRef } from '@endfield/install/assets/assets';
 
-import type { RendererMotion } from '../../game/prefabs/prefab.ts';
+import type { RendererMotion } from '@endfield/game-data/game/prefabs/prefab';
 import type { AssetRef } from '../../ir/asset-ref.ts';
 
 import { type SyntheticMesh, syntheticMeshKey } from './synthetic-mesh.ts';

@@ -12,7 +12,7 @@ import {
 	selectedAreas,
 	summarizeProgressions,
 	type SceneryVariants,
-} from './scenery-variants.ts';
+} from '@endfield/game-data/game/state/scenery-variants';
 
 const group = (index: number, logicState: number): DynamicResourceGroup => ({
 	resources: { type: 5, grid: 1, index, count: 1 },

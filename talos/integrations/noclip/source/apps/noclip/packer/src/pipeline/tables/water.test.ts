@@ -5,7 +5,7 @@ import type { Aabb } from '@endfield/formats/unity/values';
 import type { Bounds } from '@endfield/noclip-format/values';
 import type { WaterGlobal, WaterTable } from '@endfield/noclip-format/water';
 
-import type { LevelWaterVolume } from '../../game/water/water-volumes.ts';
+import type { LevelWaterVolume } from '@endfield/game-data/game/water/water-volumes';
 
 import {
 	configEntry,

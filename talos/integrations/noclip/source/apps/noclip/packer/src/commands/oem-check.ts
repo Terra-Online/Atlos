@@ -1,3 +1,4 @@
+import { pointViewKey } from '@endfield/noclip-viewer/offline';
 import { hash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -16,7 +17,6 @@ import {
 import type { StatesInfo } from '@endfield/noclip-format/states';
 import { viewState } from './oem-release.ts';
 
-import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
 
 import { checkBoot } from './oem-boot.ts';
 import { readCore } from './oem.ts';

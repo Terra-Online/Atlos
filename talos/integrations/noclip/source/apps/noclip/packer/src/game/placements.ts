@@ -1,7 +1,7 @@
 import type { Aabb } from '@endfield/formats/unity/values';
 
-import type { Alternatives } from './state/game-state.ts';
-import type { Requirement } from './state/scene-control.ts';
+import type { Alternatives } from '@endfield/game-data/game/state/game-state';
+import type { Requirement } from '@endfield/game-data/game/state/scene-control';
 
 // what `scene find` lists and how it describes it; the placements themselves come from the packer's own
 // sources (`pack/survey.ts`)

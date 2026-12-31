@@ -17,11 +17,11 @@ import { type Context, withContext } from '@endfield/install/context';
 import { errorText } from '@endfield/install/util/errors';
 
 import { loadMaterial } from '../../../game/materials/material-load.ts';
-import { DECAL_PROJECTOR_CLASS } from '../../../game/prefabs/decal-projector.ts';
+import { DECAL_PROJECTOR_CLASS } from '@endfield/game-data/game/prefabs/decal-projector';
 import { readPrefabEnvironmentVolumes } from '../../../game/prefabs/prefab-environment.ts';
 import { readPrefabLights } from '../../../game/prefabs/prefab-lights.ts';
-import { walkPrefab } from '../../../game/prefabs/prefab-walk.ts';
-import { readPrefabRenderers } from '../../../game/prefabs/prefab.ts';
+import { walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
+import { readPrefabRenderers } from '@endfield/game-data/game/prefabs/prefab';
 import { DECAL_CUBE_PATH } from '../../../pipeline/discover/pack-content.ts';
 
 import { describeLoadedMaterial } from './material.ts';

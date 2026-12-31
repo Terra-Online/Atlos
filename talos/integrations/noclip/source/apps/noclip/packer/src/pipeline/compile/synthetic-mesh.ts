@@ -1,7 +1,7 @@
 import { type DecodedMesh, MeshTopology, VertexAttributeFormat } from '@endfield/formats/unity/mesh';
 import type { Aabb } from '@endfield/formats/unity/values';
 
-import { type LineRibbonSample, type SyntheticMesh, syntheticMeshKey } from '../../ir/synthetic-mesh.ts';
+import { type LineRibbonSample, type SyntheticMesh, syntheticMeshKey } from '@endfield/game-data/ir/synthetic-mesh';
 
 export { type LineRibbonSample, type SyntheticMesh, syntheticMeshKey };
 

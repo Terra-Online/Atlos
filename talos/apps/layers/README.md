@@ -41,7 +41,7 @@
 - `valleySource` / `LAYERS_VALLEY_SOURCE`（可选）：四号谷地原生导出目录
 - `wulingSource` / `LAYERS_WULING_SOURCE`（可选）：武陵原生导出目录
 - `gameConfig` / `LAYERS_GAME_CONFIG`：本地游戏配置文件（用于 `extract-*` / `export-*`）
-- `extractor` / `LAYERS_EXTRACTOR`（可选）：外部 noclip 提取器工作区目录（默认使用 `talos/.cache/noclip`）
+- `extractor` / `LAYERS_EXTRACTOR`（可选）：外部 noclip 提取器工作区目录（默认使用 `talos/integrations/noclip/source`）
 
 生成的辅助几何侧车 `data/rock-models.json`、`data/yinglung-ink-surfaces.json` 与 `data/painting-bridge-surfaces.json` 同样存放在 `data/` 下且被 Git 忽略。
 
@@ -69,7 +69,7 @@
 
 四号谷地与武陵大地图分别使用 `map01-ground-all.json` 和 `map02-ground-all.json`。独立场景使用各自的导航网格导出，例如蚀像寻遗使用 `dung01_wrdg001-navmesh.json`，由 noclip 的 `navmesh` 命令读取本机游戏数据生成。在本机使用的是同一 build GUID、不同内容哈希的导航网格快照。每份区域清单记录自己的几何来源，点位和地图配置使用 1.7.2。大地图的设施来自同构建的现有导出。
 
-帝江号（`Dijiang` / `DJ_1`）的地面读取 `base01_lv001-navmesh.json`。可用 Node 26 执行 `node talos/.cache/noclip/packages/extractor/src/cli.ts navmesh base01_lv001 -o <exports-dir>/base01_lv001-navmesh.json --config <game-config>` 生成与蚀像寻遗相同 build GUID 的导航快照。地名、点位和分层沿用 1.7.2 的地图配置，游戏未给帝江号主甲板单独定义地图楼层。中环穹顶和玻璃围栏以半透明呈现，舰桥座位、控制台和蚀像寻遗装置外框、支撑及控制器来自场景的原始中低 LOD。
+帝江号（`Dijiang` / `DJ_1`）的地面读取 `base01_lv001-navmesh.json`。可用 Node 26 执行 `node talos/integrations/noclip/source/apps/noclip/packer/src/cli.ts navmesh base01_lv001 -o <exports-dir>/base01_lv001-navmesh.json --config <game-config>` 生成与蚀像寻遗相同 build GUID 的导航快照。地名、点位和分层沿用 1.7.2 的地图配置，游戏未给帝江号主甲板单独定义地图楼层。中环穹顶和玻璃围栏以半透明呈现，舰桥座位、控制台和蚀像寻遗装置外框、支撑及控制器来自场景的原始中低 LOD。
 
 帝江号白模预览使用 `base01_lv001` 的完整外部舰体，以及 VFS 中 `Spaceship` 的纹理和十字装饰。舰体沿用飞白峰舰船的白模光照，点击舰体或舰名进入帝江号分区。准备脚本生成独立的 `atlos-dijiang.json` 和舰体网格包，并为横屏和竖屏调整取景。在分层目录包含 `DJ_1` 时，定位器可直接进入该场景。旧目录缺少此条目时使用平面地图。
 
@@ -83,7 +83,7 @@
 
 浮石和武陵的方形浮板使用游戏预制体的主体网格和法线，保留原比例，顶面随地图的高度倍率定位。需要更新本地 Git 忽略的 `data/rock-models.json` 模型时，在 Layers 目录运行 `node scripts/extract/export-rock-models.mjs [local game config]`（省略参数时读取 `data/sources.json` 或 `LAYERS_GAME_CONFIG`）。荷叶及未匹配原版模型的浮石和浮板使用通行导出的支撑网格。自动移动平台的轨迹从同一关卡的 Bézier 样条取样，手动浮石使用配置的停靠点。示意水车轮体使用白模地标样式、实际轴心、半径和旋转周期，环形轨迹可通过机关轨迹图例单独切换。勾选图例里的「播放运动」可播放预览。缺失或依赖曲线控制的时序使用简化的预览速度，轨迹仍来自关卡数据。
 
-生成器按 `scripts/region/landmarks.json` 指定的 3D 包 generation 和实例行提取白色地标，优先使用现有中低 LOD。重新提取时，`extractor` 或 `LAYERS_EXTRACTOR` 应指向与场景包兼容的 noclip 仓库根目录，其中须有 `packages/extractor/src/pack/read-package.ts` 和已安装的解码依赖。导出的白模按当前场景导航地形的实际最低海拔裁切。地标网格单独加载，图例下方的「地标」可切换显示。
+生成器按 `scripts/region/landmarks.json` 指定的 3D 包 generation 和实例行提取白色地标，优先使用现有中低 LOD。重新提取时默认使用工作区中的打包器和格式库。若显式指定外部旧版工具，`extractor` 或 `LAYERS_EXTRACTOR` 应指向与场景包兼容的 noclip 仓库根目录，其中须有 `packages/extractor/src/pack/read-package.ts` 和已安装的解码依赖。导出的白模按当前场景导航地形的实际最低海拔裁切。地标网格单独加载，图例下方的「地标」可切换显示。
 
 供能高地的超域试验场主楼、应龙关的烽燧台上部塔楼、遂明城中心的天师桩均沿用场景中的原始构件和摆放。应龙关禁门两侧城墙及其支撑单独降低不透明度，保留中央塔楼和其他建筑各自的样式。清波寨水车从实例自转配置或烘焙动画提取轮身和叶片，按原始轴向和转速播放。轮体保留原比例，轴心随地形高度倍率定位。枢纽基地电站风车使用原始旋转曲线，武陵城总桩办公室附近的龙像由五件原始实体网格组成。试验园区树冠的透明混合材质按原始实例单独选入白模。总桩办公室的沙盘取自原场景的台座、武陵地形与建筑投影，侵蚀标记采用场景包默认的任务完成状态。
 

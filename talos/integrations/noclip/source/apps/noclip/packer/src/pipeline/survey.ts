@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { Context } from '@endfield/install/context';
 
-import type { SceneEnvironmentVolume } from '../game/environment.ts';
+import type { SceneEnvironmentVolume } from '@endfield/game-data/game/environment';
 
 import { PackCache } from './cache/pack-cache.ts';
 import {

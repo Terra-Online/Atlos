@@ -23,14 +23,14 @@ import { ChainFlags, type ChainDraw, DrawRole, type RowPath } from '@endfield/no
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { gridIdReach } from '../../game/dynamic/dynamic-grids.ts';
-import type { StructureModel } from '../../game/dynamic/dynamic-structures.ts';
+import { gridIdReach } from '@endfield/game-data/game/dynamic/dynamic-grids';
+import type { StructureModel } from '@endfield/game-data/game/dynamic/dynamic-structures';
 import { proxyLevelReaches } from '../../game/dynamic/proxy-reach.ts';
-import { axisLengths, withAxisLengths } from '../../game/effects/particle-mesh.ts';
-import { billboardPlacement } from '../../game/prefabs/billboard.ts';
+import { axisLengths, withAxisLengths } from '@endfield/game-data/game/effects/particle-mesh';
+import { billboardPlacement } from '@endfield/game-data/game/prefabs/billboard';
 import { placePrefabLight, readPrefabLights, type PrefabLight } from '../../game/prefabs/prefab-lights.ts';
 import type { PrefabRoots } from '../../game/prefabs/prefab-root.ts';
-import { type EffectLodSource, readPrefabRenderers, type PrefabRenderer } from '../../game/prefabs/prefab.ts';
+import { type EffectLodSource, readPrefabRenderers, type PrefabRenderer } from '@endfield/game-data/game/prefabs/prefab';
 import {
 	bundleSources,
 	relocateSaved,
@@ -59,7 +59,7 @@ import {
 /** unique prefabs decoded concurrently while prefetching */
 const PREFAB_CONCURRENCY = 16;
 
-const PREFAB_RENDERERS_ENTRY = new URL('../../game/prefabs/prefab.ts', import.meta.url);
+const PREFAB_RENDERERS_ENTRY = new URL(import.meta.resolve('@endfield/game-data/game/prefabs/prefab'));
 const PREFAB_LIGHTS_ENTRY = new URL('../../game/prefabs/prefab-lights.ts', import.meta.url);
 
 /** a {@link PrefabRenderer} whose mesh and material refs are located without holding bundles open */

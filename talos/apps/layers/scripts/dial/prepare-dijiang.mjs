@@ -1,15 +1,11 @@
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { BufferAttribute, BufferGeometry } from 'three';
 import selection from './dijiang-exterior.json' with { type: 'json' };
 import { loadSelectedAssembly } from '../region/landmark-source.mjs';
 import { requireLayersPath } from '../config/local-sources.mjs';
 
-const extractor = createRequire(new URL('../../../../.cache/noclip/packages/extractor/package.json', import.meta.url));
-
 export async function prepareDijiangHull() {
     const release = requireLayersPath('pointRelease');
-    const { MeshoptSimplifier } = await import(pathToFileURL(extractor.resolve('meshoptimizer/simplifier')).href);
+    const { MeshoptSimplifier } = await import('meshoptimizer/simplifier');
     await MeshoptSimplifier.ready;
     const source = await loadSelectedAssembly(release, selection);
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

@@ -12,7 +12,7 @@ import type {
 } from '@endfield/noclip-format/surfaces';
 
 import { tiledSlot } from '../describe-steps.ts';
-import { linearRgb, type MaterialReader, scaleRgb } from '../material-values.ts';
+import { linearRgb, type MaterialReader, scaleRgb } from '@endfield/game-data/game/materials/material-values';
 
 /** `_PARALLAX_MAP`'s glow (`docs/game-data/materials.md#lit-layers`) */
 export const parallaxGlowOf = (

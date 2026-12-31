@@ -9,8 +9,8 @@ import {
 	linkScripts,
 	toScript,
 	type Script,
-} from './script-drivers.ts';
-import type { GameCondition } from './state/game-state.ts';
+} from '@endfield/game-data/game/script-drivers';
+import type { GameCondition } from '@endfield/game-data/game/state/game-state';
 
 const node = (type: string, fields: Record<string, MemoryPackValue>): MemoryPackValue => ({
 	$type: `Beyond_Gameplay_Actions_${type}ForMemoryPack`,

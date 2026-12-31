@@ -7,7 +7,7 @@ import type {
 import type { Rgb } from '@endfield/noclip-format/values';
 
 import { pastUvSets, undrawnKeywords } from '../describe-steps.ts';
-import { isUnsupported, linearRgb, type MaterialReader, unsupported } from '../material-values.ts';
+import { isUnsupported, linearRgb, type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 import { isLitDither, NO_LIGHTING_SHADER } from '../surfaces/dithered.ts';
 
 import { effectTexture, matrixRotationOf, speedOf, UNSET_WHITE } from './effect-steps.ts';

@@ -7,9 +7,9 @@ import { conditionVisible } from '@endfield/noclip-format/conditions';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { GameState } from './game-state.ts';
-import { defaultSceneStates, loadSceneStates, sceneStateControls } from './scene-conditions.ts';
-import type { Visibility } from './scene-control.ts';
+import { GameState } from '@endfield/game-data/game/state/game-state';
+import { defaultSceneStates, loadSceneStates, sceneStateControls } from '@endfield/game-data/game/state/scene-conditions';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
 
 test('scene states follow the quests their conditions read; states without a condition start off', async () => {
 	const map: Pick<MapConfig, 'sceneStates' | 'sceneStateConditions'> = {

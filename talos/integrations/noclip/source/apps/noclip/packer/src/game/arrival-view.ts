@@ -1,9 +1,8 @@
+import { type CameraPose, type Triangle, pointBlocked, pointFrameFits } from '@endfield/noclip-viewer/offline';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
 import { sampleRoute } from '@opendfieldmap/ganglia';
 
-import type { CameraPose } from '../../../viewer/src/scene/noclip-controls.ts';
-import { pointBlocked, pointFrameFits, type Triangle } from '../../../viewer/src/scene/point-view.ts';
 
 /**
  * @param points verified arrival route in Unity coordinates, ending at the target

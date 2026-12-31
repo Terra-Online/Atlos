@@ -1,3 +1,4 @@
+import { Camera, type ContentItem, EnvironmentFades, Selector, Slot, alphaTextureOf, applyBlend, buildTileTree, materialLooks, planBlend, towardsLight } from '@endfield/noclip-viewer/offline';
 import { hash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,14 +17,6 @@ import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
 import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
 import { decodeTree } from '@endfield/noclip-format/tree';
 
-import { applyBlend, EnvironmentFades, planBlend } from '../../../viewer/src/environment/blend.ts';
-import { towardsLight } from '../../../viewer/src/environment/sun.ts';
-import { alphaTextureOf, Slot } from '../../../viewer/src/looks/look.ts';
-import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
-import { Camera } from '../../../viewer/src/scene/camera.ts';
-import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
-import { Selector } from '../../../viewer/src/streaming/selection.ts';
-import type { ContentItem } from '../../../viewer/src/streaming/stream-manager.ts';
 import { OPENING_ASPECT, OPENING_REACH, OpeningVisibility } from './opening-visibility.ts';
 import { viewState } from './oem-release.ts';
 

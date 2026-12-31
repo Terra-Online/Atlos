@@ -1,8 +1,8 @@
 import { transformBounds } from '@endfield/formats/unity/transform';
 import type { Aabb } from '@endfield/formats/unity/values';
 
-import { gridIdReach } from '../../game/dynamic/dynamic-grids.ts';
-import type { DynamicStructures } from '../../game/dynamic/dynamic-structures.ts';
+import { gridIdReach } from '@endfield/game-data/game/dynamic/dynamic-grids';
+import type { DynamicStructures } from '@endfield/game-data/game/dynamic/dynamic-structures';
 import { chunkEntityPlacement } from '../instances/chains.ts';
 
 import { decalPlacement, type PackContent, UNIT_CUBE_BOUNDS } from './pack-content.ts';

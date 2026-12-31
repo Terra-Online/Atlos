@@ -10,7 +10,7 @@ import { BundleAssetFile } from '@endfield/install/bundles';
 import { Vfs } from '@endfield/install/vfs';
 
 import { readPrefabLights } from '../prefabs/prefab-lights.ts';
-import { readPrefabRenderers } from '../prefabs/prefab.ts';
+import { readPrefabRenderers } from '@endfield/game-data/game/prefabs/prefab';
 
 const object = (pathId: bigint, classId: number): ObjectInfo => ({
 	pathId,

@@ -1,4 +1,5 @@
-import { URL } from 'node:url';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -18,7 +19,7 @@ export async function writePhysicalAdapter(extractor) {
         join(source, 'game/physical-input.ts'),
         `${imports.join('\n')}
 import {readFileSync as readFixtureResult} from 'node:fs';
-export {physicalResources} from ${JSON.stringify(new URL('../.cache/noclip/packages/extractor/src/game/physical-input.ts', import.meta.url).href)};
+export {physicalResources} from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('@endfield/noclip-packer/game/physical-input')).href)};
 export const preparePhysicalRoute=async(resources,request,context)=>({solve:async(options)=>{
     const input=${JSON.stringify(join(extractor, 'physical-fixture-'))}+process.pid+'-request.json';
     const output=input+'-output.json';

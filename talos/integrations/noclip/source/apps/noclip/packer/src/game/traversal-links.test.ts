@@ -5,7 +5,7 @@ import { type Surface, type Vec3, type Wall } from '@opendfieldmap/ganglia';
 import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
 import { createGroundPlanner, jumpDuration } from '@opendfieldmap/ganglia/solver/host';
 
-import { traversalDevice } from './traversal-devices.ts';
+import { traversalDevice } from '@endfield/game-data/game/traversal-devices';
 import { deviceConnections, normalizeDevices } from './traversal-links.ts';
 
 const source = { buildGuid: 'build', contentHash: 'hash' };

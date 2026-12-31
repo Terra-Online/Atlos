@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { characterMovement, commonCapsule } from './character-movement.ts';
+import { characterMovement, commonCapsule } from '@endfield/game-data/game/character-movement';
 
 const component = (rid: bigint, radius: number) => ({
 	rid,

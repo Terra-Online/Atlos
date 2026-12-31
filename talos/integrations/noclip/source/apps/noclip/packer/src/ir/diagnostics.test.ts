@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { DiagnosticCollector } from './diagnostics.ts';
+import { DiagnosticCollector } from '@endfield/game-data/ir/diagnostics';
 
 describe('DiagnosticCollector', () => {
 	it('groups diagnostics deterministically by severity, domain, and reason with deduplicated samples', () => {

@@ -58,6 +58,9 @@ talos/.pages-dist/
 talos/.release-work/
 talos/release-artifacts/
 talos/.cache/
+/talos/integrations/noclip/source/**/*.local.json
+/talos/integrations/noclip/source/**/out/
+/talos/integrations/noclip/source/**/.cache/
 talos/locale/data
 talos/rum
 

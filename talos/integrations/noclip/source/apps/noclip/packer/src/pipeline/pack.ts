@@ -22,7 +22,7 @@ import { encodeTextureTable } from '@endfield/noclip-format/texture-table';
 import { tileAt } from '@endfield/noclip-format/tiles';
 import { ContentKind, encodeTree } from '@endfield/noclip-format/tree';
 
-import { defaultSceneStates } from '../game/state/scene-conditions.ts';
+import { defaultSceneStates } from '@endfield/game-data/game/state/scene-conditions';
 import { loadWaterDrains } from '../game/water/water-drains.ts';
 
 import { ARCHIVE_CAP, ArchiveLayout, TERRAIN_LAYER_STEM } from './archives.ts';

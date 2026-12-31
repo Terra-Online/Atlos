@@ -3,7 +3,7 @@ import type { Rgb } from '@endfield/noclip-format/values';
 
 import { undrawnKeywords } from '../describe-steps.ts';
 import { matrixRotationOf, nearFadeOf, speedOf } from '../effects/effect-steps.ts';
-import { isUnsupported, linearRgb, type MaterialReader, scaleRgb, unsupported } from '../material-values.ts';
+import { isUnsupported, linearRgb, type MaterialReader, scaleRgb, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * keywords a `HGRP/Effect/VFXDitherAlpha` material can have and still be drawn as a dithered surface.

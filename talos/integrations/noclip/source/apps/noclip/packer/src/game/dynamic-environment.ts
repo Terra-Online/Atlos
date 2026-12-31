@@ -10,7 +10,7 @@ import type { Context } from '@endfield/install/context';
 import { VfsGroup } from '@endfield/install/vfs';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
-import type { SceneEnvironmentVolume } from './environment.ts';
+import type { SceneEnvironmentVolume } from '@endfield/game-data/game/environment';
 
 const ROOT = 'Beyond_Gameplay_LevelDataForMemoryPack';
 const ENV_FIELDS = new Set(['environmentVolumes']);

@@ -2,8 +2,7 @@
 
 Maintain the solvers used by World and the data utilities shared with Ganglia Next.
 Use one game snapshot for geometry, device facts and movement data.
-Maintain noclip adapters and renderer extensions in `talos/integrations/noclip` patches.
-The `.cache/noclip` tree is generated.
+Maintain the source adapters and renderer in `talos/integrations/noclip/source`.
 
 ## Code changes
 

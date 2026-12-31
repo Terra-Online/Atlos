@@ -5,7 +5,7 @@ import { multiplyMatrices, trsMatrix, unityEulerQuaternion } from '@endfield/for
 import type { Aabb } from '@endfield/formats/unity/values';
 import { ChainFlags } from '@endfield/noclip-format/instances';
 
-import { billboardPlacement, readBillboard } from './billboard.ts';
+import { billboardPlacement, readBillboard } from '@endfield/game-data/game/prefabs/billboard';
 
 const near = (actual: ArrayLike<number>, expected: ArrayLike<number>) => {
 	assert.equal(actual.length, expected.length);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { readEmissiveOverride } from './emissive-override.ts';
+import { readEmissiveOverride } from '@endfield/game-data/game/prefabs/emissive-override';
 
 // the water drone targets' component (int_waterdrone_floating_target_postmodel) and material
 // (M_anm_map02_machine+1_003_02, `_EMISSIVE_ANIM_SWEEP`)

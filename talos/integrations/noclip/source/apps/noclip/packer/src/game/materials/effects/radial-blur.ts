@@ -1,7 +1,7 @@
 import type { RadialBlurSurface, RefractTexture, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { undrawnBlend, undrawnKeywords } from '../describe-steps.ts';
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import {
 	degreesRotation,

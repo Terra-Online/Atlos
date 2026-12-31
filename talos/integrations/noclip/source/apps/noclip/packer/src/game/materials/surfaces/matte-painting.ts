@@ -1,6 +1,6 @@
 import type { MattePaintingSurface } from '@endfield/noclip-format/surfaces';
 
-import { linearRgb, type MaterialReader, scaleRgb } from '../material-values.ts';
+import { linearRgb, type MaterialReader, scaleRgb } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * `HGRP/MattePainting` (`docs/game-data/materials.md#matte-paintings`)

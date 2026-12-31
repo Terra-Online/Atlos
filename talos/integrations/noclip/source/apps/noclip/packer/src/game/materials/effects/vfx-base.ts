@@ -13,7 +13,7 @@ import type {
 
 import { pastUvSets, undrawnKeywords } from '../describe-steps.ts';
 import { BlendFactor } from '../material-classify.ts';
-import { isUnsupported, type MaterialReader, readerOf, unsupported } from '../material-values.ts';
+import { isUnsupported, type MaterialReader, readerOf, unsupported } from '@endfield/game-data/game/materials/material-values';
 import { VAT_KEYWORDS, vatOf } from '../surfaces/vat-animation.ts';
 
 import {

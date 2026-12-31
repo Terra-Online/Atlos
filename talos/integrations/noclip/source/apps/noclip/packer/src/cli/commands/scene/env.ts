@@ -19,8 +19,8 @@ import {
 	resolveLevelPost,
 	scenePhaseLoader,
 	type SceneEnvironmentVolume,
-} from '../../../game/environment.ts';
-import { defaultSceneStates, sceneStateControl } from '../../../game/state/scene-conditions.ts';
+} from '@endfield/game-data/game/environment';
+import { defaultSceneStates, sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
 import { surveyPlacedVolumes, surveyPlacements } from '../../../pipeline/survey.ts';
 
 import type { SceneSubArgs } from './parser.ts';

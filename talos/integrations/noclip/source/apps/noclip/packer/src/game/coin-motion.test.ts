@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { LevelSpline } from '@endfield/formats/endfield/level-splines';
-import { coinMotion } from './coin-motion.ts';
+import { coinMotion } from '@endfield/game-data/game/coin-motion';
 
 const bits = (value: number): string => {
 	const view = new DataView(new ArrayBuffer(4));

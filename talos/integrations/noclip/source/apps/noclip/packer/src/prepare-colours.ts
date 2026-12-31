@@ -1,3 +1,4 @@
+import { LookFlags, Slot, materialLooks } from '@endfield/noclip-viewer/offline';
 /** Optional colour transport. Keep all original v2 files for fallback. */
 import { spawn } from 'node:child_process';
 import { createHash, hash } from 'node:crypto';
@@ -22,9 +23,7 @@ import {
 } from '@endfield/noclip-format/manifest';
 import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
 import { AvifChannelKind, AvifTextureFlags, AvifTextureMode, encodeAvifTexture, type AvifChannelPayload } from '@endfield/noclip-format/avif-texture';
-import { LookFlags, Slot } from '../../viewer/src/looks/look.ts';
 import type { MaterialTable } from '@endfield/noclip-format/materials';
-import { materialLooks } from '../../viewer/src/looks/material-looks.ts';
 
 const [, , input, output, profile = 'balanced'] = process.argv;
 if (!input || !output || !['balanced', 'compact', 'lean', 'surfaces', 'planes'].includes(profile) || process.argv.length > 5)

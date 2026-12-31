@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { rectContains } from '@endfield/noclip-format/values';
 
-import { decodeDynamicGrid, dynamicGridReach } from './dynamic-grids.ts';
+import { decodeDynamicGrid, dynamicGridReach } from '@endfield/game-data/game/dynamic/dynamic-grids';
 
 // base01_lv001 (Dijiang) rows, seen from its exterior deck at unity (0.9, 10, −110.5)
 const DECK = [0.9, -110.5] as const;

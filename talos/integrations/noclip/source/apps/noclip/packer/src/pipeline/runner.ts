@@ -1,7 +1,7 @@
 import { type AssetResolver, recordBundleReads } from '@endfield/install/assets/assets';
 
 import { bundleSources, sourcesCurrent } from '../ir/bundle-memo.ts';
-import type { BundleSource, MemoCache } from '../ir/cache.ts';
+import type { BundleSource, MemoCache } from '@endfield/game-data/ir/cache';
 
 import { PhaseTimer } from './phase-timer.ts';
 

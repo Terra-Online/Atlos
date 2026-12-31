@@ -23,7 +23,7 @@ import {
 import { MeshoptEncoder } from 'meshoptimizer/encoder';
 import { MeshoptTangents } from 'meshoptimizer/tangents';
 
-import type { SkinMotion } from '../../game/prefabs/prefab.ts';
+import type { SkinMotion } from '@endfield/game-data/game/prefabs/prefab';
 import { aabbBounds } from '../instances/bounds.ts';
 
 // converts a decoded Unity mesh into a geometry blob (layout and per-attribute encodings in

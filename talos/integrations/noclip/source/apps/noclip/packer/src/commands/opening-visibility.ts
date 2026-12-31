@@ -1,6 +1,6 @@
+import { type Camera, type Plane, sweepPlanes } from '@endfield/noclip-viewer/offline';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
-import { sweepPlanes, type Camera, type Plane } from '../../../viewer/src/scene/camera.ts';
 
 // A small set of view rays ranks the optional reads left after the triangle-
 // tested focus list. A hollow building can cover a ray with its bounds alone,

@@ -29,6 +29,7 @@ const CONVERTER_ENTRIES: Record<ConvertJob['kind'], URL> = {
 const REPO_ROOT = new URL('../../../../../../', import.meta.url);
 const WORKSPACE_PACKAGE_DIRS: Record<string, string> = {
 	formats: 'packages/formats',
+	'game-data': 'packages/game-data',
 	install: 'packages/install',
 	cli: 'packages/cli',
 	'noclip-format': 'apps/noclip/format',

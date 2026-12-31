@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import { withContext } from '@endfield/install/context';
+import { pc164 } from '@endfield/install/layout';
 import { z } from 'zod';
 
 import { directory, checksum, fingerprint, lease } from '#@/src/cache.ts';
-import { extractor, gameModule, pkg, toolRecipe } from '#@/src/tool.ts';
+import { pkg } from '#@/src/tool.ts';
 
 export const home = () => resolve(process.env.GANGLIA_HOME || join(pkg, '../../../.local/ganglia'));
 const source = z.object({ buildGuid: z.string().min(1), contentHash: z.string().min(1) });
@@ -19,10 +21,7 @@ const client = z.object({
   stamp: z.string(),
 });
 export type Client = z.infer<typeof client>;
-export const pc164 = {
-  buildGuid: '2954fa80-23c1-1579-2b22-4ecfd6d70418',
-  contentHash: '23821a7611be5c0478dc4695d96fd74a',
-};
+export { pc164 };
 export function supported(c: Pick<Client, 'source'>) {
   return c.source.buildGuid === pc164.buildGuid && c.source.contentHash === pc164.contentHash;
 }
@@ -70,18 +69,6 @@ async function inputs(file: string, deep: boolean) {
 export async function register(root: string, version: string, file: string) {
   const config = resolve(file);
   const initial = await inputs(config, false);
-  const recipe = await toolRecipe();
-  const tool = await extractor(recipe);
-  const {
-    withContext,
-  }: {
-    withContext: (
-      file: string,
-      fn: (ctx: {
-        world: { manifest(): Promise<{ guid: string; contentHash: string }> };
-      }) => Promise<void>,
-    ) => Promise<void>;
-  } = await import(gameModule(tool, '../../../../packages/install/src/context'));
   let build: Client['source'] | undefined;
   await withContext(config, async (ctx) => {
     const m = await ctx.world.manifest();

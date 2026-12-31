@@ -6,7 +6,7 @@ import { CORE_ARCHIVE, CORE_BROTLI } from '@endfield/noclip-format/manifest';
 import { TOUR_DIR } from '@endfield/noclip-format/tour';
 
 /** default output directory for packed noclip viewer packages */
-export const DEFAULT_OUT = new URL('../../../viewer/out/', import.meta.url);
+export const DEFAULT_OUT = new URL('../../../../../../../../.cache/endfield/packages/', import.meta.url);
 
 /**
  * files and directories a package consists of; only these are removed when replacing a package. macOS Finder

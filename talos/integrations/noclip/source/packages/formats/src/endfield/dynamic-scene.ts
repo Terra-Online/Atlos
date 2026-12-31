@@ -325,7 +325,6 @@ const Slot = {
 /** record strides, in bytes */
 const Width = {
 	DataIndex: 16,
-	Model: 104,
 	Effect: 144,
 	Ecs: 36,
 	ResourceGroupWithStateDesc: 88,
@@ -352,15 +351,19 @@ const Width = {
 	LodGridResource: 92,
 } as const;
 
+export type ModelStride = 96 | 104;
+
 class LazyDynamicGrid implements DynamicGrid {
 	readonly id: number;
 	readonly #fb: FlatBuffer;
 	readonly #table: number;
+	readonly #stride: ModelStride;
 	#models: DynamicModel[] | undefined;
 	#effects: DynamicEffect[] | undefined;
 	#ecs: DynamicEcs[] | undefined;
 
-	constructor(id: number, fb: FlatBuffer, table: number) {
+	constructor(id: number, fb: FlatBuffer, table: number, stride: ModelStride) {
+		this.#stride = stride;
 		this.id = id;
 		this.#fb = fb;
 		this.#table = table;
@@ -371,7 +374,7 @@ class LazyDynamicGrid implements DynamicGrid {
 			const fb = this.#fb;
 			const vector = fb.vector(this.#table, Slot.Models);
 			this.#models = Array.from({ length: vector.length }, (_, n) => {
-				const at = vector.start + n * Width.Model;
+				const at = vector.start + n * this.#stride;
 				return {
 					pathHash: fb.u64(at + 64),
 					position: fb.vec3(at + 16),
@@ -427,7 +430,7 @@ class LazyDynamicGrid implements DynamicGrid {
  * @returns grids and entities in stored order
  * @throws {FormatError} if a component reference, visibility span, or row layout is invalid
  */
-export const readDynamicScene = (bytes: Uint8Array): DynamicScene => {
+export const readDynamicScene = (bytes: Uint8Array, stride: ModelStride = 104): DynamicScene => {
 	const fb = new FlatBuffer(bytes);
 	const root = fb.root();
 	const strings = fb.vector(root, Slot.RootStrings);
@@ -521,7 +524,7 @@ export const readDynamicScene = (bytes: Uint8Array): DynamicScene => {
 			return Array.from({ length: count }, (_, n) => fb.i32(integers.start + (index + n) * 4));
 		};
 
-		grids.push(new LazyDynamicGrid(gridId, fb, grid));
+		grids.push(new LazyDynamicGrid(gridId, fb, grid, stride));
 
 		const vectors = {
 			dataIndex: fb.vector(grid, Slot.DataIndex),

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { DynamicEntity } from '@endfield/formats/endfield/dynamic-scene';
 
-import { isInkRoadCollider, visibleInkRoadGroup } from './ink-road-collision.ts';
+import { isInkRoadCollider, visibleInkRoadGroup } from '@endfield/game-data/game/dynamic/ink-road-collision';
 
 const owner = (): DynamicEntity => ({
 	grid: 1,

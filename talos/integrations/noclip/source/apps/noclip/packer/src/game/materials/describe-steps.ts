@@ -6,7 +6,7 @@
 import type { TextureSlot } from '@endfield/noclip-format/materials';
 import type { UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
-import { type MaterialBlend, type MaterialReader, unsupported } from './material-values.ts';
+import { type MaterialBlend, type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /** @returns `unsupported` naming the material's blend unless it's one of `drawn`, else `null` */
 export const undrawnBlend = (

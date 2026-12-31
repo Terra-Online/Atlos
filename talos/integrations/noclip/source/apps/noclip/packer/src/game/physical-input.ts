@@ -20,9 +20,9 @@ import {
 import {
 	walkableCollisionIndices,
 	type CollisionRecord,
-} from './collision-ground.ts';
+} from '@endfield/game-data/game/collision-ground';
 import { normalizeDevices, deviceConnections } from './traversal-links.ts';
-import { roundExclusions } from './round-exclusions.ts';
+import { roundExclusions } from '@opendfieldmap/ganglia-data/extractor/game/round-exclusions';
 import { readRouteInput, type RouteCache } from '../route-cache.ts';
 type Source = { buildGuid: string; contentHash: string };
 type Profile = { radius: number; height: number };

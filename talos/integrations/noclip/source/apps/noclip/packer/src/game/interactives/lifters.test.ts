@@ -3,8 +3,8 @@ import { test } from 'node:test';
 
 import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
 
-import { lifterStart } from './lifters.ts';
-import { entityProperties } from './template-data.ts';
+import { lifterStart } from '@endfield/game-data/game/interactives/lifters';
+import { entityProperties } from '@endfield/game-data/game/interactives/template-data';
 
 const floatBits = (value: number): bigint => {
 	const view = new DataView(new ArrayBuffer(4));

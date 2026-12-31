@@ -1,0 +1,16 @@
+{
+	"name": "@endfield/game-data",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	},
+	"dependencies": {
+		"@endfield/cli": "workspace:*",
+		"@endfield/formats": "workspace:*",
+		"@endfield/install": "workspace:*",
+		"@endfield/noclip-format": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0"
+	}
+}

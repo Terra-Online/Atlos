@@ -1,11 +1,6 @@
+import { Camera, type CameraPose, type PointDraw, Slot, type Triangle, type ViewerPackage, materialLooks } from '@endfield/noclip-viewer/offline';
 import { FOCUS_BYTES, FOCUS_MEMBERS } from '@endfield/noclip-format/oem';
 
-import { Slot } from '../../../viewer/src/looks/look.ts';
-import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
-import type { ViewerPackage } from '../../../viewer/src/package/viewer-package.ts';
-import { Camera } from '../../../viewer/src/scene/camera.ts';
-import type { CameraPose } from '../../../viewer/src/scene/noclip-controls.ts';
-import type { PointDraw, Triangle } from '../../../viewer/src/scene/point-view.ts';
 
 const WIDTH = 41;
 const HEIGHT = 25;

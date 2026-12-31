@@ -3,13 +3,11 @@
 // Without --write, verifies the sidecar under data/ against the package and VFS.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { withContext } from '../../../../.cache/noclip/packages/extractor/src/context.ts';
-import { resolveObjectArg } from '../../../../.cache/noclip/packages/extractor/src/cli/commands/inspect/shared.ts';
-import { loadMesh } from '../../../../.cache/noclip/packages/extractor/src/game/assets/asset-decode.ts';
-import { walkPrefab } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-walk.ts';
+import { withContext } from '@endfield/install/context';
+import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
+import { loadMesh } from '@endfield/install/assets/asset-decode';
+import { walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
 import { inkSidecar, openInkPackage, readInkSidecar, sameInkSource } from '../region/ink-surfaces.mjs';
 import { requireLayersPath } from '../config/local-sources.mjs';
 
@@ -22,15 +20,10 @@ if (positional.some((arg) => arg.startsWith('-')) || positional.length > 2) {
 const config = requireLayersPath('gameConfig', { cli: positional[0] });
 const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
 
-// Resolve the formats and package-format exports from the noclip workspace.
-const noclip = createRequire(new URL('../../../../.cache/noclip/packages/extractor/package.json', import.meta.url));
-const fromNoclip = (entry) => import(pathToFileURL(noclip.resolve(entry)));
-const [{ readCollisionMesh }, { UnityClass }, { asPPtr, objectsField, pptrField }, { DrawRole }] = await Promise.all([
-    fromNoclip('@endfield-noclip/formats/unity/collision-mesh'),
-    fromNoclip('@endfield-noclip/formats/unity/serialized-file'),
-    fromNoclip('@endfield-noclip/formats/unity/values'),
-    fromNoclip('@endfield-noclip/package-format/instances'),
-]);
+import { readCollisionMesh } from '@endfield/formats/unity/collision-mesh';
+import { UnityClass } from '@endfield/formats/unity/serialized-file';
+import { asPPtr, objectsField, pptrField } from '@endfield/formats/unity/values';
+import { DrawRole } from '@endfield/noclip-format/instances';
 const meshColliderClass = 64;
 
 async function bridgeTriangles(ctx, resolver, ref, { id, prefab }) {

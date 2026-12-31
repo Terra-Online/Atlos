@@ -22,8 +22,8 @@ import {
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { sceneStateControl } from '../../game/state/scene-conditions.ts';
-import type { Visibility, Requirement } from '../../game/state/scene-control.ts';
+import { sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
+import type { Visibility, Requirement } from '@endfield/game-data/game/state/scene-control';
 import type { BlobStore } from '../cache/blob-store.ts';
 import type { PackCache, StepMemo } from '../cache/pack-cache.ts';
 

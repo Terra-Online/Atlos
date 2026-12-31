@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 
 import { parseInteger } from '@endfield/cli/helpers';
 import { withContext } from '@endfield/install/context';
-import { collectCollisionInputs } from '../game/collision-inputs.ts';
+import { collectCollisionInputs } from '@endfield/game-data/game/collision-inputs';
 
 export const summary =
 	'export streamed collider poses, shapes, filters and cooked geometry for a cell or global chunk';

@@ -1,7 +1,7 @@
 import type { UnsupportedSurface, WetnessDecalSurface } from '@endfield/noclip-format/surfaces';
 
 import { undrawnKeywords } from '../describe-steps.ts';
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 const WETNESS_DECAL_KEYWORDS = new Set(['_USE_MASK']);
 

@@ -1,7 +1,7 @@
+import { pointPose } from '@endfield/noclip-viewer/offline';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { pointPose } from '../../../viewer/src/scene/point-view.ts';
 
 import { arrivalHeadings } from './arrival-view.ts';
 it('frames an east-to-west arrival from beyond the target, obliquely looking east', () => {

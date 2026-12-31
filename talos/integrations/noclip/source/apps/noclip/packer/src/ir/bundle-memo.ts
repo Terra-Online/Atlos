@@ -1,7 +1,7 @@
 import type { BundleManifest } from '@endfield/formats/hg/bundle-manifest';
 import type { AssetResolver, LocatedObject } from '@endfield/install/assets/assets';
 
-import type { BundleSource } from './cache.ts';
+import type { BundleSource } from '@endfield/game-data/ir/cache';
 
 // shared helpers for caching values that read Unity bundles and reference objects inside them: bundle indices
 // shift across game updates, so memos record bundle names and catalog MD5s and relocate indices on recall.

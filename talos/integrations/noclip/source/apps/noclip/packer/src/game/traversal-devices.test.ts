@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ropePairs, traversalDevice } from './traversal-devices.ts';
+import { ropePairs, traversalDevice } from '@endfield/game-data/game/traversal-devices';
 
 const placement = (id: string, y: number, target: string) => ({
 	entityDataIdKey: 'int_rope_port',

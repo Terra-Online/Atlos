@@ -72,6 +72,7 @@ const ref = (type: number, index: number, num = 0) => [0, type, GRID, index, num
 const build = (
 	options: {
 		resType?: number;
+		modelBytes?: 96 | 104;
 		scriptDefault?: number;
 		gates?: { compare: number };
 		/** the effect row's second copy of its position, which should repeat the first */
@@ -185,11 +186,12 @@ const build = (
 		2,
 	];
 	w.link(grid.get(3)!, w.structs(4, [[42], [701]]));
-	const models = w.structs(104, [[], [], []]);
+	const stride = options.modelBytes ?? 104;
+	const models = w.structs(stride, [[], [], []]);
 	w.view.setFloat32(models + 4 + 16, 12.5, true);
 	w.view.setBigUint64(models + 4 + 64, 0x123456789n, true);
-	w.view.setFloat32(models + 4 + 104 + 16, -3.5, true);
-	w.view.setBigUint64(models + 4 + 104 + 64, 0x987654321n, true);
+	w.view.setFloat32(models + 4 + stride + 16, -3.5, true);
+	w.view.setBigUint64(models + 4 + stride + 64, 0x987654321n, true);
 	w.link(grid.get(7)!, models);
 	const effects = w.structs(144, [[]]);
 	w.view.setFloat32(effects + 4 + 16, -7, true);
@@ -313,6 +315,15 @@ test('reads mission and loading variable gates; level-only variables are not gat
 
 test('rejects a ResourceComp whose Res slice is not a ResourceGroupWithStateDesc slice', () => {
 	assert.throws(() => readDynamicScene(build({ resType: DynamicData.Model })), FormatError);
+});
+
+test('lazy model reads keep the producing install’s row width across interleaved sessions', () => {
+	const early = readDynamicScene(build({ modelBytes: 96 }), 96);
+	const current = readDynamicScene(build(), 104);
+	for (const scene of [early, current]) {
+		assert.equal(scene.grids[0].models[1].pathHash, 0x987654321n);
+		assert.deepEqual(scene.grids[0].models[1].position, [-3.5, 0, 0]);
+	}
 });
 
 test('dynamic resources preserve both visibility gates and exact model/ECS references', () => {

@@ -7,7 +7,7 @@ import type { ReadyGeometry } from '@endfield/noclip-format/geometry';
 import { Queue } from '@mary-ext/ds-queue';
 
 import type { AssetRef } from '../../ir/asset-ref.ts';
-import type { BundleSource } from '../../ir/cache.ts';
+import type { BundleSource } from '@endfield/game-data/ir/cache';
 import type { BlobMeta } from '../cache/blob-file.ts';
 
 export type { BundleSource };

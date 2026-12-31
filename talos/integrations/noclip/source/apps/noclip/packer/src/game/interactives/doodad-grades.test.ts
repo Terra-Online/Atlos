@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { gradeForm, gradeMasks } from './doodad-grades.ts';
+import { gradeForm, gradeMasks } from '@endfield/game-data/game/interactives/doodad-grades';
 
 test('gradeForm picks the last form whose need the level meets', () => {
 	// Wuling's Si's Painting crates and Jingyu Valley's, against one shared control's levels

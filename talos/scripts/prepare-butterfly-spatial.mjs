@@ -1,6 +1,6 @@
 import { readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bezierPoint, readLevelSplines, splineCurves } from '../.cache/noclip/packages/formats/src/endfield/level-splines.ts';
+import { bezierPoint, readLevelSplines, splineCurves } from '@endfield/formats/endfield/level-splines';
 import { butterflySegments, segmentPositions } from '../src/data/marker/behavior/butterfly.ts';
 import { requireLayersPath } from '../apps/layers/scripts/config/local-sources.mjs';
 

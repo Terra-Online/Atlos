@@ -12,8 +12,8 @@ import type { ChunkContent, ChunkFile, ChunkSource, WorldIndex } from '@endfield
 import type { ChainDraw } from '@endfield/noclip-format/instances';
 import { type TileKey, tileAt, tileId } from '@endfield/noclip-format/tiles';
 
-import { collectSceneVolumes, type SceneVolumes } from '../../game/environment.ts';
-import type { Visibility } from '../../game/state/scene-control.ts';
+import { collectSceneVolumes, type SceneVolumes } from '@endfield/game-data/game/environment';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
 import { collectSceneWater, type SceneWater } from '../../game/water/water-source.ts';
 import type { PackCache } from '../cache/pack-cache.ts';
 import { chunkEntityPlacement } from '../instances/chains.ts';

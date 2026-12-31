@@ -1,7 +1,7 @@
 import type { ChunkSource } from '@endfield/install/world-index';
 
-import { sceneStateControl } from './scene-conditions.ts';
-import { type Visibility, type Requirement, streamAreaControl } from './scene-control.ts';
+import { sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
+import { type Visibility, type Requirement, streamAreaControl } from '@endfield/game-data/game/state/scene-control';
 
 /**
  * @param sources the chunk files holding a piece of content (repeats are fine)

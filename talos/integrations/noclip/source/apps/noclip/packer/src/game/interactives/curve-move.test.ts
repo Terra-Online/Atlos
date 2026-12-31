@@ -5,7 +5,7 @@ import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-inte
 import { readLevelSplines } from '@endfield/formats/endfield/level-splines';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { curveMoveOf, curvePath, isAutoMovePlatform } from './curve-move.ts';
+import { curveMoveOf, curvePath, isAutoMovePlatform } from '@endfield/game-data/game/interactives/curve-move';
 
 const param = (key: string, type: number, ...atoms: (string | number)[]): MemoryPackValue => ({
 	$type: 'Beyond_Gameplay_ParamKeyValueForMemoryPack',

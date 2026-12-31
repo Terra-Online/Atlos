@@ -3,9 +3,9 @@ import { it } from 'node:test';
 
 import { conditionVisible } from '@endfield/noclip-format/conditions';
 
-import { GameState } from '../state/game-state.ts';
+import { GameState } from '@endfield/game-data/game/state/game-state';
 
-import { nexusVisibility, RowSwitches } from './interactive-row.ts';
+import { nexusVisibility, RowSwitches } from '@endfield/game-data/game/interactives/interactive-row';
 
 it('shows the bridge console without enabling other late spawns or overlapping the mission replacement', () => {
 	const gate = nexusVisibility(new GameState(), {

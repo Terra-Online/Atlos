@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 
-import { routeHazards } from './route-hazards.ts';
+import { routeHazards } from '@endfield/game-data/game/route-hazards';
 
 const payload = {
 	$type: 'Beyond_Gameplay_LevelFunctionAreaData_RepatriateZoneDataForMemoryPack',

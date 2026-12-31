@@ -14,8 +14,8 @@ import { distanceInsideVolume } from '@endfield/noclip-format/environment-volume
 
 import { definite, mapDefined } from '@mary-ext/array-fns';
 
-import type { StructureModel } from '../../../game/dynamic/dynamic-structures.ts';
-import { environmentVolumeShape, loadSceneVolumes } from '../../../game/environment.ts';
+import type { StructureModel } from '@endfield/game-data/game/dynamic/dynamic-structures';
+import { environmentVolumeShape, loadSceneVolumes } from '@endfield/game-data/game/environment';
 import {
 	boxDistance,
 	describeAlternatives,
@@ -23,9 +23,9 @@ import {
 	type PlacementKind,
 } from '../../../game/placements.ts';
 import { sourceVisibility } from '../../../game/state/chunk-sources.ts';
-import { sceneStateControl } from '../../../game/state/scene-conditions.ts';
+import { sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
 import { readSceneWater } from '../../../game/water/water-source.ts';
-import { readWaterVolumes } from '../../../game/water/water-volumes.ts';
+import { readWaterVolumes } from '@endfield/game-data/game/water/water-volumes';
 import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '../../../pipeline/debug.ts';
 import { DEFAULT_OUT } from '../../../pipeline/output-dir.ts';
 import { type ScenePlacementSurvey, surveyPlacements } from '../../../pipeline/survey.ts';

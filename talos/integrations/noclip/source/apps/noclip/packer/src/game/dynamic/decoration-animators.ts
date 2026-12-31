@@ -1,14 +1,14 @@
 import { FormatError } from '@endfield/formats/binary/binary-reader';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { animatorParameterId, animatorPose } from '../prefabs/animator-defaults.ts';
+import { animatorParameterId, animatorPose } from '@endfield/game-data/game/prefabs/animator-defaults';
 import type { PrefabRoots } from '../prefabs/prefab-root.ts';
-import type { PrefabPose } from '../prefabs/prefab.ts';
-import type { LevelScripts, Script } from '../script-drivers.ts';
-import { allOf } from '../state/game-state.ts';
-import { type DraftControl, sceneControl, switchValues } from '../state/scene-control.ts';
+import type { PrefabPose } from '@endfield/game-data/game/prefabs/prefab';
+import type { LevelScripts, Script } from '@endfield/game-data/game/script-drivers';
+import { allOf } from '@endfield/game-data/game/state/game-state';
+import { type DraftControl, sceneControl, switchValues } from '@endfield/game-data/game/state/scene-control';
 
-import type { StructureModel } from './dynamic-structures.ts';
+import type { StructureModel } from '@endfield/game-data/game/dynamic/dynamic-structures';
 
 // the Animator values level scripts set on script-controlled scenery as they start
 // (docs/game-data/animation.md#decoration-animators)

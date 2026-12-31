@@ -3,14 +3,14 @@ import { ruleText } from '@endfield/noclip-format/conditions';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { GameState } from '../../../game/state/game-state.ts';
+import { GameState } from '@endfield/game-data/game/state/game-state';
 import {
 	defaultSceneStates,
 	loadMapVariables,
 	loadSceneStates,
 	sceneStateControl,
-} from '../../../game/state/scene-conditions.ts';
-import { loadSceneryVariants } from '../../../game/state/scenery-variants.ts';
+} from '@endfield/game-data/game/state/scene-conditions';
+import { loadSceneryVariants } from '@endfield/game-data/game/state/scenery-variants';
 import { loadUpgradeLinks } from '../../../game/state/settlement-upgrades.ts';
 
 import type { SceneSubArgs } from './parser.ts';

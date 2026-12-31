@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 import { CurveMode, ParticleShapeKind } from '@endfield/noclip-format/particles';
 
-import { readSplineMover } from './spline-movers.ts';
+import { readSplineMover } from '@endfield/game-data/game/effects/spline-movers';
 
 const constant = (value: number, min = 0, mode = 0): TypeTreeObject => ({
 	m_Mode: mode,

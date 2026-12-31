@@ -10,7 +10,7 @@ import {
 	PER_DRAW_EMISSIVE_COLOR,
 	readerOf,
 	type ShaderEntry,
-} from '../material-values.ts';
+} from '@endfield/game-data/game/materials/material-values';
 
 import { keywordsNotDrawn, surfaceGaps } from './surface-keywords.ts';
 import { vatOf } from './vat-animation.ts';

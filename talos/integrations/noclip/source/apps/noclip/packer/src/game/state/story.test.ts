@@ -5,8 +5,8 @@ import type { MissionRuntime } from '@endfield/formats/endfield/mission-runtime'
 import type { WorldIndex } from '@endfield/install/world-index';
 import type { MissionInfo } from '@endfield/noclip-format/states';
 
-import { sceneControl, type DraftControl } from './scene-control.ts';
-import { labelStory, mainStoryOrder, stripMarkup } from './story.ts';
+import { sceneControl, type DraftControl } from '@endfield/game-data/game/state/scene-control';
+import { labelStory, mainStoryOrder, stripMarkup } from '@endfield/game-data/game/state/story';
 
 // invented text, standing in for the install's
 const TEXT = new Map([

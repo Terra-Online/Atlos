@@ -10,7 +10,7 @@ import {
 import type { Vec3 } from '@opendfieldmap/ganglia';
 import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
 
-import { seesawSupports } from './seesaw-supports.ts';
+import { seesawSupports } from '@opendfieldmap/ganglia-data/extractor/game/seesaw-supports';
 
 const box: Vec3[] = Array.from({ length: 8 }, (_, bits) => [
 	bits & 1 ? 2 : -2,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ROOT_EMISSIVE } from '../prefabs/emissive-override.ts';
+import { ROOT_EMISSIVE } from '@endfield/game-data/game/prefabs/emissive-override';
 
 import {
 	restingEffects,
@@ -11,7 +11,7 @@ import {
 	stateSwitches,
 	testedValues,
 	type ViewStateRecord,
-} from './view-state-poses.ts';
+} from '@endfield/game-data/game/interactives/view-state-poses';
 
 const effect = (
 	effectId: string,

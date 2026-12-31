@@ -13,12 +13,12 @@ import { type Rect, rectContains } from '@endfield/noclip-format/values';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { GameState, type MapVariables } from '../game/state/game-state.ts';
+import { GameState, type MapVariables } from '@endfield/game-data/game/state/game-state';
 import {
 	loadMapVariables,
 	loadSceneStates,
 	type SceneStateDefinition,
-} from '../game/state/scene-conditions.ts';
+} from '@endfield/game-data/game/state/scene-conditions';
 import { loadUpgradeLinks } from '../game/state/settlement-upgrades.ts';
 import {
 	indexTerrain,

@@ -4,13 +4,13 @@ import { VfsGroup } from '@endfield/install/vfs';
 
 import { readDynamicEnvironmentVolumes } from '../../game/dynamic-environment.ts';
 import { poseDecorationModels } from '../../game/dynamic/decoration-animators.ts';
-import { type DynamicStructures, loadDynamicStructures } from '../../game/dynamic/dynamic-structures.ts';
-import type { SceneEnvironmentVolume, SceneVolumes } from '../../game/environment.ts';
+import { type DynamicStructures, loadDynamicStructures } from '@endfield/game-data/game/dynamic/dynamic-structures';
+import type { SceneEnvironmentVolume, SceneVolumes } from '@endfield/game-data/game/environment';
 import { loadPlacedVolumes, type PlacedPrefab } from '../../game/prefabs/prefab-environment.ts';
 import { PrefabRoots } from '../../game/prefabs/prefab-root.ts';
-import type { DraftControl } from '../../game/state/scene-control.ts';
+import type { DraftControl } from '@endfield/game-data/game/state/scene-control';
 import type { SceneWater } from '../../game/water/water-source.ts';
-import { readWaterVolumes } from '../../game/water/water-volumes.ts';
+import { readWaterVolumes } from '@endfield/game-data/game/water/water-volumes';
 import type { PackCache } from '../cache/pack-cache.ts';
 import { memoizeValue } from '../runner.ts';
 import { defaultValues } from '../states.ts';
@@ -59,7 +59,7 @@ export interface SceneEntities extends Pick<
  * @param progressions one control per progression of the scene, at its default
  * @returns what the later phases need
  */
-const WATER_VOLUMES_ENTRY = new URL('../../game/water/water-volumes.ts', import.meta.url);
+const WATER_VOLUMES_ENTRY = new URL(import.meta.resolve('@endfield/game-data/game/water/water-volumes'));
 const DYNAMIC_ENV_ENTRY = new URL('../../game/dynamic-environment.ts', import.meta.url);
 
 export const collectEntities = async (

@@ -16,8 +16,8 @@ import type { Rect } from '@endfield/noclip-format/values';
 import { uniqueBy } from '@mary-ext/array-fns';
 
 import { isNeutralWaterDecal } from '../../game/materials/effects/water-foam.ts';
-import type { Visibility } from '../../game/state/scene-control.ts';
-import { DiagnosticCollector } from '../../ir/diagnostics.ts';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
+import { DiagnosticCollector } from '@endfield/game-data/ir/diagnostics';
 import { AssetIds } from '../compile/asset-ids.ts';
 import { AssetPlacement } from '../compile/asset-placement.ts';
 import type { MaterialOverrides } from '../compile/assets.ts';

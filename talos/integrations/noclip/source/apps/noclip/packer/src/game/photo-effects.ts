@@ -11,7 +11,7 @@ import { loadTexture } from '@endfield/install/assets/asset-decode';
 import type { ObjectRef } from '@endfield/install/assets/assets';
 import { RENDER_PIPELINE_QUAD_PATH } from '@endfield/install/assets/builtin-resources';
 import { loadMaterial } from './materials/material-load.ts';
-import { readPrefabRenderers } from './prefabs/prefab.ts';
+import { readPrefabRenderers } from '@endfield/game-data/game/prefabs/prefab';
 
 /**
  * @param context the source install

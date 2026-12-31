@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { type Script, toScript } from '../script-drivers.ts';
+import { type Script, toScript } from '@endfield/game-data/game/script-drivers';
 
 import { decorationAnimatorStarts } from './decoration-animators.ts';
 

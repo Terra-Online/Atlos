@@ -2,7 +2,7 @@ import type { Aabb } from '@endfield/formats/unity/values';
 import { type TileKey, tileId } from '@endfield/noclip-format/tiles';
 import { type Bounds, type Rect, unionBounds } from '@endfield/noclip-format/values';
 
-import type { Visibility } from '../../game/state/scene-control.ts';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
 import type { ControlRegistry } from '../control-registry.ts';
 
 import { aabbBounds, growBounds } from './bounds.ts';

@@ -8,8 +8,8 @@ import type { CollisionMesh } from '@endfield/formats/unity/collision-mesh';
 import { createWallChecker } from "@opendfieldmap/ganglia/solver/host";
 import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
 
-import { collisionGeometry, walkableCollisionIndices, type CollisionInputs } from './collision-ground.ts';
-import { readColliderGeometry } from './collision-inputs.ts';
+import { collisionGeometry, walkableCollisionIndices, type CollisionInputs } from '@endfield/game-data/game/collision-ground';
+import { readColliderGeometry } from '@endfield/game-data/game/collision-inputs';
 
 const filter = { options: 0, tag: 0, flags: 1, enabled: true, trigger: false, surface: 0, extra: 0 };
 const identity = {

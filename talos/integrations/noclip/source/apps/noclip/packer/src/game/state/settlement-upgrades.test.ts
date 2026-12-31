@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { SceneProgression } from './scenery-variants.ts';
+import type { SceneProgression } from '@endfield/game-data/game/state/scenery-variants';
 import { upgradeLinks } from './settlement-upgrades.ts';
 
 const outpost = (key: string, levels: number[]): SceneProgression => ({

@@ -1,16 +1,13 @@
-import { resolve } from 'node:path';
+import { extractorFile } from '../../integrations/noclip/paths.ts';
 import { pathToFileURL } from 'node:url';
 import { physicalTask } from './physical-task.ts';
-import { routeWriter } from '../../.cache/noclip/packages/extractor/src/write-route.ts';
+import { routeWriter } from '@endfield/noclip-packer/write-route';
 const { preparePhysicalRoute } = (await import(
     pathToFileURL(
-        resolve(
-            process.argv[2],
-            'packages/extractor/src/game/physical-input.ts',
-        ),
+        extractorFile(process.argv[2], 'game/physical-input.ts'),
     ).href
-)) as typeof import('../../.cache/noclip/packages/extractor/src/game/physical-input.ts');
-import { createRouteCache } from '../../.cache/noclip/packages/extractor/src/route-cache.ts';
+)) as typeof import('@endfield/noclip-packer/game/physical-input');
+import { createRouteCache } from '@endfield/noclip-packer/route-cache';
 
 const cache = createRouteCache();
 let running = false;

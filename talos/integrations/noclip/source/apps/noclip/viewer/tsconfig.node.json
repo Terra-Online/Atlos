@@ -2,8 +2,8 @@
 	"compilerOptions": {
 		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
 		"target": "esnext",
-		"lib": ["esnext"],
-		"types": ["node"],
+		"lib": ["esnext", "dom", "dom.iterable", "dom.asynciterable"],
+		"types": ["node", "@webgpu/types", "vite/client"],
 		"moduleDetection": "force",
 		"module": "preserve",
 		"moduleResolution": "bundler",

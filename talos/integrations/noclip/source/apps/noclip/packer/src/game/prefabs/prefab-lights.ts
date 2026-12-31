@@ -20,7 +20,7 @@ import {
 import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
 
 import type { Placement } from './prefab-environment.ts';
-import { PRUNE, walkPrefab } from './prefab-walk.ts';
+import { PRUNE, walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
 
 // local lights inside prefabs placed through model rows (docs/game-data/lighting.md#local-lights): Unity
 // `Light` components with HG's additional light data beside them, so the colour the chunk files store

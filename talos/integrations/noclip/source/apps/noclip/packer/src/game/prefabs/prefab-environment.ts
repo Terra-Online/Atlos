@@ -42,12 +42,12 @@ import {
 	saveLocated,
 	sourcesCurrent,
 } from '../../ir/bundle-memo.ts';
-import type { BundleSource, MemoCache } from '../../ir/cache.ts';
-import type { SceneEnvironmentVolume } from '../environment.ts';
-import type { Visibility } from '../state/scene-control.ts';
+import type { BundleSource, MemoCache } from '@endfield/game-data/ir/cache';
+import type { SceneEnvironmentVolume } from '@endfield/game-data/game/environment';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
 
 import type { PrefabRoots } from './prefab-root.ts';
-import { PRUNE, walkPrefab } from './prefab-walk.ts';
+import { PRUNE, walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
 
 /** unique prefab roots resolved in parallel while scanning for environment volumes */
 const PREFAB_CONCURRENCY = 16;

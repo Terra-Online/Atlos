@@ -14,10 +14,10 @@ import type { PPtr } from '@endfield/formats/unity/values';
 import type { Vec3 } from '@opendfieldmap/ganglia';
 
 import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
-import { forkliftOf, forkliftSupports } from './forklift-supports.ts';
-import { readPrefabSupport } from './prefab-support.ts';
-import { bindingKey } from './prefabs/pose-paths.ts';
-import { supportBounds } from './swept-supports.ts';
+import { forkliftOf, forkliftSupports } from '@opendfieldmap/ganglia-data/extractor/game/forklift-supports';
+import { readPrefabSupport } from '@endfield/game-data/game/prefab-support';
+import { bindingKey } from '@endfield/game-data/game/prefabs/pose-paths';
+import { supportBounds } from '@opendfieldmap/ganglia-data/extractor/game/swept-supports';
 
 const floatBits = (value: number) => {
 	const data = new DataView(new ArrayBuffer(4));

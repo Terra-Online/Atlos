@@ -2,7 +2,7 @@ import { cellOf, levelOfCell, type LevelPartition } from '@endfield/formats/endf
 import type { WorldIndex } from '@endfield/install/world-index';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
-import { stripMarkup } from '../state/story.ts';
+import { stripMarkup } from '@endfield/game-data/game/state/story';
 
 // where things are, in the game's own words: the level a point lies in and the nearest place name the
 // in-game map prints there (apps/noclip/docs/packing/scene-controls.md#places)

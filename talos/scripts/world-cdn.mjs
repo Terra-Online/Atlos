@@ -27,10 +27,8 @@ import { joinCatalogs, selectScene } from './world-scene.mjs';
 import { OPENING_PAGE_SIZE, openingPage, packIndex } from '../apps/world/src/services/edition.ts';
 import overviewHints from './world-overviews.json' with { type: 'json' };
 
-const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
-const load = createRequire(new URL('package.json', packer));
-const importer = (command) =>
-    import(new URL('src/commands/' + command + '.ts', packer));
+const load = createRequire(import.meta.url);
+const importer = (command) => import('@endfield/noclip-packer/commands/' + command);
 const sha = (data) => hash('sha256', data);
 const MiB = 1024 * 1024;
 const defaultRange = 192 * MiB;

@@ -2,7 +2,7 @@ import type { LightBeamSurface, UnsupportedSurface } from '@endfield/noclip-form
 
 import { undrawnKeywords } from '../describe-steps.ts';
 import { BlendFactor } from '../material-classify.ts';
-import { linearRgb, type MaterialReader, unsupported } from '../material-values.ts';
+import { linearRgb, type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import { fadeRange } from './effect-steps.ts';
 

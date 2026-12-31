@@ -1,56 +1,63 @@
-# noclip integration
+# Endfield tools and viewer
 
-`source.json` pins the source archive from `502y/endfield-noclip` on
-`feat/traffic-optimization`. Atlos maintains its viewer host, photography, OEM package
-contracts and export commands in the patches alongside that archive.
+Use Node 26 and run `pnpm install --frozen-lockfile` in Talos. Edit the files under
+`source/` directly. They are part of the Talos workspace. The [original BSD Zero Clause
+license](source/LICENSE) applies to the imported code from
+[502y/endfield-noclip at f5208ada](https://github.com/502y/endfield-noclip/tree/f5208ada45ce3fa715283db2ce3847185145181d).
+The [ordered Atlos changes and archive checksum](https://github.com/Terra-Online/Atlos/tree/e47d220a84ca36892889161f44bbe54c52b7bfb8/talos/integrations/noclip)
+identify the common source and the PC 1.6.4 research variant.
 
-```sh
-cd talos
-pnpm noclip:prepare
-pnpm install --frozen-lockfile
-```
+- `packages/formats` decodes game files. `packages/install` owns the install session and selects the dynamic model layout.
+  PC 1.6.4 is identified by build GUID and content hash. For another verified build, set
+  `dynamicModel` in the private client config to an object containing its `contentHash` and
+  `bytes` (96 or 104). Do not infer the layout from a successful read.
+- `packages/cli` provides `pnpm ef`. `packages/game-data` shares offline scene inputs.
+  Player physics and traversal normalization live in `packages/ganglia-data/src/extractor` under Talos.
+- `apps/noclip/packer` provides `pnpm noclip`. External tools can use
+  `node apps/noclip/packer/src/cli.ts` from this source tree. Use the package exports
+  for direct access, including `@endfield/noclip-packer/pipeline/read-package` and
+  `@endfield/noclip-packer/game/physical-input`. Explicit older external extractors keep
+  their own `packages/extractor/src` entry points.
+- `apps/noclip/format` defines the shared scene protocol. The viewer exposes its browser host
+  and CPU-only offline imports separately. The World build receipt binds the actual rendering
+  code, shaders, assets and locked dependencies to the delivery and output hashes.
 
-Preparation verifies the archive and applies the patches into ignored `.cache/noclip`.
-Node 26 runs the shared formats, install and CLI packages under `packages/`, plus the
-format, packer and viewer under `apps/noclip/`. World bundles the viewer through its
-host export and uses the TypeGPU Vite plugin. The generated `packages/extractor` link
-keeps existing local worker and benchmark paths pointing at the same packer source.
-Preparation checks generated source for edits and retains local install and package
-data across pin updates. Keep durable releases outside the generated tree.
-
-Use the existing `pnpm dev:world`, `pnpm type-check --app world`, `pnpm test --app world` and
-`pnpm build --app world` commands after preparation. World builds record the upstream commit and a
-digest of the manifest and patches, so deployment checks the exact renderer inputs.
+Use `pnpm type-check --app extractor`, `pnpm type-check --app world` and `pnpm test --app world`.
+Test package generation with a matching install and verify real rendering before changing
+the scene format. Keep private config and exports outside the workspace sources. The default
+package directory is `talos/.cache/endfield/packages`. Use `--config`, `--cache` and `-o` to select
+existing local inputs, caches and outputs.
 
 For the standalone viewer, run `pnpm --filter @endfield/noclip-viewer dev` with `NOCLIP_PACKAGES` and
 `NOCLIP_RELEASES` pointing to the retained local data. `WORLD_ROUTING_DIRECTORY` and `WORLD_GAME_CONFIG`
 configure route data and the private game configuration. Neither keys nor game content belong here.
 
-The `web-preview.patch` layer adds a [native preview transport](../../docs/world-development.md#build-a-preview-from-a-verified-native-release).
+## Native previews
+
 `oem-views --preview` preserves scene generations and the original meshes and
 texels. Each preview catalog pins the decoded core and boot archive digests.
 First-view hints share normal archive ranges and GPU residency. Serve Brotli with
 `Vary: Accept-Encoding` for whole startup and JSON files. Ranges always address
 the unencoded shard representation.
 
-An explicit [colour layer](../../docs/world-development.md#optional-avif-base-colour)
+An explicit colour layer
 can replace selected sRGB maps at delivery time. The optional compact profile
 also covers cutouts, decals and sky colour. Lean uses lower initial quality
 and strips unused alpha on plain opaque base-only materials. All profiles
 preserve geometry, normal maps and active alpha channels when used alone.
-The separate experimental [material and reflection layers](../../docs/world-development.md#optional-avif-material-and-reflection-layers)
+The separate experimental material and reflection layers
 can deliver selected linear material maps, terrain normals and complete
 HDR cubemap sets while leaving base colours native. These switches are opt-in.
-The [shared web packager](../../docs/world-development.md#optional-shared-web-archives)
+The shared web packager
 can pool identical stored assets across scenes. It commits the chosen codecs
 to a separate HTTP release, so deployments that require native fallback
 should serve the regular preview.
 The native release remains independently usable. Never use the older experimental
 whole-package optimizer to prepare this layer.
 
-## updating
+## Compatibility
 
-The current pin uses noclip major package format v2. Pre-v2 archives require a repack.
+The viewer reads noclip major package format v2. Pre-v2 archives require a repack.
 Update all scenes in a catalog together; an OEM export validates each
 package's format and source binding. Keep the deployed viewer and its immutable catalog paired until
 the replacement release is validated.
@@ -63,19 +70,4 @@ without mutating shared decoded rows. It also builds the instance-group bounds u
 viewer. HTTP multi-range reads and single-range fallback both use the injected Atlos transport,
 including their semantic resource-byte metadata. Publish the resulting immutable catalog only after `oem-check`
 confirms complete pose coverage and generation/visibility bindings. A context-only fallback remains
-an unconfirmed view, not proof that the target is visible.
-
-1. Fetch the chosen revision from the repository in `source.json`, including the traffic optimizations.
-2. Regenerate `upstream.tar.gz` with `git archive --format=tar.gz <commit>`, record its commit
-   and SHA-256 in `source.json`, and port each patch to that baseline. Review the package-format version
-   before replacing the active viewer; a breaking format requires repacking the retained maps.
-3. Run preparation, installation, World tests/type checking/build and the generated extractor tests.
-   Check a real map, target framing, navigation and photography before accepting the migration.
-4. Keep one current upstream archive. Ganglia is the editable `packages/ganglia` workspace
-   package, shared by World and the extractor. Remove replaced upstream artifacts after
-   validation; do not add old-format readers or keep backup source trees.
-
-The patches migrate the previously committed implementation recorded by `migratedFrom` in
-`source.json`. Future OEM-specific changes belong here or in `apps/world`. Renderer changes suitable
-for upstream should be developed on a focused PR branch, then incorporated into these inputs until
-accepted upstream. There is no integration branch or permanent repack checkout.
+an unconfirmed view.

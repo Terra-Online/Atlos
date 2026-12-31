@@ -12,7 +12,7 @@ import type {
 } from '@endfield/noclip-format/surfaces';
 import type { Color } from '@endfield/noclip-format/values';
 
-import { linearRgb, type MaterialReader, scaleRgb, unsupported } from '../material-values.ts';
+import { linearRgb, type MaterialReader, scaleRgb, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import {
 	dissolveOf,

@@ -8,7 +8,7 @@ import {
 	type LightsTable,
 } from '@endfield/noclip-format/lights';
 
-import type { Visibility } from '../../game/state/scene-control.ts';
+import type { Visibility } from '@endfield/game-data/game/state/scene-control';
 
 // local lights for `tables/lights.json`. lights repeat in every cell chunk they overlap, in scene states and in
 // stream areas, so they're deduplicated by id and load with the files holding them, like instances. lights in

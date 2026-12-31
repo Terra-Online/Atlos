@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { lengthAxisPoint, lengthScale, lengthTextureTransform, readAdjustLength } from './adjust-length.ts';
+import { lengthAxisPoint, lengthScale, lengthTextureTransform, readAdjustLength } from '@endfield/game-data/game/prefabs/adjust-length';
 
 // the rope of int_rope_port_topright_postmodel: 0.5 m along y as authored, its colour and normal maps tiled
 // along v

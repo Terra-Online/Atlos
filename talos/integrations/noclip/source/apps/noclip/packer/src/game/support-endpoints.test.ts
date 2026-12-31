@@ -5,7 +5,7 @@ import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/forma
 
 import type { Vec3 } from '@opendfieldmap/ganglia';
 
-import { supportEndpoints } from './swept-supports.ts';
+import { supportEndpoints } from '@opendfieldmap/ganglia-data/extractor/game/swept-supports';
 
 const box: Vec3[] = Array.from({ length: 8 }, (_, bits) => [
 	bits & 1 ? 2 : -2,

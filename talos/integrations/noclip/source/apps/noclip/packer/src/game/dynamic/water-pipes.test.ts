@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import type { DynamicEntity, WaterPipe } from '@endfield/formats/endfield/dynamic-scene';
 import { quaternionUnityEuler } from '@endfield/formats/unity/transform';
 
-import { GameState } from '../state/game-state.ts';
+import { GameState } from '@endfield/game-data/game/state/game-state';
 
-import { collectWaterPipes, noteWaterPipeConditions, waterPipeLooks } from './water-pipes.ts';
+import { collectWaterPipes, noteWaterPipeConditions, waterPipeLooks } from '@endfield/game-data/game/dynamic/water-pipes';
 
 const pipeEntity = (varKey: number, waterPipe: WaterPipe, mapId = 85): DynamicEntity => ({
 	grid: 1,

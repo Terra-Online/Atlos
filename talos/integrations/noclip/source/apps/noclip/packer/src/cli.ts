@@ -22,7 +22,7 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
 const rootParser = or(
 	command('audit', auditParser, {
 		brief: message`survey packed packages and debug data`,
-		description: message`query packed packages under apps/noclip/viewer/out/<scene>/ (or --dir) without opening a game install.`,
+		description: message`query packed packages under talos/.cache/endfield/packages/<scene>/ (or --dir) without opening a game install.`,
 	}),
 	command('data', dataParser, {
 		brief: message`inspect level scripts and interactive view-state pose data`,
@@ -33,8 +33,8 @@ const rootParser = or(
 	}),
 	command('pack', packParser, {
 		brief: message`build a viewer package for a scene, level, or world rectangle`,
-		description: message`write a viewer package for one streaming scene (e.g. map02), or with --existing repack every package already under apps/noclip/viewer/out/ (preserving each package's scene, --level, and --bounds from its manifest) in one install session.`,
-		footer: message`output defaults to apps/noclip/viewer/out/<scene>[-<level>]. converted meshes, textures, and blobs are cached across packs under apps/noclip/viewer/out/.cache and swept to what built packages hold; pass --no-cache to bypass caching.`,
+		description: message`write a viewer package for one streaming scene (e.g. map02), or with --existing repack every package already under talos/.cache/endfield/packages/ (preserving each package's scene, --level, and --bounds from its manifest) in one install session.`,
+		footer: message`output defaults to talos/.cache/endfield/packages/<scene>[-<level>]. converted meshes, textures, and blobs are cached across packs under talos/.cache/endfield/packages/.cache and swept to what built packages hold; pass --no-cache to bypass caching.`,
 	}),
 	command('scene', sceneParser, {
 		brief: message`browse scenes, levels, controls, environments, and everything placed near a point`,

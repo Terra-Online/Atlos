@@ -28,14 +28,14 @@ import {
 	sampledSlots,
 } from '../../game/materials/material-describe.ts';
 import { type LocatedMaterial, locateMaterial } from '../../game/materials/material-load.ts';
-import { type MaterialValues as ConvertedMaterial, readerOf } from '../../game/materials/material-values.ts';
+import { type MaterialValues as ConvertedMaterial, readerOf } from '@endfield/game-data/game/materials/material-values';
 import {
 	placedSludge,
 	SLUDGE_HEIGHTMAP_SLOT,
 	type SludgePatchParams,
 } from '../../game/materials/surfaces/sludge.ts';
 import { keywordsNotDrawn, surfaceGaps } from '../../game/materials/surfaces/surface-keywords.ts';
-import type { MaterialValues } from '../../game/prefabs/prefab.ts';
+import type { MaterialValues } from '@endfield/game-data/game/prefabs/prefab';
 import type { AssetRef } from '../../ir/asset-ref.ts';
 import { bundleSources, sourcesCurrent } from '../../ir/bundle-memo.ts';
 import type { BlobMeta } from '../cache/blob-file.ts';

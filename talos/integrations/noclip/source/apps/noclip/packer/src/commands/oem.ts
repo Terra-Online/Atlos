@@ -24,8 +24,8 @@ import { fromUint8Array, openArchive } from '@mary-ext/czar';
 
 import { withContext } from '@endfield/install/context';
 import { pointPresets } from '../game/oem-presets.ts';
-import { GameState, type GameCondition } from '../game/state/game-state.ts';
-import { labelStory, mainStoryOrder } from '../game/state/story.ts';
+import { GameState, type GameCondition } from '@endfield/game-data/game/state/game-state';
+import { labelStory, mainStoryOrder } from '@endfield/game-data/game/state/story';
 import { VfsGroup } from '@endfield/install/vfs';
 
 /* oxlint-disable no-await-in-loop -- one stateful decoder and bounded archive copies; never decode concurrently */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { PPtr } from '@endfield/formats/unity/values';
 import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
 
-import { effectDistanceLod, effectProxyBands, intersectRanges } from './view-state-effects.ts';
+import { effectDistanceLod, effectProxyBands, intersectRanges } from '@endfield/game-data/game/effects/view-state-effects';
 
 /** a resolver whose objects are only their path ids, keyed `CAB-test:<id>` */
 const resolver = {

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { DynamicGate } from '@endfield/formats/endfield/dynamic-scene';
 import { conditionVisible, ruleText } from '@endfield/noclip-format/conditions';
 
-import { allOf, GameState, gateCondition, type GameCondition } from './game-state.ts';
+import { allOf, GameState, gateCondition, type GameCondition } from '@endfield/game-data/game/state/game-state';
 
 const quest = (compare: 0 | 1, target: number): GameCondition => ({
 	kind: 'quest',

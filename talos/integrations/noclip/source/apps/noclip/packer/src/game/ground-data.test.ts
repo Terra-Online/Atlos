@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { createGroundPlanner } from "@opendfieldmap/ganglia/solver/host";
 
-import { groundData } from './ground-data.ts';
+import { groundData } from '@opendfieldmap/ganglia-data/extractor/game/ground-data';
 
 const source = { buildGuid: 'build', contentHash: 'content' };
 const navigation = {

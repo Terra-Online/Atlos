@@ -1,8 +1,8 @@
 import type { AssetRef as BaseAssetRef } from '@endfield/install/assets/assets';
 
-import type { RendererMotion } from '../game/prefabs/prefab.ts';
+import type { RendererMotion } from '@endfield/game-data/game/prefabs/prefab';
 
-import type { SyntheticMesh } from './synthetic-mesh.ts';
+import type { SyntheticMesh } from '@endfield/game-data/ir/synthetic-mesh';
 
 /** an {@link BaseAssetRef} extended with packer-only geometry modifiers (poses, animations, synthetic meshes) */
 export interface AssetRef extends BaseAssetRef {

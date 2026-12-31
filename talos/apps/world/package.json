@@ -11,6 +11,7 @@
   "dependencies": {
     "@atlos/ganglia-server": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
+    "@endfield/noclip-packer": "workspace:*",
     "@endfield/noclip-viewer": "workspace:*",
     "@fontsource-variable/noto-sans-arabic": "5.3.1",
     "@fontsource-variable/noto-sans-devanagari": "5.3.2",

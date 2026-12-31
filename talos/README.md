@@ -7,7 +7,6 @@ only on first setup. Keep credentials out of Git.
 ```sh
 cp -n config/config.template.json config/config.json
 cp -n config/config.r2.template.json config/config.r2.json
-node scripts/noclip.mjs prepare
 pnpm install --frozen-lockfile
 ```
 

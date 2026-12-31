@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { animatorParameterId, settledStateClips } from './animator-defaults.ts';
+import { animatorParameterId, settledStateClips } from '@endfield/game-data/game/prefabs/animator-defaults';
 
 const node = (clip: number) => ({ data: { m_ClipID: clip, m_ChildIndices: [] } });
 

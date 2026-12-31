@@ -13,7 +13,7 @@ import {
 	type DecorationAnimatorStart,
 	decorationAnimatorStarts,
 } from '../../game/dynamic/decoration-animators.ts';
-import type { DynamicStructures, StructureModel } from '../../game/dynamic/dynamic-structures.ts';
+import type { DynamicStructures, StructureModel } from '@endfield/game-data/game/dynamic/dynamic-structures';
 import {
 	fireSeedActionTarget,
 	fireSeedControl,
@@ -23,31 +23,28 @@ import {
 import {
 	type InteractiveStandIn,
 	loadInteractiveFacilities,
-} from '../../game/interactives/interactive-facilities.ts';
-import { nexusVisibility } from '../../game/interactives/interactive-row.ts';
+} from '@endfield/game-data/game/interactives/interactive-facilities';
+import { nexusVisibility } from '@endfield/game-data/game/interactives/interactive-row';
 import {
 	activationCondition,
 	entityVisibilityTargets,
 	loadLevelScripts,
 	loadScriptDrivers,
-} from '../../game/script-drivers.ts';
-import { interactiveStateGates } from '../../game/state/interactive-variables.ts';
-import { derivedSource, type DraftControl, scriptControlTarget } from '../../game/state/scene-control.ts';
+} from '@endfield/game-data/game/script-drivers';
+import { interactiveStateGates } from '@endfield/game-data/game/state/interactive-variables';
+import { derivedSource, type DraftControl, scriptControlTarget } from '@endfield/game-data/game/state/scene-control';
 import {
 	scriptWaterLevels,
 	type ScriptWaterLevel,
 	waterActionTarget,
-} from '../../game/water/water-volume-scripts.ts';
+} from '@endfield/game-data/game/water/water-volume-scripts';
 import type { PackCache } from '../cache/pack-cache.ts';
 import { memoizeBundleValue, memoizeValue } from '../runner.ts';
 
 import type { PackContent } from './pack-content.ts';
 
-const SCRIPT_DRIVERS_ENTRY = new URL('../../game/script-drivers.ts', import.meta.url);
-const INTERACTIVE_FACILITIES_ENTRY = new URL(
-	'../../game/interactives/interactive-facilities.ts',
-	import.meta.url,
-);
+const SCRIPT_DRIVERS_ENTRY = new URL(import.meta.resolve('@endfield/game-data/game/script-drivers'));
+const INTERACTIVE_FACILITIES_ENTRY = new URL(import.meta.resolve('@endfield/game-data/game/interactives/interactive-facilities'));
 
 // what level scripts, interactive facilities and Dijiang's cabins add to the scene: their controls, wired to
 // what drives them, the prefabs they place, and stand-ins for the facilities whose model isn't found

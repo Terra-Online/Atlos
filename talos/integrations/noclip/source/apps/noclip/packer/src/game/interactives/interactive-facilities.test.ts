@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { fenceStartsOn } from './electric-fences.ts';
-import { fixableRobotInts } from './fixable-robots.ts';
-import { jumpPadArrow, verticalPadEffect } from './jump-pads.ts';
-import { switchTargetGate, verticalRopeFloats } from './rest-looks.ts';
-import { startState, stateOf } from './template-data.ts';
-import { readTemplateTraits } from './template-traits.ts';
+import { fenceStartsOn } from '@endfield/game-data/game/interactives/electric-fences';
+import { fixableRobotInts } from '@endfield/game-data/game/interactives/fixable-robots';
+import { jumpPadArrow, verticalPadEffect } from '@endfield/game-data/game/interactives/jump-pads';
+import { switchTargetGate, verticalRopeFloats } from '@endfield/game-data/game/interactives/rest-looks';
+import { startState, stateOf } from '@endfield/game-data/game/interactives/template-data';
+import { readTemplateTraits } from '@endfield/game-data/game/interactives/template-traits';
 
 const property = (key: string, bits: string): MemoryPackValue => ({
 	key,

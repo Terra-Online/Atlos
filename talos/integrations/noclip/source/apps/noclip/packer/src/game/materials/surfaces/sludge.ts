@@ -1,7 +1,7 @@
 import type { SludgeSurface } from '@endfield/noclip-format/surfaces';
 import type { Color, Rgb, Vec2, Vec4 } from '@endfield/noclip-format/values';
 
-import type { MaterialReader } from '../material-values.ts';
+import type { MaterialReader } from '@endfield/game-data/game/materials/material-values';
 
 /** per-patch heightfield parameters from `FBDynamicSceneSludgeComp` */
 export interface SludgePatchParams {

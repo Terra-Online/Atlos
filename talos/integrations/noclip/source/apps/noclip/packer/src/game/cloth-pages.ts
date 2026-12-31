@@ -1,3 +1,4 @@
+import { type ViewerPackage } from '@endfield/noclip-viewer/offline';
 import { hash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +18,6 @@ import { ARCHIVE_ID_LENGTH } from '@endfield/noclip-format/manifest';
 
 import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
 
-import type { ViewerPackage } from '../../../viewer/src/package/viewer-package.ts';
 
 /**
  * Split only on original group boundaries. Cross-batch constraints and bone numbering then survive streaming

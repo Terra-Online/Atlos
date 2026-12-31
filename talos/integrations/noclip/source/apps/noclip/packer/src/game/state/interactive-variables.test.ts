@@ -3,13 +3,13 @@ import { test } from 'node:test';
 
 import type { WorldIndex } from '@endfield/install/world-index';
 
-import { GameState } from './game-state.ts';
+import { GameState } from '@endfield/game-data/game/state/game-state';
 import {
 	interactiveStateGates,
 	loadInteractiveVariables,
 	nameInteractiveVariable,
-} from './interactive-variables.ts';
-import { sceneControl } from './scene-control.ts';
+} from '@endfield/game-data/game/state/interactive-variables';
+import { sceneControl } from '@endfield/game-data/game/state/scene-control';
 
 test('an interactive-backed map variable is named and placed after its interactive', async () => {
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only json is read

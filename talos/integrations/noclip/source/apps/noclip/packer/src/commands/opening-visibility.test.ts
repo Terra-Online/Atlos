@@ -1,7 +1,7 @@
+import { Camera } from '@endfield/noclip-viewer/offline';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { Camera } from '../../../viewer/src/scene/camera.ts';
 
 import { OPENING_ASPECT, OpeningVisibility } from './opening-visibility.ts';
 

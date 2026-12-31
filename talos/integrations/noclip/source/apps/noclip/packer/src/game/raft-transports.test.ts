@@ -4,7 +4,7 @@ import type { LevelInteractive } from '@endfield/formats/endfield/level-interact
 import type { LevelSpline } from '@endfield/formats/endfield/level-splines';
 import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 
-import { raftTransports } from './raft-transports.ts';
+import { raftTransports } from '@endfield/game-data/game/raft-transports';
 
 const bits = (value: number) => {
     const view = new DataView(new ArrayBuffer(4)); view.setFloat32(0, value, true); return BigInt(view.getUint32(0, true));

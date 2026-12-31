@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 
 import { createGroundPlanner } from "@opendfieldmap/ganglia/solver/host";
 
-import { groundData } from '../game/ground-data.ts';
+import { groundData } from '@opendfieldmap/ganglia-data/extractor/game/ground-data';
 
 export const summary = 'plan selected ground routes and export source-bound inputs for Atlos';
 export const usage =

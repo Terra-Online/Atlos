@@ -3,7 +3,7 @@ import type { ErosionDynamicSurface, ErosionSurface } from '@endfield/noclip-for
 import type { Rgb, Vec4 } from '@endfield/noclip-format/values';
 
 import { tiledSlot } from '../describe-steps.ts';
-import { linearRgb, type MaterialReader } from '../material-values.ts';
+import { linearRgb, type MaterialReader } from '@endfield/game-data/game/materials/material-values';
 
 const tiled = (reader: MaterialReader, name: string, tiling: string | null): TextureSlot | null => {
 	const slot = reader.slot(name);

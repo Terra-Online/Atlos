@@ -6,7 +6,7 @@ import type {
 } from '@endfield/noclip-format/surfaces';
 
 import { undrawnBlend, undrawnKeywords } from '../describe-steps.ts';
-import { isUnsupported, linearRgb, type MaterialReader, unsupported } from '../material-values.ts';
+import { isUnsupported, linearRgb, type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import {
 	degreesRotation,

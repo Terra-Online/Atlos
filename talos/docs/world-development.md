@@ -1,18 +1,17 @@
 # Local World development
 
 Use this guide to provision game inputs, run local previews and validate World
-integration. Commands use the pinned noclip archive and patches. For changes
+integration. For changes
 to World's solver package, follow the [v1/v2 checks](../packages/ganglia/AGENTS.md).
 
 ## Prepare the workspace
 
 Use Node 26, the package manager pinned by `talos/package.json`, and a WebGPU-capable
-browser for World. Run installation from `talos`: invoking pnpm inside generated
-noclip can select its nested workspace and modify the cache's lockfile.
+browser for World. Install dependencies once from `talos`.
 
 ```sh
 export TALOS=/absolute/path/Atlos/talos
-export NOCLIP="$TALOS/.cache/noclip"
+export NOCLIP="$TALOS/integrations/noclip/source"
 export LOCAL="$TALOS/../.local"
 export DATA="$LOCAL/data"
 export CLIENT="$DATA/client"
@@ -21,7 +20,6 @@ mkdir -p "$DATA/packages" "$DATA/releases" "$DATA/routing" "$LOCAL/config"
 cd "$TALOS"
 test -e config/config.json || cp config/config.template.json config/config.json
 test -e config/config.r2.json || cp config/config.r2.template.json config/config.r2.json
-pnpm noclip:prepare
 pnpm install --frozen-lockfile
 pnpm data prepare
 ```
@@ -33,7 +31,6 @@ when relocating inputs.
 
 For adapter or renderer edits, read the
 [noclip integration workflow](../integrations/noclip/README.md).
-Edit its committed patches and regenerate the cache before validating consumers.
 
 ## Prepare client inputs
 
@@ -56,12 +53,11 @@ node packages/cli/src/cli.ts init --game "$CLIENT" \
   --config "$GAME_CONFIG"
 ```
 
-Resolve key, file and build errors before exporting. For accepted key-source layouts,
-read generated `talos/.cache/noclip/docs/datamining.md` after preparation.
+Resolve key, file and build errors before exporting. Use `pnpm ef init --help` from Talos for accepted inputs.
 
 ## Export and verify a release
 
-Use the patched CLI. A full OEM catalog requires all seven complete scenes;
+Use the workspace CLI. A full OEM catalog requires all seven complete scenes;
 `--level`, `--bounds` and `--no-assets` produce incomplete inputs for this workflow.
 
 ```sh
@@ -239,7 +235,7 @@ private plan in a fresh directory without duplicating the large archives:
 
 ```sh
 node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" --out "$LOCAL/world-range"
-node --test scripts/world-cdn.test.mjs .cache/noclip/apps/noclip/viewer/src/package/package-source.test.ts
+node --test scripts/world-cdn.test.mjs integrations/noclip/source/apps/noclip/viewer/src/package/package-source.test.ts
 node scripts/verify-world-edge.mjs
 ```
 
@@ -280,7 +276,7 @@ sources before enabling this optimization on a new package format.
 For an existing materialized, flattened Range edition, the packer can instead
 read the private receipt and its complete public tree. Choose a fresh destination
 and a new edition of the same region. For example, given the original Valley IV
-v3 staging directory, run this from `talos/` with the pinned packer installed.
+v3 staging directory, run this from `talos/` with the workspace packer installed.
 
 ```sh
 node scripts/world-cdn.mjs "$LOCAL/valley-v3" --repack --mount Valley_4/v4 --out "$LOCAL/valley-v4"
@@ -710,8 +706,7 @@ The game generates rainbow bridge collision at runtime, so the fitted deck is a
 phase-free route model. Other scene collision and reset volumes still apply.
 
 World creates physical ground and route caches on demand with `WORLD_GAME_CONFIG`.
-Offline `player-ground` and camera-view precomputation are optional; consult generated
-`talos/.cache/noclip/docs/navigation.md` for those commands.
+Run `pnpm noclip player-ground --help` or `pnpm noclip oem-views --help` from Talos for offline options.
 
 ## Rebuild point guides
 
@@ -1027,6 +1022,6 @@ pnpm build --app world
 ```
 
 World builds need the verified `VITE_WORLD_CATALOG_URL`. For extractor edits, run
-affected generated extractor tests and verify a real export. For UI integration,
+affected extractor tests and verify a real export. For UI integration,
 exercise **5173 detail → 5176 route** with the same release served on 5199. Record
 actual checks, input bindings and unresolved failures with the change.

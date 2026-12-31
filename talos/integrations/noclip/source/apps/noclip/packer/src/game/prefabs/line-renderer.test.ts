@@ -5,7 +5,7 @@ import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 
 import { syntheticMesh } from '../../pipeline/compile/synthetic-mesh.ts';
 
-import { readLineRenderer } from './line-renderer.ts';
+import { readLineRenderer } from '@endfield/game-data/game/prefabs/line-renderer';
 
 const vec3 = (x: number, y: number, z: number): TypeTreeObject => ({ x, y, z });
 

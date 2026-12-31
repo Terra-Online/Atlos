@@ -7,8 +7,8 @@ import {
 	completedScriptWallState,
 	terminalScriptStage,
 	createWallResolver,
-} from './air-wall-state.ts';
-import type { Script } from './script-drivers.ts';
+} from '@opendfieldmap/ganglia-data/extractor/game/air-wall-state';
+import type { Script } from '@endfield/game-data/game/script-drivers';
 
 const reason = (detailState: number, isSame = true) => ({
 	id: 'mission',

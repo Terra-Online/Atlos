@@ -5,7 +5,7 @@ import type { WorldIndex } from '@endfield/install/world-index';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { stripMarkup } from '../../../game/state/story.ts';
+import { stripMarkup } from '@endfield/game-data/game/state/story';
 import { loadDungeonUses, readOperatorNames } from '../../../game/world/dungeons.ts';
 import { indexTerrain } from '../../../game/world/terrain-source.ts';
 

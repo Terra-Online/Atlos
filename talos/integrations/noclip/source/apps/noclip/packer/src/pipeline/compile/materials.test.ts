@@ -14,7 +14,7 @@ import {
 	PER_DRAW_EMISSIVE_ALBEDO,
 	PER_DRAW_EMISSIVE_BREATH,
 	PER_DRAW_EMISSIVE_COLOR,
-} from '../../game/materials/material-values.ts';
+} from '@endfield/game-data/game/materials/material-values';
 
 import { convertMaterial, ShaderTable } from './materials.ts';
 

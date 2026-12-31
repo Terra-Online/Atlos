@@ -1,7 +1,7 @@
 import type { FlowGlow, LitSurface, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { pastUvSets } from '../describe-steps.ts';
-import { isUnsupported, type MaterialReader, scaleRgb, unsupported } from '../material-values.ts';
+import { isUnsupported, type MaterialReader, scaleRgb, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 import { describeLit } from './lit.ts';
 

@@ -15,7 +15,7 @@ import {
 	PER_DRAW_EMISSIVE_COLOR,
 	type ShaderEntry,
 	type ShaderFamily,
-} from '../../game/materials/material-values.ts';
+} from '@endfield/game-data/game/materials/material-values';
 
 // converted materials, which the surface describers read: a shader table holding each shader's declared
 // property defaults, and per material only what differs from them. Unity keeps stale properties from earlier

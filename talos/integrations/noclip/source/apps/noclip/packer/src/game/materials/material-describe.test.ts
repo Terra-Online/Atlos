@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { describeMaterial, sampledSlots } from './material-describe.ts';
-import type { MaterialValues, ShaderEntry, ShaderFamily } from './material-values.ts';
+import type { MaterialValues, ShaderEntry, ShaderFamily } from '@endfield/game-data/game/materials/material-values';
 
 /** a shader without declared properties */
 const shaderEntry = (

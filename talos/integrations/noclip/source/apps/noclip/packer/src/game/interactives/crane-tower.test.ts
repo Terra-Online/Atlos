@@ -7,7 +7,7 @@ import { quaternionUnityEuler } from '@endfield/formats/unity/transform';
 import type { PPtr } from '@endfield/formats/unity/values';
 import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
 
-import { craneSteps, craneTowerOf, readCraneLook } from './crane-tower.ts';
+import { craneSteps, craneTowerOf, readCraneLook } from '@endfield/game-data/game/interactives/crane-tower';
 
 const floatBits = (value: number): string => {
 	const view = new DataView(new ArrayBuffer(4));

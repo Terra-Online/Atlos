@@ -10,7 +10,7 @@ import type { Rect } from '@endfield/noclip-format/values';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { gridIdReach } from './dynamic-grids.ts';
+import { gridIdReach } from '@endfield/game-data/game/dynamic/dynamic-grids';
 
 /**
  * @param row the grid storing the row

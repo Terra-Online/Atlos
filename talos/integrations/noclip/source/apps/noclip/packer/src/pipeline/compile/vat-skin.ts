@@ -11,7 +11,7 @@ import type { DecodedTexture } from '@endfield/formats/unity/texture';
 import type { ObjectLocator } from '@endfield/install/assets/assets';
 
 import type { BoneVat, HoudiniVat } from '../../game/materials/surfaces/vat-animation.ts';
-import type { SkinMotion } from '../../game/prefabs/prefab.ts';
+import type { SkinMotion } from '@endfield/game-data/game/prefabs/prefab';
 
 /** a vertex animation as the conversion worker reads it */
 export type VatBake = HoudiniBake | BoneBake;

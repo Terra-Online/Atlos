@@ -1,3 +1,4 @@
+import { pointViewKey } from '@endfield/noclip-viewer/offline';
 /** Build a self-contained HTTP release from a verified OEM preview, without modifying its sources. */
 import { createHash, hash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -26,7 +27,6 @@ import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/
 
 import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
 
-import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
 import { externalTextures } from '../external-textures.ts';
 import { checkBoot, writeBoot } from './oem-boot.ts';
 import { viewState, writeJson } from './oem-release.ts';

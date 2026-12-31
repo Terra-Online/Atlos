@@ -8,7 +8,8 @@
 		"./host": "./src/host.ts",
 		"./controls": "./src/scene/noclip-controls.ts",
 		"./package-source": "./src/package/package-source.ts",
-		"./style.css": "./src/app.css"
+		"./style.css": "./src/app.css",
+		"./offline": "./src/offline.ts"
 	},
 	"scripts": {
 		"dev": "vite",
@@ -30,11 +31,13 @@
 		"zstddec": "0.3.4"
 	},
 	"devDependencies": {
+		"@types/node": "24.19.2",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.0",
 		"@webgpu/types": "^0.1.74",
 		"sirv": "^3.0.2",
+		"typescript": "7.0.2",
 		"unplugin-typegpu": "^0.12.9",
 		"vite": "^8.3.8"
 	}

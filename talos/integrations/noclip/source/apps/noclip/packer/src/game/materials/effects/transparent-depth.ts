@@ -1,7 +1,7 @@
 import type { TransparentDepthOnlySurface, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { undrawnKeywords } from '../describe-steps.ts';
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /** keywords the transparent depth-only phase draws (none: vertex offset, VAT, and dither are undrawn) */
 const TRANSPARENT_DEPTH_KEYWORDS: ReadonlySet<string> = new Set();

@@ -72,7 +72,7 @@ export const withContext = async <T>(
 	const config = await loadConfig(configPath ?? DEFAULT_CONFIG_PATH);
 	const keys = decodeKeys(config.keys);
 	const vfs = new Vfs(config.gameData, keys.vfsKey);
-	const world = new WorldIndex(vfs);
+	const world = new WorldIndex(vfs, config.dynamicModel);
 	let resolver: Promise<AssetResolver> | undefined;
 	let memoryPack: Promise<MemoryPackReader> | undefined;
 	try {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deserialize } from 'node:v8';
 
-import { encodeCollision, run } from './player-ground.ts';
+import { encodeCollision, run } from '@opendfieldmap/ganglia-data/extractor/commands/player-ground';
 
 const args = (bounds: string, cellSize = '0.15') => [
 	'map01',

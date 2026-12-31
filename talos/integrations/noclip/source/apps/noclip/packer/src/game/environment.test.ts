@@ -15,7 +15,7 @@ import {
 	type SceneEnvironmentVolume,
 	type SceneVolumes,
 	unitCubeShape,
-} from './environment.ts';
+} from '@endfield/game-data/game/environment';
 
 test('a box volume is the unit cube under its transform, rotated back as Unity turns z, x, then y', () => {
 	const shape = unitCubeShape([100, 10, 0], [0, 90, 0], [20, 10, -40]);

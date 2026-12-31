@@ -1,7 +1,7 @@
 import type { LitDecalSurface, UndrawnSurface, UnsupportedSurface } from '@endfield/noclip-format/surfaces';
 
 import { undrawnKeywords } from '../describe-steps.ts';
-import { type MaterialReader, unsupported } from '../material-values.ts';
+import { type MaterialReader, unsupported } from '@endfield/game-data/game/materials/material-values';
 
 /** lit decal keywords that are drawn; the others change the surface in ways the viewer doesn't */
 const LIT_DECAL_KEYWORDS = new Set([

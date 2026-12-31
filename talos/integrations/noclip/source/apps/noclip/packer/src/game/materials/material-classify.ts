@@ -7,7 +7,7 @@
 import type { MaterialRecord, ShaderSummary } from '@endfield/formats/unity/material';
 import type { MaterialCull } from '@endfield/noclip-format/materials';
 
-import type { MaterialBlend, ShaderFamily } from './material-values.ts';
+import type { MaterialBlend, ShaderFamily } from '@endfield/game-data/game/materials/material-values';
 
 const FAMILIES: [RegExp, ShaderFamily][] = [
 	[/^HGRP\/Lit$/i, 'lit'],

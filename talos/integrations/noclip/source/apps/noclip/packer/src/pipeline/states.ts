@@ -6,21 +6,21 @@ import type { StatesInfo } from '@endfield/noclip-format/states';
 import type { StreamAreasInfo } from '@endfield/noclip-format/stream-areas';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
-import { loadInteractiveVariables, nameInteractiveVariable } from '../game/state/interactive-variables.ts';
+import { loadInteractiveVariables, nameInteractiveVariable } from '@endfield/game-data/game/state/interactive-variables';
 import {
 	defaultSceneStates,
 	sceneStateControl,
 	sceneStateControls,
 	unnamedSceneStateControl,
-} from '../game/state/scene-conditions.ts';
+} from '@endfield/game-data/game/state/scene-conditions';
 import {
 	type DraftControl,
 	sceneControl,
 	streamAreaControl,
 	switchValues,
-} from '../game/state/scene-control.ts';
-import { loadProgressions, progressionControl, progressionId } from '../game/state/scenery-variants.ts';
-import { labelStory, mainStoryOrder } from '../game/state/story.ts';
+} from '@endfield/game-data/game/state/scene-control';
+import { loadProgressions, progressionControl, progressionId } from '@endfield/game-data/game/state/scenery-variants';
+import { labelStory, mainStoryOrder } from '@endfield/game-data/game/state/story';
 import { Locator } from '../game/world/map-labels.ts';
 
 import type { ControlRegistry } from './control-registry.ts';

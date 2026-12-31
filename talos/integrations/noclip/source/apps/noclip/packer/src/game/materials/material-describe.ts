@@ -32,7 +32,7 @@ import {
 	type ShaderEntry,
 	type ShaderFamily,
 	unsupported,
-} from './material-values.ts';
+} from '@endfield/game-data/game/materials/material-values';
 import { describeDithered } from './surfaces/dithered.ts';
 import { describeErosion, describeErosionDynamic } from './surfaces/erosion.ts';
 import { describeFoliageGlow } from './surfaces/foliage-glow.ts';

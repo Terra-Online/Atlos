@@ -1,6 +1,6 @@
 import type { LitClothSway, LitSway, LitVertexOffset, MushroomSway } from '@endfield/noclip-format/surfaces';
 
-import type { MaterialReader } from '../material-values.ts';
+import type { MaterialReader } from '@endfield/game-data/game/materials/material-values';
 
 /**
  * `_SIMPLE_VERTEXANIM`'s sway: the cloth's (`docs/game-data/materials.md#swaying-cloth`) or the pendulum's

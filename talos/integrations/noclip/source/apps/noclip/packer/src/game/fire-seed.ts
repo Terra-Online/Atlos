@@ -4,8 +4,8 @@ import { compareStrings } from '@endfield/install/util/compare';
 import type { ControlDriver } from '@endfield/noclip-format/states';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
-import type { LevelScripts } from './script-drivers.ts';
-import { type DraftControl, sceneControl } from './state/scene-control.ts';
+import type { LevelScripts } from '@endfield/game-data/game/script-drivers';
+import { type DraftControl, sceneControl } from '@endfield/game-data/game/state/scene-control';
 
 // the fire seed the player carries in Yinglung Pass: level scripts set its level, and its level sets the global
 // radii within which invisible bridges show around the player (docs/game-data/effects.md "invisible bridges")

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { ClipMaterialValue, ClipMotion } from '@endfield/formats/unity/animation-clip';
 
-import { playedFloats } from './material-values.ts';
+import { playedFloats } from '@endfield/game-data/game/prefabs/material-values';
 
 /** a 1 s loop at 4 frames a second that sets, on renderer 9, a float climbing by the frame and a steady one */
 const motion = (materials: ClipMotion['materials']): ClipMotion => ({

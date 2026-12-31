@@ -5,8 +5,8 @@ import { mapPool } from '@endfield/install/util/pool';
 import { VfsGroup } from '@endfield/install/vfs';
 import type { WorldIndex } from '@endfield/install/world-index';
 
-import { readViewStates, records, text } from '../../../game/interactives/view-state-poses.ts';
-import { toScript } from '../../../game/script-drivers.ts';
+import { readViewStates, records, text } from '@endfield/game-data/game/interactives/view-state-poses';
+import { toScript } from '@endfield/game-data/game/script-drivers';
 
 import type { DataArgs } from './parser.ts';
 

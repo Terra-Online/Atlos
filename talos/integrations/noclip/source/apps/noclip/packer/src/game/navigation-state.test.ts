@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { terminalNavigationAssets } from './navigation-state.ts';
+import { terminalNavigationAssets } from '@endfield/game-data/game/navigation-state';
 const buckets = (n: number) => Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`bucket${i}`, i ? 0 : n]));
 test('selects one authored terminal variant per chunk and rejects missing assets', () => {
     const state = {

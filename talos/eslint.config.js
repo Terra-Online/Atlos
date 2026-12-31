@@ -17,8 +17,9 @@ export default [
       '**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**',
       '.pages-dist/**', '.cache/**', '.vite/**', '**/.wrangler/**',
       'performance/**', 'public/**', 'originData/**',
-      // Ganglia owns its stricter native TypeScript lint configuration.
-      'packages/ganglia/**',
+      // Node 26 workspaces use TypeScript 7 and Oxlint, enforced by scripts/lint.mjs.
+      'packages/ganglia/**', 'packages/ganglia-next/**', 'packages/ganglia-data/**',
+      'packages/3d-data-builder/**', 'apps/ganglia-server/**', 'integrations/noclip/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
       'apps/layers/.dial-runtime/**', '.local/**',
     ],

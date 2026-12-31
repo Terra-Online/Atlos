@@ -42,7 +42,11 @@ if (css?.report) console.log(css.report);
 console.log(
     `[stylelint] ${styles.length} files; ${css?.errored ? 'failed' : 'passed'}`,
 );
-execFileSync('pnpm', ['--filter', '@opendfieldmap/ganglia', 'lint'], {
+execFileSync('pnpm', ['--filter', './packages/*', 'run', 'lint'], {
+    cwd: ROOT,
+    stdio: 'inherit',
+});
+execFileSync('pnpm', ['exec', 'oxlint', '--quiet', 'integrations/noclip', 'apps/ganglia-server'], {
     cwd: ROOT,
     stdio: 'inherit',
 });

@@ -9,6 +9,8 @@ import { fromHex } from '@endfield/formats/binary/binary-reader';
  * never committed or bundled.
  */
 export interface LocalConfig {
+	/** Optional layout for an explicitly verified build outside the built-in profiles. */
+	dynamicModel?: import('./layout.ts').ModelLayout;
 	/** path to the install's `Endfield_Data` directory */
 	gameData: string;
 	keys: KeyConfig;
@@ -39,14 +41,14 @@ export interface Keys {
 	};
 }
 
-/** default local config path at the repository root */
-export const DEFAULT_CONFIG_PATH = fileURLToPath(new URL('../../../endfield.local.json', import.meta.url));
+/** default local config path under .local/config */
+export const DEFAULT_CONFIG_PATH = fileURLToPath(new URL('../../../../../../../.local/config/endfield.local.json', import.meta.url));
 
 /** repository-level gitignored cache for decompressed install files (shared across apps) */
-export const DEFAULT_INSTALL_CACHE = new URL('../../../.cache/install/', import.meta.url);
+export const DEFAULT_INSTALL_CACHE = new URL('../../../../../../.cache/endfield/install/', import.meta.url);
 
 /**
- * @param path config file; defaults to `endfield.local.json` at the repository root
+ * @param path config file; defaults to `endfield.local.json` under .local/config
  * @returns the parsed config
  * @throws {Error} with setup instructions if the file is missing or incomplete
  */
