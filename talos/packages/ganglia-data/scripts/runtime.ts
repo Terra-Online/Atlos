@@ -2,9 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-// Node's exact version participates in the scene key. Pick the runtime before
-// planning a build, so the extractor, reader and solver see the same snapshot.
-export function gameNode() {
+// Prefer a runtime capable of a first extraction. A compatible reader can
+// still work offline when the checkout has no bundled Node.
+export function gameNode(requireExtractor = false) {
   if (Number(process.versions.node.split('.')[0]) >= 26) return process.execPath;
 
   const root = resolve(import.meta.dirname, '../../../../.local/toolchain');
@@ -20,13 +20,14 @@ export function gameNode() {
       return node;
     }
   }
+  if (!requireExtractor) return process.execPath;
   throw new Error(
-    `Game data requires Node 26 (current ${process.version}). Switch to Node 26 and retry. Use the same patch version to reuse cached scenes.`,
+    `Game extraction requires Node 26 (current ${process.version}). Switch to Node 26 and retry.`,
   );
 }
 
-export function ensureGameNode() {
-  const node = gameNode();
+export function ensureGameNode(requireExtractor = false) {
+  const node = gameNode(requireExtractor);
   if (node === process.execPath) return;
   const child = spawnSync(node, [...process.execArgv, ...process.argv.slice(1)], {
     stdio: 'inherit',

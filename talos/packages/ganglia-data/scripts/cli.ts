@@ -10,7 +10,8 @@ import { prepare, preview } from '#@/src/prepare.ts';
 const usage = `pnpm client [add VERSION --config FILE]
 pnpm client versions --links LAUNCHER_RESPONSE
 pnpm client install VERSION --config FILE --links LAUNCHER_RESPONSE --sha256 DIGEST --file-list FILE
-pnpm prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--pin]
+pnpm prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--refresh] [--pin]
+  --refresh   select the current build recipe, reusing matching stages
 pnpm status
 pnpm clean [--dry-run | --apply] [--key KEY]
 
@@ -33,6 +34,7 @@ const {
     apply: { type: 'boolean' },
     pin: { type: 'boolean' },
     deep: { type: 'boolean' },
+    refresh: { type: 'boolean' },
     json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -53,9 +55,9 @@ function registered(c: ReturnType<typeof describe>) {
 async function main() {
   if (v.help) return console.log(usage);
   if (cmd === 'prepare-world' || (cmd === 'client' && (op === 'add' || op === 'install')))
-    ensureGameNode();
+    ensureGameNode(cmd === 'client');
   if (cmd === 'prepare-world' && v.game && v.scene) {
-    const request = { game: v.game, scene: v.scene, pin: v.pin, deep: v.deep };
+    const request = { game: v.game, scene: v.scene, pin: v.pin, deep: v.deep, refresh: v.refresh };
     if (v['dry-run'])
       return print(await preview(request), (p) =>
         [

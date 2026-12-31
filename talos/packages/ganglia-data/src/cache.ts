@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import {
+  link,
   lstat,
   mkdir,
   mkdtemp,
@@ -72,6 +73,55 @@ export interface Stage {
   budget: number;
 }
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const reference = z.object({ key: hash, content: hash });
+const selection = z.object({ catalog: reference, physics: reference });
+
+const selectionName = /^([a-f0-9]{64})-([a-z0-9_-]+)\.json$/;
+function selectionFile(client: string, scene: string) {
+  const name = client + '-' + scene + '.json';
+  if (!selectionName.test(name)) throw Error('Invalid world selection name');
+  return name;
+}
+
+export async function current(root: string, client: string, scene: string) {
+  const dir = join(root, 'worlds');
+  if (!existsSync(dir)) return;
+  const path = join(await directory(dir), selectionFile(client, scene));
+  if (!existsSync(path)) return;
+  if (!(await lstat(path)).isFile()) throw Error('Unsafe world selection ' + path);
+  return selection.parse(JSON.parse(await readFile(path, 'utf8')));
+}
+
+// Read leases exclude cleanup. Only a deliberate refresh may replace another
+// process's selection if it finishes while a first build is in progress.
+export async function publish(
+  root: string,
+  client: string,
+  scene: string,
+  pair: z.infer<typeof selection>,
+  refresh: boolean,
+) {
+  const dir = await directory(join(root, 'worlds'));
+  const path = join(dir, selectionFile(client, scene));
+  const tmp = join(dir, randomUUID());
+  const value = selection.parse(pair);
+  await writeFile(tmp, JSON.stringify(value), { flag: 'wx' });
+  try {
+    if (refresh) await rename(tmp, path);
+    else {
+      try {
+        await link(tmp, path);
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+        if (fingerprint(await current(root, client, scene)) !== fingerprint(value))
+          throw Error('World selection changed during preparation. Retry.');
+      }
+    }
+  } finally {
+    await rm(tmp, { force: true });
+  }
+}
+
 const record = z.object({
   kind: z.enum(['catalog', 'physics']),
   inputs: z.record(z.string(), z.unknown()),
@@ -90,7 +140,7 @@ function key({ kind, inputs }: Pick<Stage, 'kind' | 'inputs'>) {
   return fingerprint({ kind, inputs });
 }
 
-async function readReceipt(dir: string, expected: string) {
+export async function readReceipt(dir: string, expected: string) {
   const path = join(dir, 'receipt.json');
   if (!(await lstat(dir)).isDirectory() || !(await lstat(path)).isFile())
     throw Error('Unsafe cache entry ' + dir);
@@ -114,7 +164,7 @@ export async function inspect(dir: string, expected: string, deep = false) {
           file +
           '. Check pnpm clean --key ' +
           expected +
-          ' --dry-run, then use --apply and prepare again.',
+          ' --dry-run, then use --apply and prepare-world --refresh.',
       );
   }
   return receipt;
@@ -132,6 +182,7 @@ export async function plan(root: string, stage: Stage) {
     reason: hit
       ? 'validated existing receipt'
       : 'no published result for this client, scene and recipe',
+    content: receipt && fingerprint(receipt),
     storedBytes: receipt?.files.reduce((sum, file) => sum + file.size, 0) ?? 0,
     additionalBytes: hit ? 0 : stage.budget,
   };
@@ -228,6 +279,7 @@ interface Entry {
   kind: string;
   bytes: number;
   inputs?: Stage['inputs'];
+  selected?: boolean;
   protectedBy?: string;
 }
 
@@ -280,10 +332,26 @@ async function describe(
   };
 }
 
-export async function inventory(root: string, exclusive = false) {
+async function selectedKeys(root: string) {
+  const keys = new Set<string>();
+  const dir = join(root, 'worlds');
+  if (existsSync(dir))
+    for (const name of await readdir(await directory(dir))) {
+      const match = selectionName.exec(name);
+      if (!match) continue;
+      const pair = await current(root, match[1], match[2]);
+      if (pair) {
+        keys.add(pair.catalog.key);
+        keys.add(pair.physics.key);
+      }
+    }
+  return keys;
+}
+
+async function entries(root: string, areas: ('objects' | 'ranges')[], exclusive = false) {
   await directory(root);
   const items: Entry[] = [];
-  for (const area of ['objects', 'ranges'] as const) {
+  for (const area of areas) {
     const base = join(root, area);
     if (!existsSync(base)) continue;
     if (!(await lstat(base)).isDirectory()) throw Error('Unsafe storage directory ' + base);
@@ -311,6 +379,19 @@ export async function inventory(root: string, exclusive = false) {
   return items;
 }
 
+export async function artifacts(root: string, client: string, scene: string) {
+  return (await entries(root, ['objects'])).filter(
+    (item) => item.inputs?.client === client && item.inputs.scene === scene,
+  );
+}
+
+export async function inventory(root: string, exclusive = false) {
+  const items = await entries(root, ['objects', 'ranges'], exclusive);
+  const active = await selectedKeys(root);
+  for (const item of items) if (active.has(item.key)) item.selected = true;
+  return items;
+}
+
 export async function clean(root: string, apply: boolean, key?: string) {
   let busy = false,
     unlock;
@@ -327,6 +408,8 @@ export async function clean(root: string, apply: boolean, key?: string) {
     for (const item of await inventory(root, !busy)) {
       if (key !== undefined && item.key !== key) continue;
       if (busy) item.protectedBy ??= 'Active readers or preparation';
+      if (item.selected && !key)
+        item.protectedBy ??= 'Selected world. Use --key explicitly to discard.';
       if (item.kind === 'download' && !key)
         item.protectedBy ??=
           'Resume data. Select --key explicitly to discard it and download again.';

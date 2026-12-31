@@ -138,7 +138,7 @@ export async function clients(root: string) {
   }
   return list;
 }
-export async function select(root: string, game: string) {
+export async function registered(root: string, game: string) {
   const all = await clients(root);
   const exact = all.find((c) => c.identity === game);
   const matches = exact ? [exact] : all.filter((c) => c.version === game);
@@ -146,7 +146,11 @@ export async function select(root: string, game: string) {
     throw Error('Unknown game. Run pnpm client add ' + game + ' --config <file>');
   if (matches.length > 1)
     throw Error('Ambiguous game. Choose --game ' + matches.map((c) => c.identity).join(' or '));
-  const c = matches[0];
+  return matches[0];
+}
+
+export async function select(root: string, game: string) {
+  const c = await registered(root, game);
   if (!supported(c))
     throw Error('Unverified PC build ' + c.source.buildGuid + '. No compatible extraction recipe.');
   await unchanged(c);

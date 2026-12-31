@@ -141,7 +141,7 @@ diagnostic. Keep harness output outside solver indexes.
 For real maps, run `pnpm --dir ../ganglia-data status` to see registered PC
 clients, supported builds and cached scenes. To register an installation,
 set `GAME_VERSION` to its version and `GANGLIA_CONFIG` to the private noclip
-configuration file (absolute gameData path and keys). Keep the client in place.
+configuration file (absolute gameData path and keys).
 
 ```sh
 pnpm --dir ../ganglia-data client add "$GAME_VERSION" --config "$GANGLIA_CONFIG"
@@ -154,10 +154,17 @@ clients share a version, the command shows the exact build ID. Leave
 run prepares only the selected map. Set `GANGLIA_HOME` to share a store
 across checkouts.
 
-Use the same Node patch release across runs. The scene key includes the
-exact runtime version. If the shell uses an older Node, game data commands
-can use a single matching Node 26 distribution unpacked in the checkout's
-`.local/toolchain/`. The selected runtime is reported on stderr.
+The selected catalog and physics stay fixed across toolchain and source
+changes. Keep the client registration. Reading a prepared map works without
+the installation. Extraction needs the matching installation and Node 26.
+Commands can use a single Node 26 distribution in the checkout's
+`.local/toolchain/` and report the switch on stderr. Keep the runtime fixed
+when comparing timings.
+
+Use `prepare-world --refresh --dry-run` to estimate the space required by
+the current build recipe. Remove `--dry-run` to prepare changed stages and
+switch after validation. Managed Indexed runs discover existing indexes by
+world, catalog, solver and rules. An explicit `--index` takes precedence.
 
 ```sh
 pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
@@ -171,8 +178,10 @@ keys. Use `--jsonl` with `study` or `probe` to stream individual events.
 Benchmark `--output FILE` saves the full report in either display mode.
 A timeout can follow a valid delivery. Check the replay verdict separately.
 
-In the data package, `prepare-world --pin` protects a scene from `pnpm clean --apply`. Inspect
-`pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
+In the data package, `pnpm clean --apply` preserves selected objects unless
+you explicitly choose a `--key`. Removing a selected object requires a refresh
+before reuse. Use `prepare-world --pin` to protect a pair even after switching.
+Inspect `pnpm clean --dry-run` first. Use `--deep` on prepare-world to check whole
 files. For optional selective installation, use `pnpm client versions --links FILE`
 on a trusted saved launcher response. Only `client install` downloads game files,
 with Python 3.10+, the matching response digest and an explicit file list.

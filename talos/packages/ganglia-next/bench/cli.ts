@@ -15,6 +15,8 @@ import { score, compare } from '#@/bench/score.ts';
 import { validate } from '#@/bench/tasks/suite.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { selection } from '#@/bench/tasks/workload.ts';
+import { indexDirectory } from '#@/src/indexed/directory.ts';
+import { openMap } from '#@/src/indexed/world.ts';
 
 const string = { type: 'string' } as const;
 const { values: v } = parseArgs({
@@ -62,7 +64,7 @@ if (v.help) {
   --rules NAME        standard (default) or approach-speed
   --memory-mib N      map reader budget per process (default 2048)
   --solver NAME       local, indexed or a path to an adapter module
-  --index PATH        prepared directory, defaults to RUNS/solver/scene[/physics-key]
+  --index PATH        prepared directory, defaults to RUNS/solver/scene (managed Indexed uses the index binding)
   --options JSON      scalar adapter settings
   --build             run only offline preparation (up to two hours)
   --list              generate a task inventory without starting a solver
@@ -109,10 +111,18 @@ const env = await experimentInputs(
   rules,
 );
 try {
-  const index = resolve(
-    v.index ??
-      join(runs, name, scene, env.preparation?.stages.find((s) => s.kind === 'physics')?.key ?? ''),
+  const base = join(runs, name, scene);
+  let index = resolve(
+    v.index ?? join(base, env.preparation?.stages.find((s) => s.kind === 'physics')?.key ?? ''),
   );
+  if (name === 'indexed' && env.preparation && v.index === undefined) {
+    const world = await openMap(env.participant(solver, base).config);
+    try {
+      index = await indexDirectory(base, world, rules);
+    } finally {
+      await world.close();
+    }
+  }
   const output = v.output && resolve(v.output);
   if (
     [output, v.inspect && resolve(v.inspect), v.evidence && resolve(v.evidence)].some(

@@ -33,7 +33,7 @@ function list(lines: string[], items: Entry[]) {
     const scene = String(item.inputs?.scene ?? '-').padEnd(7);
     const bytes = unmeasured(item) ? 'unknown' : size(item.bytes);
     const key = item.key.length > 12 ? item.key.slice(0, 12) + '…' : item.key;
-    const note = item.protectedBy ? `  ${item.protectedBy}` : '';
+    const note = item.protectedBy ? `  ${item.protectedBy}` : item.selected ? '  Selected' : '';
     lines.push(`  ${scene} ${item.kind.padEnd(10)} ${bytes.padStart(11)}  ${key}${note}`);
   }
 }
