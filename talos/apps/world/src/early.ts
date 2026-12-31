@@ -1,7 +1,7 @@
 import { startupProblem } from './runtime';
 import { readLaunch } from './route';
 import { restoringView } from './view-storage';
-import { pointOpening, type Openings, type PackedIndex } from './services/edition';
+import { pointOpening, type Openings, type PackedIndex } from '@endfield/noclip-format/edition';
 
 interface Hints extends Openings {
     catalog: string;

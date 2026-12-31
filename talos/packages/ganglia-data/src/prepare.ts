@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
 import { artifact, task, defer, type Session, type Target } from '3d-data-builder';
+import { type Client, home, registered } from '@atlos/game-client';
 import { z } from 'zod';
 
 import {
@@ -17,6 +18,7 @@ import {
   fingerprint,
   inspect,
   lease,
+  pairingId,
   publish,
   reserve,
   type Kind,
@@ -28,11 +30,12 @@ import {
   validateArrivals,
   vec3,
 } from '#@/src/catalog.ts';
-import { type Client, home, registered } from '#@/src/client.ts';
 import { game, type Producer, profiles, type Scene } from '#@/src/extract.ts';
 import { type Facts } from '#@/src/facts.ts';
 import { validateOptions } from '#@/src/model/locomotion.ts';
 import { collisionName, groundName, manifestName, type Manifest } from '#@/src/scene-pack.ts';
+
+import { traversal, traversalBudget, traversalState } from './traversal.ts';
 export type { Producer } from '#@/src/extract.ts';
 import { openWorld } from '#@/src/world.ts';
 
@@ -76,6 +79,9 @@ export interface Request {
   deep?: boolean;
   pin?: boolean;
   refresh?: boolean;
+  progression?: 'completed' | 'fully-enabled';
+  /** Open an already selected snapshot without changing selections or starting extraction. */
+  readyOnly?: boolean;
   producer?: Producer;
   onBuild?: (kind: Kind) => void;
 }
@@ -204,7 +210,16 @@ async function resolve(request: Request, session: Session) {
   const producer = request.producer ?? game;
   const targets = graph(client, root, scene, request);
   const selected = await current(root, client.identity, scene);
-  const entries = selected && !request.refresh ? [] : await artifacts(root, client.identity, scene);
+  if (request.readyOnly && (!selected || request.refresh || request.pin))
+    throw Error(
+      'No selected snapshot. Run pnpm prepare-world --game ' + request.game + ' --scene ' + scene,
+    );
+  const entries =
+    selected && !request.refresh
+      ? []
+      : (await artifacts(root, client.identity, scene)).filter(
+          (e) => e.inputs?.progression === undefined,
+        );
   let identity: string | undefined;
   const stages: Step[] = [];
   try {
@@ -244,6 +259,7 @@ async function resolve(request: Request, session: Session) {
       const { inputs } = receipt;
       if (
         receipt.kind !== kind ||
+        inputs.progression !== undefined ||
         inputs.client !== client.identity ||
         inputs.scene !== scene ||
         !isDeepStrictEqual(inputs.source, client.source) ||
@@ -280,7 +296,7 @@ async function resolve(request: Request, session: Session) {
     root,
     scene,
     client,
-    identity: identity ?? producer.compatibility,
+    identity: identity ?? pairingId(producer.compatibility),
     targets,
     stages,
     selected: request.refresh ? undefined : selected,
@@ -319,10 +335,34 @@ export type Snapshot = Awaited<ReturnType<typeof checkedSnapshot>>;
 export async function preview(request: Request) {
   const release = await lease(request.root ?? home());
   try {
-    const { root, client, scene, stages } = await store(request.root ?? home()).use((session) =>
-      resolve(request, session),
+    const { root, client, scene, stages, identity } = await store(request.root ?? home()).use(
+      (session) => resolve(request, session),
     );
-    if (stages[0].hit && stages[1].hit) await checkedSnapshot(client, scene, stages[0], stages[1]);
+    const base =
+      stages[0].hit && stages[1].hit
+        ? await checkedSnapshot(client, scene, stages[0], stages[1])
+        : undefined;
+    if (request.progression === 'fully-enabled') {
+      const plan = base
+        ? await store(root).use((s) => s.plan(traversal(client, scene, identity, base)))
+        : undefined;
+      const stage = stages[1];
+      stage.additionalBytes += plan?.budget ?? traversalBudget;
+      if (plan?.status === 'hit') {
+        stage.key = plan.key;
+        stage.content = fingerprint(await inspect(plan.artifact.directory, plan.key));
+        stage.directory = plan.artifact.directory;
+        stage.storedBytes = plan.artifact.bytes;
+      } else {
+        stage.hit = false;
+        stage.reason = 'derive fully enabled traversal constraints from the selected geometry';
+        if (plan?.status === 'build') {
+          stage.key = plan.key;
+          stage.directory = join(root, 'objects', plan.key);
+        }
+        delete stage.content;
+      }
+    }
     const free = await available(root),
       additionalBytes = stages.reduce((n, s) => n + s.additionalBytes, 0);
     return {
@@ -437,8 +477,39 @@ export async function prepare(request: Request) {
       return state;
     });
     const [a, b] = stages;
-    const snapshot = await checkedSnapshot(client, scene, a, b, request.deep);
-    for (const item of [a, b]) {
+    const base = await checkedSnapshot(client, scene, a, b, request.deep);
+    let snapshot = base;
+    const enabled = request.progression === 'fully-enabled';
+    if (enabled) {
+      const target = traversal(client, scene, identity, base);
+      const overlay = await store(root).use(async (session) => {
+        const saved = selected?.enabled;
+        if (saved || request.readyOnly) {
+          const plan = await session.plan(target);
+          if (plan.status !== 'hit' || saved?.key !== plan.key)
+            throw Error(
+              'Run pnpm prepare-world --game ' +
+                request.game +
+                ' --scene ' +
+                scene +
+                ' --progression fully-enabled' +
+                (saved ? ' --refresh' : ''),
+            );
+          if (saved.content !== fingerprint(await inspect(plan.artifact.directory, plan.key)))
+            throw Error('Changed fully-enabled physics receipt');
+          return plan.artifact;
+        }
+        return (await session.build({ target })).target;
+      });
+      b.key = overlay.key;
+      b.directory = overlay.directory;
+      b.hit = overlay.hit;
+      b.additionalBytes += overlay.hit ? 0 : target.budget;
+      delete b.content;
+      snapshot = await checkedSnapshot(client, scene, a, b, request.deep);
+    }
+    const state = enabled ? await traversalState(snapshot) : undefined;
+    for (const item of enabled ? [a, base.physics, b] : [a, b]) {
       if (request.pin) {
         const path = join(await directory(join(root, 'pins')), item.key);
         try {
@@ -456,12 +527,21 @@ export async function prepare(request: Request) {
         }
       }
     }
-    if (!selected) await publish(root, client.identity, scene, snapshot, !!request.refresh);
+    if ((!selected || (enabled && !selected.enabled)) && !request.readyOnly)
+      await publish(
+        root,
+        client.identity,
+        scene,
+        enabled ? { ...base, enabled: snapshot.physics } : base,
+        !!request.refresh,
+      );
     return {
       snapshot,
+      state,
       release,
       report: {
         game: client.version,
+        progression: request.progression ?? 'completed',
         client: client.identity,
         scene,
         extractor: identity,

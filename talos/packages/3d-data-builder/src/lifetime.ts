@@ -28,6 +28,14 @@ async function read(path: string): Promise<Selection> {
     throw Error('Invalid selection ' + path);
   return value;
 }
+export async function selections(root: string, owner: string) {
+  const dir = await directory(join(await directory(join(root, 'references')), label(owner)));
+  return (await readdir(dir))
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => label(name.slice(0, -5)))
+    .sort();
+}
+
 export async function selected(root: string, owner: string, name: string) {
   const path = await selectionPath(root, owner, name);
   if (existsSync(path)) return read(path);

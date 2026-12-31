@@ -2,12 +2,13 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { type Client, unchanged } from '@atlos/game-client';
 import { readDynamicScene } from '@endfield/formats/endfield/dynamic-scene';
 import { withContext } from '@endfield/install/context';
 import { VfsGroup } from '@endfield/install/vfs';
 
 import { checkSpace, GiB } from '#@/src/cache.ts';
-import { type Client, unchanged, select } from '#@/src/client.ts';
+import { select } from '#@/src/client.ts';
 import { type Movement, type Traversal, normalize } from '#@/src/facts.ts';
 import { openSceneLoader } from '#@/src/loader.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
@@ -57,7 +58,7 @@ export async function probe(client: Client, scene: Scene) {
   });
 }
 
-async function fromGame<T>(
+export async function fromGame<T>(
   client: Client,
   dir: string,
   command: Command,

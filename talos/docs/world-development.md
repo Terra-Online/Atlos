@@ -32,6 +32,85 @@ when relocating inputs.
 For adapter or renderer edits, read the
 [noclip integration workflow](../integrations/noclip/README.md).
 
+## Select a local World build
+
+Use `packages/world-data` from the same workspace as Ganglia Data. Both use
+`GANGLIA_HOME` or the checkout's `.local/ganglia` directory. Register a given
+PC installation once. Use the exact build ID if a version is ambiguous.
+
+```sh
+cd "$TALOS"
+pnpm --dir packages/ganglia-data client add "$GAME" --config "$GAME_CONFIG"
+cd packages/world-data
+pnpm status
+pnpm plan --game "$GAME" --target texture --asset "$TEXTURE_ID" --max-texture-size 256
+pnpm build --game "$GAME" --target pack --scene map01
+pnpm build --game "$GAME" --target preview --scene map01 --map "$MAP"
+pnpm serve --game "$GAME" --scene map01
+```
+
+Set `GAME` to the client version, `TEXTURE_ID` to an address the packer's
+texture command can resolve, and `MAP` to an absolute path to a local JSON
+descriptor. The descriptor records the **matching** client and map revision.
+For example, for a source tree under `map-snapshot/talos` next to the descriptor:
+
+```json
+{
+  "source": { "buildGuid": "<build GUID>", "contentHash": "<manifest hash>" },
+  "root": "./map-snapshot/talos",
+  "revision": "<map commit>",
+  "coverage": "development",
+  "positions": {
+    "123": { "scene": "map01", "level": "map01_lv001", "position": [12, 34, 56] }
+  }
+}
+```
+
+The map tree must contain the region table, every listed marker partition,
+marker types and manual overrides under `src/data`. Use `"coverage": "complete"`
+only for a complete export of the exact build. Only that input can produce
+`--scene all`. Use `aliases` to map old marker IDs to canonical IDs. For a
+historical map provide the converted `positions` for corrections and manual
+bosses, including the owning levels. Omit the example ID. When the checked-out
+coordinate profiles are known to apply, `"locator": "workspace"` selects them.
+The current Talos root uses its own aliases and coordinate profiles by default.
+Data snapshots cannot supply executable code.
+
+Use `plan` with the same arguments as `build` to inspect prerequisites and
+extra space before writing. The budget allows for input copies. Linked stages
+share immutable files, so their logical sizes cannot be added to measure disk use.
+A texture request does not discover visible assets. A pack with `--level`,
+`--bounds=xmin,xmax,zmin,zmax` or `--no-assets` is for inspection only.
+
+- Select one or more comma-separated scenes. Use `--packages DIR` to import
+  existing complete native scene directories. The `catalog`, `navigation` and
+  `preview` targets can also start at `--from DIR`, a pinned native release
+  directory at or before the requested stage. To use a self-contained v7
+  preview, import it with `--target preview --from DIR`.
+- Use `--points IDS` or `--subregions IDS` with a preview build to refresh
+  camera checkpoints. Assembly covers the entire selection. A route file
+  passed to `--arrivals` must match the navigation release. Preview defaults
+  retain native textures. Supply prepared `--colours`, `--surfaces` and
+  `--probes` roots, or use `--colour-profile`, `--surface-profile` and
+  `--convert-probes` with the Python environment described below.
+- Use `--target delivery --input-key KEY` with the preview key, or `--from DIR`
+  with a verified preview. For a named edition add `--scene NAME --mount REGION/vN`.
+  Use `--flatten-layers` for editions intended for repacking. Combine them with
+  `--target delivery --edition DIR --edition DIR --mount Shared/vN`. Use the
+  printed `WORLD_DELIVERY_DIRECTORY` with the frontend build. Development
+  selections cannot stand in for a complete remote inventory.
+- Use `open --key KEY --deep` to hash a result. `serve` holds its selection
+  until stopped. Supply the printed `VITE_WORLD_CATALOG_URL` to both apps.
+  The default port is 5199. Explicit paths and external hosts remain usable.
+  `clean` previews removal of unused World outputs. Pass `--apply` to perform it.
+  Add `--json` to any command for structured output and use `pnpm -s` in pipes.
+
+Guide paths and overview focus hints are independent, prepared frontend
+inputs. Refresh guides from the matching Layers behavior tables and unpacked
+levels, and overview hints from the matching releases and browser samples
+using the procedures below. Ordinary preparation never starts a browser or
+rewrites these checked-in files.
+
 ## Prepare client inputs
 
 Use one complete PC client build, including `GameAssembly.dll`,

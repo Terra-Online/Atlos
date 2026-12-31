@@ -74,6 +74,8 @@ export interface PackOptions extends SceneSelection {
 	cacheDir: string | null;
 	/** optional multi-scene session sharing cache, workers, and install tables across scenes */
 	session?: PackSession;
+	/** Final directory when a session publishes the staged package before closing. */
+	publishedDir?: string;
 	/** progress output */
 	log: (line: string) => void;
 }
@@ -560,7 +562,7 @@ export const packScene = async (context: Context, options: PackOptions): Promise
 			if (!options.convertAssets) {
 				cacheReport = cache.report();
 			} else if (session !== null) {
-				cache.recordRoot(options.outDir, store.hashes());
+				cache.recordRoot(options.publishedDir ?? options.outDir, store.hashes());
 				session.markRootRecorded();
 				cacheReport = cache.report();
 			} else {

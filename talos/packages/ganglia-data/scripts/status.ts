@@ -1,5 +1,9 @@
+import { size } from '@atlos/game-client/storage';
+export { size };
+import { clients } from '@atlos/game-client';
+
 import { available, type clean, inventory, reserve } from '#@/src/cache.ts';
-import { clients, describe } from '#@/src/client.ts';
+import { describe } from '#@/src/client.ts';
 
 export async function status(root: string) {
   return {
@@ -9,16 +13,6 @@ export async function status(root: string) {
     availableBytes: await available(root),
     reservedBytes: reserve(),
   };
-}
-
-export function size(bytes: number) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  let unit = 0;
-  while (bytes >= 1024 && unit < units.length - 1) {
-    bytes /= 1024;
-    unit++;
-  }
-  return `${Number(bytes.toFixed(2))} ${units[unit]}`;
 }
 
 type Entry = Awaited<ReturnType<typeof inventory>>[number];

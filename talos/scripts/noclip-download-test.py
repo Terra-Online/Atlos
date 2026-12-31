@@ -56,6 +56,20 @@ class Downloads(unittest.TestCase):
             reader.extract(entry, self.root / 'install')
             self.assertEqual((self.root / 'install' / 'test.chk').read_bytes(), self.payload)
 
+    def test_install_reserves_only_missing_files_and_rechecks_before_extracting(self):
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            dest = self.root / 'install'
+            entry = archive.select('test.chk')
+            peak = archive.install_bytes([entry], dest)
+            self.assertGreater(peak, len(self.payload))
+            with self.assertRaisesRegex(OSError, 'reservation'):
+                archive.install([entry], dest, reserve=0, admitted=peak - 1)
+            self.assertFalse((dest / entry.filename).exists())
+            archive.install([entry], dest, reserve=0, admitted=peak)
+            self.assertEqual(archive.install_bytes([entry], dest), 0)
+
     def test_split_extract_resume_and_refuse_overwrite(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)

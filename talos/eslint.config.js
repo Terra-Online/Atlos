@@ -19,7 +19,7 @@ export default [
       'performance/**', 'public/**', 'originData/**',
       // Node 26 workspaces use TypeScript 7 and Oxlint, enforced by scripts/lint.mjs.
       'packages/ganglia/**', 'packages/ganglia-next/**', 'packages/ganglia-data/**',
-      'packages/3d-data-builder/**', 'apps/ganglia-server/**', 'integrations/noclip/**',
+      'packages/3d-data-builder/**', 'packages/world-data/**', 'packages/game-client/**', 'apps/ganglia-server/**', 'integrations/noclip/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
       'apps/layers/.dial-runtime/**', '.local/**',
     ],

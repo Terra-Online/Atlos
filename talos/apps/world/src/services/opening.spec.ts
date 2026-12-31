@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { FOCUS_BYTES } from '@endfield/noclip-format/oem';
 import { opening, openingBatches } from './opening';
 import { transport } from './transport';
-import { OPENING_PAGE_SIZE, pointOpening, type PackedIndex } from './edition';
+import { OPENING_PAGE_SIZE, pointOpening, type PackedIndex } from '@endfield/noclip-format/edition';
 
 const generation = 'a'.repeat(32);
 const table = {

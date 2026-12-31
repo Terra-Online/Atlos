@@ -30,7 +30,10 @@ export const run = async (args: string[]): Promise<void> => {
 	if (args.length !== 1) {
 		throw new Error(summary);
 	}
-	const root = resolve(args[0]);
+	console.log(JSON.stringify(await checkRelease(resolve(args[0]))));
+};
+
+export async function checkRelease(root: string) {
 	const value: unknown = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
 	if (!isCatalog(value)) {
 		throw new Error('invalid OEM catalog');
@@ -188,17 +191,5 @@ export const run = async (args: string[]): Promise<void> => {
 	) {
 		throw new Error('catalog contains points absent from its partitions');
 	}
-	console.log(
-		JSON.stringify({
-			release: catalog.release,
-			scenes: cores.size,
-			archives,
-			bytes,
-			points,
-			presets,
-			unknown,
-			views,
-			fallbackViews,
-		}),
-	);
-};
+	return { release: catalog.release, scenes: cores.size, archives, bytes, points, presets, unknown, views, fallbackViews };
+}

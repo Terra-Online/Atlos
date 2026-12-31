@@ -1,21 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import {
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  statfs,
-  writeFile,
-} from 'node:fs/promises';
+import { lstat, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
   Store,
   directory,
+  exclusive,
   hash as fingerprint,
   readReceipt as readStored,
   checkSpace as budget,
@@ -25,14 +16,18 @@ import {
 import { z } from 'zod';
 export { directory, hash as fingerprint, checksum, lease } from '3d-data-builder';
 import { checksum } from '3d-data-builder';
-
-export const GiB = 1024 ** 3;
+import { download, reserve, treeBytes } from '@atlos/game-client/storage';
+export { GiB, available, reserve } from '@atlos/game-client/storage';
 export const owner = 'ganglia-data';
 export const store = (root: string) => new Store(root, { owner, reserveBytes: reserve() });
 export type Kind = 'catalog' | 'physics';
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const reference = z.object({ key: hash, content: hash });
-const selection = z.object({ catalog: reference, physics: reference });
+const selection = z.object({
+  catalog: reference,
+  physics: reference,
+  enabled: reference.optional(),
+});
 
 const selectionName = /^([a-f0-9]{64})-([a-z0-9_-]+)\.json$/;
 function selectionFile(client: string, scene: string) {
@@ -50,8 +45,8 @@ export async function current(root: string, client: string, scene: string) {
   return selection.parse(JSON.parse(await readFile(path, 'utf8')));
 }
 
-// Read leases exclude cleanup. Only a deliberate refresh may replace another
-// process's selection if it finishes while a first build is in progress.
+// Commit the base pair and any derived traversal together. A late worker can
+// extend the same selection but only a refresh may displace a different one.
 export async function publish(
   root: string,
   client: string,
@@ -63,19 +58,23 @@ export async function publish(
   const path = join(dir, selectionFile(client, scene));
   const tmp = join(dir, randomUUID());
   const value = selection.parse(pair);
-  await writeFile(tmp, JSON.stringify(value), { flag: 'wx' });
+  const unlock = await exclusive(root, selectionFile(client, scene));
   try {
-    if (refresh) await rename(tmp, path);
-    else {
-      try {
-        await link(tmp, path);
-      } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-        if (fingerprint(await current(root, client, scene)) !== fingerprint(value))
-          throw Error('World selection changed during preparation. Retry.');
-      }
+    const saved = await current(root, client, scene);
+    if (saved) {
+      const same =
+        fingerprint(saved.catalog) === fingerprint(value.catalog) &&
+        fingerprint(saved.physics) === fingerprint(value.physics);
+      if (same && !value.enabled) return;
+      if (same && saved.enabled && fingerprint(saved.enabled) === fingerprint(value.enabled))
+        return;
+      if (!refresh && (!same || saved.enabled))
+        throw Error('World selection changed during preparation. Retry or use --refresh.');
     }
+    await writeFile(tmp, JSON.stringify(value), { flag: 'wx' });
+    await rename(tmp, path);
   } finally {
+    unlock();
     await rm(tmp, { force: true });
   }
 }
@@ -94,6 +93,12 @@ const record = z.object({
     .nonempty(),
 });
 export type Receipt = z.infer<typeof record>;
+export function pairingId(extractor: string) {
+  return extractor === 'pc164-v1'
+    ? '5bdfd3333036bc75730a10fc21b401cbc473f4c549890ccb8273d3203a02fb3a'
+    : extractor;
+}
+
 export async function readReceipt(dir: string, expected: string) {
   const path = join(dir, 'receipt.json');
   if (!(await lstat(dir)).isDirectory() || !(await lstat(path)).isFile())
@@ -106,8 +111,7 @@ export async function readReceipt(dir: string, expected: string) {
     // receipt. Project only new receipts onto the verified PC 1.6.4 pairing ID.
     // The actual producer and the portable recipe remain in the stored receipt.
     const inputs = { ...recipe.inputs };
-    if (inputs.extractor === 'pc164-v1')
-      inputs.extractor = '5bdfd3333036bc75730a10fc21b401cbc473f4c549890ccb8273d3203a02fb3a';
+    if (typeof inputs.extractor === 'string') inputs.extractor = pairingId(inputs.extractor);
     return record.parse({ kind: recipe.name, inputs, files });
   }
   const receipt = record.parse(raw);
@@ -136,48 +140,8 @@ export async function inspect(dir: string, expected: string, deep = false) {
   }
   return receipt;
 }
-export async function available(root: string) {
-  const { bavail, bsize } = await statfs(root);
-  return bavail * bsize;
-}
-export function reserve() {
-  const n = Number(process.env.GANGLIA_RESERVE_GIB ?? 32);
-  if (!Number.isFinite(n) || n < 0) throw Error('Invalid GANGLIA_RESERVE_GIB');
-  return Math.ceil(n * GiB);
-}
 export async function checkSpace(root: string, extra: number) {
   budget(root, extra, reserve());
-}
-
-async function treeBytes(dir: string) {
-  let bytes = 0;
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const file = join(dir, entry.name);
-    if (entry.isDirectory()) bytes += await treeBytes(file);
-    else if (entry.isFile()) {
-      const s = await lstat(file);
-      // The split ZIP central directory is a sparse file, not a full archive.
-      bytes += Math.min(s.size, s.blocks * 512);
-    }
-  }
-  return bytes;
-}
-
-export async function rangeCache(root: string, digest: string) {
-  const cache = await directory(join(root, 'ranges'));
-  const dir = join(cache, hash.parse(digest));
-  const marker = join(dir, '.managed');
-  if (!existsSync(dir)) {
-    await mkdir(dir, { mode: 0o700 });
-    await writeFile(marker, digest, { flag: 'wx' });
-  } else if (
-    !(await lstat(dir)).isDirectory() ||
-    !(await lstat(marker)).isFile() ||
-    (await readFile(marker, 'utf8')) !== digest
-  ) {
-    throw Error('Unmanaged download cache');
-  }
-  return cache;
 }
 
 async function describe(
@@ -193,19 +157,7 @@ async function describe(
     bytes: 0,
     protectedBy: 'Unverified ownership or unmanaged files',
   };
-  if (area === 'ranges') {
-    const marker = join(dir, '.managed');
-    if (!(await lstat(marker)).isFile() || (await readFile(marker, 'utf8')) !== entry)
-      return unknown;
-    const names = await readdir(dir, { withFileTypes: true });
-    if (
-      names.some(
-        (f) => !f.isFile() || !/^(?:\.managed|index-\d+-\d+\.zip|\d+-\d+-\d+)$/.test(f.name),
-      )
-    )
-      return unknown;
-    return { ...base, kind: 'download', bytes: await treeBytes(dir) };
-  }
+  if (area === 'ranges') return (await download(dir, entry)) ?? unknown;
   if (entry.startsWith('.partial-')) {
     if (!exclusive)
       return { ...base, kind: 'staging', bytes: 0, protectedBy: 'Preparation may still be active' };
@@ -251,6 +203,7 @@ async function selectedKeys(root: string) {
       if (pair) {
         keys.add(pair.catalog.key);
         keys.add(pair.physics.key);
+        if (pair.enabled) keys.add(pair.enabled.key);
       }
     }
   return keys;

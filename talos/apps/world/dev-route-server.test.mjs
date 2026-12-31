@@ -117,7 +117,7 @@ test(
                 `
             import { readFile, writeFile } from 'node:fs/promises';
             const args = process.argv.slice(2);
-            if (args.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator'}));process.exit(0);}
+            if (args.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator',modelBytes:96}));process.exit(0);}
             if (args[0] === 'player-route') {
                 const request = JSON.parse(await readFile(args[args.indexOf('--request') + 1], 'utf8'));
                 await writeFile(${JSON.stringify(config + '.route-runs')}, 'route\\n', { flag: 'a' });

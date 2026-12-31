@@ -13,7 +13,8 @@
     "./catalog": "./src/catalog.ts",
     "./indexed": "./src/indexed/index.ts",
     "./native": "./src/kernel/native.ts",
-    "./solver": "./src/solver.ts"
+    "./solver": "./src/solver.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -30,6 +31,7 @@
     "study": "node scripts/study.ts"
   },
   "dependencies": {
+    "@atlos/game-client": "workspace:*",
     "@opendfieldmap/ganglia-data": "workspace:*",
     "zod": "4.3.6"
   },

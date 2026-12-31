@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as pause } from 'node:timers/promises';
 
-import { directory, validKey } from './storage.ts';
+import { directory, validKey, hash } from './storage.ts';
 
 export class InUse extends Error {}
 
@@ -26,12 +26,11 @@ function lock(file: string, mode: 'read' | 'write' | 'clean') {
   }
 }
 
-async function acquire(file: string, mode: 'read' | 'write' | 'clean') {
+async function acquire(file: string, mode: 'read' | 'write' | 'clean', wait = mode !== 'clean') {
   for (;;) {
     const db = lock(file, mode);
     if (db) return db;
-    if (mode === 'clean')
-      throw new InUse('Cache in use. Stop active builds or readers before cleaning.');
+    if (!wait) throw new InUse('Cache in use. Stop active builds or readers before cleaning.');
     await pause(35);
   }
 }
@@ -43,6 +42,14 @@ export async function lease(root: string, mode: 'read' | 'write' | 'clean' = 're
   return () => db.close();
 }
 
+// A tool may own a mutable conversion cache across several artifact publications.
+// Acquire this resource before any per-output lock and release it with the session.
+export async function exclusive(root: string, name: string) {
+  const locks = await directory(join(root, 'locks'));
+  const db = await acquire(join(locks, 'resource-' + hash(name) + '.sqlite'), 'write');
+  return () => db.close();
+}
+
 export async function withKey<T>(root: string, key: string, fn: () => Promise<T>) {
   const locks = await directory(join(root, 'locks'));
   const db = await acquire(join(locks, key + '.sqlite'), 'write');
@@ -50,6 +57,28 @@ export async function withKey<T>(root: string, key: string, fn: () => Promise<T>
     return await fn();
   } finally {
     db.close();
+  }
+}
+
+// A downloader can outlive the scheduling process. It holds read transactions
+// on both files while writing. Serialize admissions separately so a new writer
+// waits for any surviving child before reusing its reservation.
+export async function scratch<T>(
+  root: string,
+  key: string,
+  bytes: number,
+  reserve: number,
+  work: (leases: string[]) => Promise<T>,
+) {
+  const release = await exclusive(root, key);
+  try {
+    const file = join(root, 'locks', key + '.sqlite');
+    (await acquire(file, 'clean', true)).close();
+    return await withKey(root, key, () =>
+      withBudget(root, key, bytes, reserve, () => work([join(root, 'access.sqlite'), file])),
+    );
+  } finally {
+    release();
   }
 }
 
@@ -68,7 +97,7 @@ async function account(root: string, key: string, bytes: number | undefined, res
       for (const row of db.prepare('SELECT id, bytes FROM reservations').all()) {
         if (typeof row.id !== 'string' || !validKey(row.id) || typeof row.bytes !== 'number')
           throw Error('Invalid reservation');
-        const idle = lock(join(root, 'locks', row.id + '.sqlite'), 'write');
+        const idle = lock(join(root, 'locks', row.id + '.sqlite'), 'clean');
         if (idle) {
           idle.close();
           remove.run(row.id);

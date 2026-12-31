@@ -1,8 +1,8 @@
-import { cleanup, inventory, selected, select, type CleanOptions } from './lifetime.ts';
+import { cleanup, inventory, selected, selections, select, type CleanOptions } from './lifetime.ts';
 export { cleanup, type Entry } from './lifetime.ts';
-import { checkSpace, lease, withBudget, withKey } from './coordination.ts';
-export { checkSpace, lease, InUse } from './coordination.ts';
-import { keyOf, lookup, writeArtifact, type Recipe, type Artifact } from './storage.ts';
+import { checkSpace, lease, scratch, withBudget, withKey } from './coordination.ts';
+export { checkSpace, lease, exclusive, InUse } from './coordination.ts';
+import { hash, keyOf, lookup, writeArtifact, type Recipe, type Artifact } from './storage.ts';
 export {
   directory,
   checksum,
@@ -72,7 +72,8 @@ export function artifact<D extends Dependencies = Record<string, never>>(spec: {
   inputs?: Record<string, unknown>;
   budget: number;
   deps?: D;
-  run: (values: Values<D>, output: string) => Promise<void>;
+  /** Write only under output. Nested caches may record the final location before publication. */
+  run: (values: Values<D>, output: string, published: string) => Promise<void>;
   provenance?: (values: Values<D>) => Record<string, unknown>;
 }): Target {
   const { name, version, budget } = spec;
@@ -107,8 +108,8 @@ export function artifact<D extends Dependencies = Record<string, never>>(spec: {
               writeArtifact(
                 root,
                 recipe,
-                async (out) => {
-                  await spec.run(inputs as Values<D>, out);
+                async (out, published) => {
+                  await spec.run(inputs as Values<D>, out, published);
                   checkSpace(root, 0, session.store.reserveBytes);
                 },
                 () => spec.provenance?.(inputs as Values<D>) ?? {},
@@ -140,7 +141,10 @@ export type Plan =
   | { status: 'pending-upstream'; budget: number }
   | { status: 'build'; key: string; budget: number }
   | { status: 'hit'; budget: 0; key: string; artifact: Artifact };
-export type Session = Pick<Run, 'build' | 'plan' | 'open' | 'select' | 'selected'>;
+export type Session = Pick<
+  Run,
+  'build' | 'plan' | 'reserve' | 'open' | 'select' | 'selected' | 'selections'
+>;
 
 class Run {
   readonly store: Store;
@@ -173,11 +177,23 @@ class Run {
     if (errors.length) throw new AggregateError(errors, 'Failed to release task resources');
   }
 
+  // Mutable caches and resumable downloads need the same admission rule as
+  // published artifacts. The named writer lock also bounds the lock inventory.
+  reserve<T>(name: string, bytes: number, work: (leases: string[]) => Promise<T>) {
+    const { root, owner, reserveBytes } = this.store;
+    const key = hash(['scratch', owner, name]);
+    return scratch(root, key, bytes, reserveBytes, work);
+  }
+
   async open(key: string, deep = false) {
     const result = await lookup(this.store.root, key, deep);
     if (!result) throw Error('Missing artifact ' + key);
     return result;
   }
+  selections() {
+    return selections(this.store.root, this.store.owner);
+  }
+
   selected(name: string) {
     return selected(this.store.root, this.store.owner, name);
   }

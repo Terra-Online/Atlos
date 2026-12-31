@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, link, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { zstdDecompressSync } from 'node:zlib';
@@ -22,7 +22,7 @@ import type { Vec3 } from '@endfield/noclip-format/values';
 
 import { fromUint8Array, openArchive } from '@mary-ext/czar';
 
-import { withContext } from '@endfield/install/context';
+import { withContext, type Context } from '@endfield/install/context';
 import { pointPresets } from '../game/oem-presets.ts';
 import { GameState, type GameCondition } from '@endfield/game-data/game/state/game-state';
 import { labelStory, mainStoryOrder } from '@endfield/game-data/game/state/story';
@@ -136,296 +136,332 @@ export const readCore = async (path: string): Promise<PackageManifest> => {
 	return value as PackageManifest;
 };
 
+export const sceneIds = [
+	'map01',
+	'map02',
+	'indie_dg005',
+	'indie_dg007',
+	'indie_dg016',
+	'base01_lv001',
+	'dung01_wrdg001',
+];
+
+type Marker = Pick<Point, 'id' | 'region' | 'subregion' | 'tier'>;
+
+async function rawMarkers(atlos: string) {
+	const regionConfig: unknown = JSON.parse(await readFile(join(atlos, 'src/data/map/region.json'), 'utf8'));
+	if (!regionConfig || typeof regionConfig !== 'object' || Array.isArray(regionConfig)) {
+		throw new Error('invalid OEM region configuration');
+	}
+	const subregions = new Map<string, string>();
+	for (const [region, config] of Object.entries(regionConfig)) {
+		if (
+			!config ||
+			typeof config !== 'object' ||
+			!('subregions' in config) ||
+			!Array.isArray(config.subregions)
+		) {
+			throw new Error(`invalid subregions for ${region}`);
+		}
+		for (const subregion of config.subregions) {
+			if (typeof subregion !== 'string' || !/^[A-Z]+_\d+$/.test(subregion) || subregions.has(subregion)) {
+				throw new Error(`invalid or duplicate OEM subregion: ${String(subregion)}`);
+			}
+			subregions.set(subregion, region);
+		}
+	}
+	const result: Marker[] = [];
+	for (const [subregion, region] of [...subregions].toSorted(([a], [b]) => a.localeCompare(b))) {
+		const file = `${subregion}.json`;
+		const rows: unknown = JSON.parse(await readFile(join(atlos, 'src/data/marker/data', file), 'utf8'));
+		if (!Array.isArray(rows)) {
+			throw new Error(`invalid marker partition ${file}`);
+		}
+		for (const raw of rows) {
+			if (!Array.isArray(raw) || raw.length < 6 || !Number.isFinite(raw[4])) {
+				throw new Error(`invalid marker tuple in ${file}`);
+			}
+			result.push({ id: String(raw[0]), tier: Number(raw[4]), region, subregion });
+		}
+	}
+	return result;
+}
+
+// A complete ownership scan is cheap next to compiling the visual packages.
+// No package bytes are needed to distinguish an outside entity from a missing one.
+export async function readEntities(ctx: Context, markers: readonly Marker[]) {
+	const bundle = await ctx.world.manifest();
+	const source = { buildGuid: bundle.guid, contentHash: bundle.contentHash };
+	const group = await ctx.vfs.group(VfsGroup.JsonData),
+		reader = await ctx.memoryPack();
+	const read = async (path: string): Promise<Uint8Array> => {
+		const f = await ctx.vfs.find(VfsGroup.JsonData, path);
+		if (!f) {
+			throw new Error(`missing ${path}`);
+		}
+		return f.readVerified();
+	};
+	const placements = new Map<string, { row: Node; level: string; path: string; kind: string }>();
+	const locks = new Map<string, Node[]>();
+	const levels = await ctx.world.levelConfigs();
+	const sceneFor = (level: string): string =>
+		levels.get(level)?.defaultState.exportedSceneConfigPath?.split('/')[0] ?? '';
+	for (const path of group.catalog.names()) {
+		const match = /^Data\/Json\/LevelData\/([^/]+)\//.exec(path);
+		if (!match || !sceneIds.includes(sceneFor(match[1]))) {
+			continue;
+		}
+		const data = node(reader.decode(await read(path), 'Beyond_Gameplay_LevelDataForMemoryPack'));
+		for (const kind of ['interactives', 'enemies', 'npcs']) {
+			for (const entry of list(data[kind])) {
+				const row = node(entry),
+					id = text(row.levelLogicId);
+				const previous = placements.get(id);
+				if (previous && previous.level !== match[1]) {
+					throw new Error(`ambiguous entity ${id}`);
+				}
+				placements.set(id, { row, level: match[1], path, kind });
+			}
+		}
+		for (const entry of list(data.interactiveLockData)) {
+			const lock = node(entry);
+			locks.set(text(lock.logicIdGlobal), list(lock.locks).map(node));
+		}
+	}
+	const registryPath = 'Data/Json/GameplayConfig/WorldEntityRegistry.json';
+	const registry: Node = node(JSON.parse(new TextDecoder().decode(await read(registryPath))));
+	const proxies = node(registry.npcProxyBriefInfos);
+	const proxyTable = node(
+		JSON.parse(new TextDecoder().decode(await read('Data/Json/GameplayConfig/NpcProxyTable.json'))),
+	);
+	const proxyLevels = node(proxyTable.dataTable);
+	const game = new GameState();
+	const points: Point[] = [];
+	for (const { id, tier, region, subregion } of markers) {
+		const placed = placements.get(id),
+			proxy = proxies[id];
+		if (!placed && !proxy) {
+			throw new Error(`unresolved point ${id}`);
+		}
+		const proxyConfig = proxy ? node(proxyLevels[text(node(proxy).proxyId)]) : undefined;
+		const level = placed?.level ?? text(proxyConfig?.levelId ?? '');
+		const scene = sceneFor(level);
+		if (!sceneIds.includes(scene)) throw new Error('unresolved scene for ' + id + ': ' + level);
+		const unknown: string[] = [],
+			row = placed?.row ?? node(proxy);
+		let gate: GameCondition | null = null;
+		try {
+			gate = condition(row.progressLockCondition);
+		} catch (error) {
+			unknown.push(error instanceof Error ? error.message : String(error));
+		}
+		const prerequisite = gate ? { alternatives: game.requirements(gate) } : null;
+		if (!placed) {
+			unknown.push('npc-activation');
+		}
+		if (placed && row.createState !== 0) {
+			unknown.push('script-spawn');
+		}
+		const lockKinds = new Map([
+			[1, 'ScriptLock'],
+			[2, 'MiniGame'],
+			[4, 'Quest'],
+			[5, 'Sludge'],
+		]);
+		const pointLocks = (locks.get(id) ?? []).map((lock) => ({
+			kind: lockKinds.get(Number(lock.unlockType)) ?? `Unknown:${text(lock.unlockType)}`,
+			quests: typeof lock.questId === 'string' && lock.questId ? [lock.questId] : [],
+			games: list(lock.miniGameIds).map(String),
+		}));
+		if (pointLocks.length) {
+			unknown.push('interaction-runtime');
+		}
+		points.push({
+			id,
+			scene,
+			level,
+			region,
+			subregion,
+			tier,
+			position: vec(row.position),
+			condition: prerequisite,
+			locks: pointLocks,
+			drivers: [],
+			unknown,
+			presets: [],
+			source: {
+				path: placed?.path ?? registryPath,
+				kind: placed?.kind ?? 'npc-proxy',
+				createState: typeof row.createState === 'number' ? row.createState : null,
+			},
+		});
+	}
+	const drafts = game.controls(),
+		missions = await labelStory(ctx.world, drafts);
+	const extra: CompanionControl[] = drafts.map((control) => {
+		if (control.source.kind !== 'user') {
+			throw new Error(`companion control ${control.id} is not user-set`);
+		}
+		return { ...control, source: control.source };
+	});
+	const labels: Companion['labels'] = {};
+	for (const [locale, language] of Object.entries({
+		'en-US': 'EN',
+		'zh-CN': 'CN',
+		'zh-TW': 'TC',
+		'ja-JP': 'JP',
+		'ko-KR': 'KR',
+		'ru-RU': 'RU',
+		'es-ES': 'MX',
+		'pt-BR': 'BR',
+		'de-DE': 'DE',
+		'fr-FR': 'FR',
+		'vi-VN': 'VN',
+		'th-TH': 'TH',
+		'id-ID': 'ID',
+		'it-IT': 'IT',
+	})) {
+		const controls = extra.map((c) => ({ ...c })),
+			names = await labelStory(ctx.world, controls, language);
+		labels[locale] = Object.fromEntries(
+			controls.map((c) => {
+				const story = c.story;
+				const mission = names.find((m) => m.id === story?.mission)?.name;
+				return [c.id, c.story?.role === 'quest' && mission ? `${mission}: ${c.name}` : c.name];
+			}),
+		);
+	}
+	return { source, points, controls: extra, missions, labels };
+}
+
+export type Entities = Awaited<ReturnType<typeof readEntities>>;
+
+export async function writeCatalog(
+	{ source, points, controls: extra, missions, labels }: Entities,
+	packages: ReadonlyMap<string, string>,
+	output: string,
+	immutable = false,
+) {
+	const cores = new Map<string, PackageManifest>();
+	for (const [scene, dir] of packages) {
+		if (!sceneIds.includes(scene)) throw new Error('unknown scene ' + scene);
+		const core = await readCore(dir);
+		if (core.scene.id !== scene || core.source.buildGuid !== source.buildGuid ||
+			core.source.contentHash !== source.contentHash || core.subset !== null) {
+			throw new Error('package/source mismatch or partial package: ' + scene);
+		}
+		cores.set(scene, core);
+	}
+	const partitions = new Map<string, Point[]>();
+	for (const point of points) {
+		const { scene, level, id, subregion } = point;
+		const core = cores.get(scene);
+		if (!core || !core.levels.some((l) => l.id === level && l.instances > 0)) {
+			throw new Error('no packed level for ' + id + ': ' + scene + '/' + level);
+		}
+		if (!/^[A-Z]+_\d+$/.test(subregion)) throw new Error('invalid partition ' + subregion);
+		const drivers = point.source.kind === 'marker' ? [] :
+			core.states.controls.find((c) => c.kind === 'script' && c.id === 'script:' + id)?.drivers ?? [];
+		partitions.getOrInsertComputed(subregion, () => []).push({ ...point, drivers, unknown: [...point.unknown] });
+	}
+	const payloads = new Map<string, Companion>();
+	const presets = new Map<string, Point['presets']>();
+	for (const [subregion, points] of partitions) {
+		for (const p of points) {
+			if (p.source.kind === 'marker') continue;
+			const states = companionStates(cores.get(p.scene)!.states, { controls: extra, missions });
+			states.mainStory = mainStoryOrder(states.missions).map((id) =>
+				states.missions.findIndex((mission) => mission.id === id),
+			);
+			const key = `${p.scene}:${JSON.stringify(p.condition)}`;
+			let choices = presets.get(key);
+			if (!choices) {
+				choices = pointPresets(states, p.condition);
+				presets.set(key, choices);
+			}
+			p.presets = choices;
+			if (!p.presets.some((preset) => preset.satisfies)) {
+				p.unknown.push('no-consistent-story-preset');
+			}
+		}
+		payloads.set(subregion, { version: 1, release: '', controls: extra, missions, labels, points });
+	}
+	const release = createHash('sha256')
+		.update(
+			JSON.stringify({
+				source,
+				generations: [...cores.values()].map((c) => c.generation),
+				payloads: [...payloads],
+			}),
+		)
+		.digest('hex')
+		.slice(0, 16);
+	const destination = join(output, release);
+	await mkdir(join(destination, 'points'), { recursive: true });
+	const catalog: Catalog = {
+		format: 'oem-noclip',
+		version: 1,
+		release,
+		source,
+		packages: {},
+		files: {},
+		pointIndex: {},
+		...(immutable ? { pointScenes: {} } : {}),
+	};
+	for (const [scene, core] of cores) {
+		catalog.packages[scene] = {
+			path: `packages/${scene}/`,
+			generation: core.generation,
+			version: core.version,
+		};
+		for (const archive of core.archives) {
+			const target = join(destination, 'packages', scene, archive.name);
+			await mkdir(resolve(target, '..'), { recursive: true });
+			const file = join(packages.get(scene)!, archive.name);
+			if (immutable) await link(file, target);
+			else await cp(file, target, {
+				force: false,
+				errorOnExist: true,
+				mode: constants.COPYFILE_FICLONE,
+			});
+		}
+	}
+	for (const [id, payload] of payloads) {
+		payload.release = release;
+		catalog.files[id] = `points/${id}.json`;
+		for (const point of payload.points) {
+			if (catalog.pointIndex[point.id]) {
+				throw new Error(`duplicate point ${point.id}`);
+			}
+			catalog.pointIndex[point.id] = id;
+			if (catalog.pointScenes) catalog.pointScenes[point.id] = point.scene;
+		}
+		await writeFile(join(destination, catalog.files[id]), JSON.stringify(payload));
+	}
+	await writeFile(join(destination, 'index.json'), JSON.stringify(catalog));
+	return catalog;
+}
+
 export const run = async (args: string[]): Promise<void> => {
 	const { values } = parseArgs({
-		args,
-		options: {
-			config: { type: 'string' },
-			atlos: { type: 'string' },
-			packages: { type: 'string' },
-			output: { type: 'string', short: 'o' },
-		},
-	});
-	if (!values.atlos || !values.packages || !values.output) {
-		throw new Error(summary);
-	}
-	const atlos = resolve(values.atlos),
-		packages = resolve(values.packages),
-		output = resolve(values.output);
-	const sceneIds = [
-		'map01',
-		'map02',
-		'indie_dg005',
-		'indie_dg007',
-		'indie_dg016',
-		'base01_lv001',
-		'dung01_wrdg001',
-	];
-	const cores = new Map<string, PackageManifest>();
-	for (const scene of sceneIds) {
-		cores.set(scene, await readCore(join(packages, scene)));
-	}
-	await withContext(values.config, async (ctx) => {
-		const bundle = await ctx.world.manifest();
-		const source = { buildGuid: bundle.guid, contentHash: bundle.contentHash };
-		for (const [scene, core] of cores) {
-			if (
-				core.scene.id !== scene ||
-				JSON.stringify(core.source) !== JSON.stringify(source) ||
-				core.subset !== null
-			) {
-				throw new Error(`package/source mismatch or partial package: ${scene}`);
-			}
-		}
-		const group = await ctx.vfs.group(VfsGroup.JsonData),
-			reader = await ctx.memoryPack();
-		const read = async (path: string): Promise<Uint8Array> => {
-			const f = await ctx.vfs.find(VfsGroup.JsonData, path);
-			if (!f) {
-				throw new Error(`missing ${path}`);
-			}
-			return f.readVerified();
-		};
-		const placements = new Map<string, { row: Node; level: string; path: string; kind: string }>();
-		const locks = new Map<string, Node[]>();
-		const levels = await ctx.world.levelConfigs();
-		const sceneFor = (level: string): string =>
-			levels.get(level)?.defaultState.exportedSceneConfigPath?.split('/')[0] ?? '';
-		for (const path of group.catalog.names()) {
-			const match = /^Data\/Json\/LevelData\/([^/]+)\//.exec(path);
-			if (!match || !sceneIds.includes(sceneFor(match[1]))) {
-				continue;
-			}
-			const data = node(reader.decode(await read(path), 'Beyond_Gameplay_LevelDataForMemoryPack'));
-			for (const kind of ['interactives', 'enemies', 'npcs']) {
-				for (const entry of list(data[kind])) {
-					const row = node(entry),
-						id = text(row.levelLogicId);
-					const previous = placements.get(id);
-					if (previous && previous.level !== match[1]) {
-						throw new Error(`ambiguous entity ${id}`);
-					}
-					placements.set(id, { row, level: match[1], path, kind });
-				}
-			}
-			for (const entry of list(data.interactiveLockData)) {
-				const lock = node(entry);
-				locks.set(text(lock.logicIdGlobal), list(lock.locks).map(node));
-			}
-		}
-		const registryPath = 'Data/Json/GameplayConfig/WorldEntityRegistry.json';
-		const registry: Node = node(JSON.parse(new TextDecoder().decode(await read(registryPath))));
-		const proxies = node(registry.npcProxyBriefInfos);
-		const proxyTable = node(
-			JSON.parse(new TextDecoder().decode(await read('Data/Json/GameplayConfig/NpcProxyTable.json'))),
-		);
-		const proxyLevels = node(proxyTable.dataTable);
-		const game = new GameState();
-		const regionConfig: unknown = JSON.parse(await readFile(join(atlos, 'src/data/map/region.json'), 'utf8'));
-		if (!regionConfig || typeof regionConfig !== 'object' || Array.isArray(regionConfig)) {
-			throw new Error('invalid OEM region configuration');
-		}
-		const subregions = new Map<string, string>();
-		for (const [region, config] of Object.entries(regionConfig)) {
-			if (
-				!config ||
-				typeof config !== 'object' ||
-				!('subregions' in config) ||
-				!Array.isArray(config.subregions)
-			) {
-				throw new Error(`invalid subregions for ${region}`);
-			}
-			for (const subregion of config.subregions) {
-				if (typeof subregion !== 'string' || !/^[A-Z]+_\d+$/.test(subregion) || subregions.has(subregion)) {
-					throw new Error(`invalid or duplicate OEM subregion: ${String(subregion)}`);
-				}
-				subregions.set(subregion, region);
-			}
-		}
-		const partitions = new Map<string, Point[]>();
-		for (const [subregion, region] of [...subregions].toSorted(([a], [b]) => a.localeCompare(b))) {
-			const file = `${subregion}.json`;
-			const rows: unknown = JSON.parse(await readFile(join(atlos, 'src/data/marker/data', file), 'utf8'));
-			if (!Array.isArray(rows)) {
-				throw new Error(`invalid marker partition ${file}`);
-			}
-			const points: Point[] = [];
-			for (const raw of rows) {
-				if (!Array.isArray(raw) || raw.length < 6 || !Number.isFinite(raw[4])) {
-					throw new Error(`invalid marker tuple in ${file}`);
-				}
-				const id = String(raw[0]),
-					placed = placements.get(id),
-					proxy = proxies[id];
-				if (!placed && !proxy) {
-					throw new Error(`unresolved point ${id}`);
-				}
-				const proxyConfig = proxy ? node(proxyLevels[text(node(proxy).proxyId)]) : undefined;
-				const level = placed?.level ?? text(proxyConfig?.levelId ?? '');
-				const scene = sceneFor(level),
-					core = cores.get(scene);
-				if (!core || !core.levels.some((l) => l.id === level && l.instances > 0)) {
-					throw new Error(`no packed level for ${id}: ${scene}/${level}`);
-				}
-				const unknown: string[] = [],
-					row = placed?.row ?? node(proxy);
-				let gate: GameCondition | null = null;
-				try {
-					gate = condition(row.progressLockCondition);
-				} catch (error) {
-					unknown.push(error instanceof Error ? error.message : String(error));
-				}
-				const prerequisite = gate ? { alternatives: game.requirements(gate) } : null;
-				if (!placed) {
-					unknown.push('npc-activation');
-				}
-				if (placed && row.createState !== 0) {
-					unknown.push('script-spawn');
-				}
-				const lockKinds = new Map([
-					[1, 'ScriptLock'],
-					[2, 'MiniGame'],
-					[4, 'Quest'],
-					[5, 'Sludge'],
-				]);
-				const pointLocks = (locks.get(id) ?? []).map((lock) => ({
-					kind: lockKinds.get(Number(lock.unlockType)) ?? `Unknown:${text(lock.unlockType)}`,
-					quests: typeof lock.questId === 'string' && lock.questId ? [lock.questId] : [],
-					games: list(lock.miniGameIds).map(String),
-				}));
-				if (pointLocks.length) {
-					unknown.push('interaction-runtime');
-				}
-				points.push({
-					id,
-					scene,
-					level,
-					region,
-					subregion,
-					tier: Number(raw[4]),
-					position: vec(row.position),
-					condition: prerequisite,
-					locks: pointLocks,
-					drivers:
-						core.states.controls.find((c) => c.kind === 'script' && c.id === `script:${id}`)?.drivers ?? [],
-					unknown,
-					presets: [],
-					source: {
-						path: placed?.path ?? registryPath,
-						kind: placed?.kind ?? 'npc-proxy',
-						createState: typeof row.createState === 'number' ? row.createState : null,
-					},
-				});
-			}
-			partitions.set(subregion, points);
-		}
-		const drafts = game.controls(),
-			missions = await labelStory(ctx.world, drafts);
-		const extra: CompanionControl[] = drafts.map((control) => {
-			if (control.source.kind !== 'user') {
-				throw new Error(`companion control ${control.id} is not user-set`);
-			}
-			return { ...control, source: control.source };
+			args,
+			options: {
+				config: { type: 'string' },
+				atlos: { type: 'string' },
+				packages: { type: 'string' },
+				output: { type: 'string', short: 'o' },
+			},
 		});
-		const labels: Companion['labels'] = {};
-		for (const [locale, language] of Object.entries({
-			'en-US': 'EN',
-			'zh-CN': 'CN',
-			'zh-TW': 'TC',
-			'ja-JP': 'JP',
-			'ko-KR': 'KR',
-			'ru-RU': 'RU',
-			'es-ES': 'MX',
-			'pt-BR': 'BR',
-			'de-DE': 'DE',
-			'fr-FR': 'FR',
-			'vi-VN': 'VN',
-			'th-TH': 'TH',
-			'id-ID': 'ID',
-			'it-IT': 'IT',
-		})) {
-			const controls = extra.map((c) => ({ ...c })),
-				names = await labelStory(ctx.world, controls, language);
-			labels[locale] = Object.fromEntries(
-				controls.map((c) => {
-					const story = c.story;
-					const mission = names.find((m) => m.id === story?.mission)?.name;
-					return [c.id, c.story?.role === 'quest' && mission ? `${mission}: ${c.name}` : c.name];
-				}),
-			);
+		if (!values.atlos || !values.packages || !values.output) {
+			throw new Error(summary);
 		}
-		const payloads = new Map<string, Companion>();
-		const presets = new Map<string, Point['presets']>();
-		for (const [subregion, points] of partitions) {
-			for (const p of points) {
-				const states = companionStates(cores.get(p.scene)!.states, { controls: extra, missions });
-				states.mainStory = mainStoryOrder(states.missions).map((id) =>
-					states.missions.findIndex((mission) => mission.id === id),
-				);
-				const key = `${p.scene}:${JSON.stringify(p.condition)}`;
-				let choices = presets.get(key);
-				if (!choices) {
-					choices = pointPresets(states, p.condition);
-					presets.set(key, choices);
-				}
-				p.presets = choices;
-				if (!p.presets.some((preset) => preset.satisfies)) {
-					p.unknown.push('no-consistent-story-preset');
-				}
-			}
-			payloads.set(subregion, { version: 1, release: '', controls: extra, missions, labels, points });
-		}
-		const release = createHash('sha256')
-			.update(
-				JSON.stringify({
-					source,
-					generations: [...cores.values()].map((c) => c.generation),
-					payloads: [...payloads],
-				}),
-			)
-			.digest('hex')
-			.slice(0, 16);
-		const destination = join(output, release);
-		await mkdir(join(destination, 'points'), { recursive: true });
-		const catalog: Catalog = {
-			format: 'oem-noclip',
-			version: 1,
-			release,
-			source,
-			packages: {},
-			files: {},
-			pointIndex: {},
-		};
-		for (const [scene, core] of cores) {
-			catalog.packages[scene] = {
-				path: `packages/${scene}/`,
-				generation: core.generation,
-				version: core.version,
-			};
-			for (const archive of core.archives) {
-				const target = join(destination, 'packages', scene, archive.name);
-				await mkdir(resolve(target, '..'), { recursive: true });
-				await cp(join(packages, scene, archive.name), target, {
-					force: false,
-					errorOnExist: true,
-					mode: constants.COPYFILE_FICLONE,
-				});
-			}
-		}
-		for (const [id, payload] of payloads) {
-			payload.release = release;
-			catalog.files[id] = `points/${id}.json`;
-			for (const point of payload.points) {
-				if (catalog.pointIndex[point.id]) {
-					throw new Error(`duplicate point ${point.id}`);
-				}
-				catalog.pointIndex[point.id] = id;
-			}
-			await writeFile(join(destination, catalog.files[id]), JSON.stringify(payload));
-		}
-		await writeFile(join(destination, 'index.json'), JSON.stringify(catalog));
-		console.log(
-			`OEM release ${release}: ${Object.keys(catalog.pointIndex).length} points, ${cores.size} scenes, ${destination}`,
-		);
-	});
+		const atlos = resolve(values.atlos),
+			packages = resolve(values.packages),
+			output = resolve(values.output);
+	const rows = await rawMarkers(atlos);
+	const entities = await withContext(values.config, (ctx) => readEntities(ctx, rows));
+	const dirs = new Map(sceneIds.map((scene) => [scene, join(packages, scene)]));
+	const catalog = await writeCatalog(entities, dirs, output);
+	console.log('OEM release ' + catalog.release + ': ' + Object.keys(catalog.pointIndex).length +
+		' points, ' + dirs.size + ' scenes, ' + join(output, catalog.release));
 };

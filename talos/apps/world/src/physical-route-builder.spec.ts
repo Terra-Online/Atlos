@@ -36,7 +36,7 @@ test('publishes walking progress and resumes an interrupted provisional cache', 
         join(directory, 'packages/extractor/src/cli.ts'),
         `
         import { access, writeFile, rename } from 'node:fs/promises';
-        if (process.argv.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator'}));process.exit(0);}
+        if (process.argv.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator',modelBytes:process.argv.includes('narrow') ? 96 : 104}));process.exit(0);}
         const output = process.argv[process.argv.indexOf('-o') + 1];
         const source = { buildGuid: 'build', contentHash: 'content' };
         const save = async (value) => {
@@ -247,6 +247,18 @@ test('publishes walking progress and resumes an interrupted provisional cache', 
         expect(reused?.collision).toBe(legacyCollision);
 
         await builder.close();
+        builder = physicalRouteBuilder({ ...options, config: 'narrow' });
+        const narrow = await builder.query(
+            'map01',
+            source,
+            [0, 0, 0],
+            [1, 0, 1],
+            { startBuild: true },
+        );
+        expect(narrow?.output).not.toBe(cached.output);
+        await expect.poll(() => narrow?.status).toBe('ready');
+        await builder.close();
+
         const cli = join(directory, 'packages/extractor/src/cli.ts');
         await writeFile(
             cli,
@@ -280,7 +292,7 @@ test('runs a queued known-device query before further ground construction', asyn
         join(directory, 'packages/extractor/src/cli.ts'),
         `
         import {writeFile} from 'node:fs/promises';
-        if (process.argv.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator'}));process.exit(0);}
+        if (process.argv.includes('--identity')) {console.log(JSON.stringify({generator:'fixture-generator',modelBytes:process.argv.includes('narrow') ? 96 : 104}));process.exit(0);}
         const output = process.argv[process.argv.indexOf('-o') + 1];
         const source = {buildGuid:'build',contentHash:'content'};
         if (process.argv[2] === 'player-ground') {

@@ -7,7 +7,6 @@
 		"./*": "./src/*.ts"
 	},
 	"dependencies": {
-		"@endfield/cli": "workspace:*",
 		"@endfield/formats": "workspace:*",
 		"@endfield/install": "workspace:*",
 		"@endfield/noclip-format": "workspace:*",

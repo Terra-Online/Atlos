@@ -5,7 +5,7 @@ import { applyMarkerOverrides, validateManualOverrides } from '../src/data/marke
 export const MARKER_DIR = path.resolve(process.cwd(), 'src/data/marker/data');
 export const MANUAL_OVERRIDE_FILE = path.resolve(process.cwd(), 'src/data/marker/manual/overrides.json');
 
-const normalizeRawMarker = (raw, subregionId) => {
+export const normalizeRawMarker = (raw, subregionId) => {
   const marker = Array.isArray(raw)
     ? { id: raw[0], z: raw[1], x: raw[2], y: raw[3], tier: raw[4], type: raw[5] }
     : raw;

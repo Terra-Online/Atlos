@@ -17,3 +17,5 @@ packages:
   - packages/ganglia
   - packages/ganglia-data
   - packages/ganglia-next
+  - packages/game-client
+  - packages/world-data

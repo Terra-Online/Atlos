@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { candidate } from '@atlos/game-client/install';
+
 import { pc164, select } from '#@/src/client.ts';
-import { candidate } from '#@/src/install.ts';
 
 test('a version label cannot bypass compatibility checks or a changed installation', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ganglia-clients-'));

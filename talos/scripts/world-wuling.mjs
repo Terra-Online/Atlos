@@ -2,7 +2,7 @@
 import { hash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { createServer } from 'vite';
+import { markerPosition } from './world-marker-position.mjs';
 import { canonicalPointId } from '../src/data/marker/pointId.ts';
 import { loadEffectiveMarkers, readManualOverrides } from './marker-data.mjs';
 import { localFile } from './world-cdn.mjs';
@@ -28,21 +28,8 @@ const markerById = new Map(markers.map((m) => [m.id, m]));
 const overrides = new Map((await readManualOverrides()).map((m) => [m.id, m]));
 const types = JSON.parse(await readFile('src/data/marker/type.json', 'utf8'));
 
-// Use the map's own scene profiles (two subregions have both indoor and outdoor levels).
-const server = await createServer({
-    configFile: false,
-    resolve: { alias: { '@': resolve('src') } },
-    server: { middlewareMode: true, watch: null, hmr: false },
-    optimizeDeps: { noDiscovery: true },
-});
-const { convertMapMarkerToEFGamePosition, convertEFPosition } = await server
-    .ssrLoadModule('/src/services/endfield/locatorTransform.ts')
-    .finally(() => server.close());
-const position = (marker, scene, level) => {
-    const { mode } = convertEFPosition({ mapId: scene, levelId: level, pos: { x: 0, y: 0, z: 0 }, isOnline: true });
-    const { x, y, z } = convertMapMarkerToEFGamePosition(marker, 'Wuling', mode);
-    return [x, y, z];
-};
+const convert = await markerPosition();
+const position = (marker, scene, level) => convert(marker, scene, level, 'Wuling');
 
 for (const [region, file] of Object.entries(catalog.files)) {
     const partition = companions.get(file);

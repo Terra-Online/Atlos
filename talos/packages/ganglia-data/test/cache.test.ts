@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
-import { rangeCache, inspect, clean } from '#@/src/cache.ts';
+import { rangeCache } from '@atlos/game-client/storage';
+
+import { inspect, clean } from '#@/src/cache.ts';
 
 import { build } from './legacy.ts';
 

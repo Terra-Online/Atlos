@@ -51,6 +51,82 @@ const optionalFlag = (value: unknown) => {
   return value;
 };
 
+// Terminal collision geometry is shared by the two progression policies.
+// Apply each policy to the original wall controls, including recoverable hazards.
+export function traversalWalls(
+  walls: Record<string, unknown>,
+  progression: 'completed' | 'fully-enabled' | undefined,
+) {
+  const exclusionsList: Wall[] = list(walls.walls).map((value) => {
+    const wall = object(value);
+    if (wall.state !== 'unknown') {
+      throw new Error('expected unresolved exported wall state');
+    }
+    return {
+      min: vector(wall.min),
+      max: vector(wall.max),
+      state:
+        (progression === 'completed' || progression === 'fully-enabled') &&
+        wall.level === 'map02_lv011'
+          ? 'inactive'
+          : progression === 'fully-enabled'
+            ? enabledWallState(wall)
+            : progression === 'completed'
+              ? completedWallState(wall)
+              : 'unknown',
+      padding: number(wall.padding),
+      points: list(wall.points).map((pointValue) => {
+        const p = list(pointValue);
+        if (p.length !== 2) {
+          throw new Error('invalid wall polyline');
+        }
+        return [number(p[0]), number(p[1])];
+      }),
+    };
+  });
+  for (const value of list(walls.hazards)) {
+    const hazard = object(value);
+    const hazardState = hazard.state;
+    if (
+      !['repatriation', 'steam'].includes(String(hazard.kind)) ||
+      (hazardState !== 'unknown' && hazardState !== 'active')
+    ) {
+      throw new Error('unsupported route hazard');
+    }
+    const polygon =
+      hazard.polygon === undefined
+        ? undefined
+        : list(hazard.polygon).map((p): [number, number] => {
+            const point = list(p);
+            if (point.length !== 2) {
+              throw new Error('invalid hazard polygon');
+            }
+            return [number(point[0]), number(point[1])];
+          });
+    if (polygon && polygon.length < 3) {
+      throw new Error('invalid hazard polygon');
+    }
+    const controlled =
+      (isObject(hazard.shape) &&
+        (hazard.shape.defaultOff === true || hazard.shape.hasCondition === true)) ||
+      (Array.isArray(hazard.conditions) && hazard.conditions.length > 0);
+    const resolvedState =
+      hazard.kind === 'repatriation' &&
+      progression === 'fully-enabled' &&
+      hazardState === 'unknown' &&
+      controlled
+        ? 'inactive'
+        : hazardState;
+    exclusionsList.push({
+      min: vector(hazard.min),
+      max: vector(hazard.max),
+      state: resolvedState,
+      polygon,
+    });
+  }
+  return exclusionsList;
+}
+
 /**
  * @param navigation current navmesh export
  * @param exclusions current air-wall export
@@ -224,75 +300,7 @@ export const groundData = (
   if (found.size !== selected.size || !surfaces.length) {
     throw new Error('selected navigation assets are missing or empty');
   }
-  const exclusionsList: Wall[] = list(walls.walls).map((value) => {
-    const wall = object(value);
-    // resolve only the explicitly selected completed-progression snapshot.
-    // Unsupported conditions and unresolved script-stage analyses remain blocked.
-    if (wall.state !== 'unknown') {
-      throw new Error('expected unresolved exported wall state');
-    }
-    return {
-      min: vector(wall.min),
-      max: vector(wall.max),
-      state:
-        (query.progression === 'completed' || query.progression === 'fully-enabled') &&
-        wall.level === 'map02_lv011'
-          ? 'inactive'
-          : query.progression === 'fully-enabled'
-            ? enabledWallState(wall)
-            : query.progression === 'completed'
-              ? completedWallState(wall)
-              : 'unknown',
-      padding: number(wall.padding),
-      points: list(wall.points).map((pointValue) => {
-        const p = list(pointValue);
-        if (p.length !== 2) {
-          throw new Error('invalid wall polyline');
-        }
-        return [number(p[0]), number(p[1])];
-      }),
-    };
-  });
-  for (const value of list(walls.hazards)) {
-    const hazard = object(value);
-    const hazardState = hazard.state;
-    if (
-      !['repatriation', 'steam'].includes(String(hazard.kind)) ||
-      (hazardState !== 'unknown' && hazardState !== 'active')
-    ) {
-      throw new Error('unsupported route hazard');
-    }
-    const polygon =
-      hazard.polygon === undefined
-        ? undefined
-        : list(hazard.polygon).map((p): [number, number] => {
-            const point = list(p);
-            if (point.length !== 2) {
-              throw new Error('invalid hazard polygon');
-            }
-            return [number(point[0]), number(point[1])];
-          });
-    if (polygon && polygon.length < 3) {
-      throw new Error('invalid hazard polygon');
-    }
-    const controlled =
-      (isObject(hazard.shape) &&
-        (hazard.shape.defaultOff === true || hazard.shape.hasCondition === true)) ||
-      (Array.isArray(hazard.conditions) && hazard.conditions.length > 0);
-    const resolvedState =
-      hazard.kind === 'repatriation' &&
-      query.progression === 'fully-enabled' &&
-      hazardState === 'unknown' &&
-      controlled
-        ? 'inactive'
-        : hazardState;
-    exclusionsList.push({
-      min: vector(hazard.min),
-      max: vector(hazard.max),
-      state: resolvedState,
-      polygon,
-    });
-  }
+  const exclusionsList = traversalWalls(walls, query.progression);
   const landings = new Map<string, Vec3>();
   if (travel !== undefined) {
     const table = object(travel),

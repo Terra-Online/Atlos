@@ -154,7 +154,7 @@ export async function lookup(root: string, key: string, deep = false) {
 export async function writeArtifact(
   root: string,
   recipe: Recipe,
-  produce: (out: string) => Promise<void>,
+  produce: (out: string, published: string) => Promise<void>,
   provenance?: () => Record<string, unknown>,
 ) {
   const key = keyOf(recipe);
@@ -163,7 +163,8 @@ export async function writeArtifact(
   try {
     const marker = join(dir, '.building');
     await writeFile(marker, JSON.stringify({ owner: recipe.owner, key }), { flag: 'wx' });
-    await produce(dir);
+    const target = join(base, key);
+    await produce(dir, target);
     const files = await collect(dir);
     if (!files.length) throw Error('No output from ' + recipe.name);
     if (keyOf(recipe) !== key) throw Error('Build inputs changed during production');
@@ -179,7 +180,6 @@ export async function writeArtifact(
     };
     await writeFile(join(dir, 'receipt.json'), JSON.stringify(receipt), { flag: 'wx' });
     await rm(marker);
-    const target = join(base, key);
     await rename(dir, target);
     return reference(target, key, receipt, false);
   } finally {
