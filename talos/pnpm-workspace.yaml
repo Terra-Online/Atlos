@@ -12,6 +12,7 @@ packages:
   - .cache/noclip/packages/cli
   - .cache/noclip/packages/formats
   - .cache/noclip/packages/install
+  - packages/3d-data-builder
   - packages/ganglia
   - packages/ganglia-data
   - packages/ganglia-next

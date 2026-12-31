@@ -39,6 +39,7 @@
     "clean": "node scripts/cli.ts clean"
   },
   "dependencies": {
+    "3d-data-builder": "workspace:*",
     "@mary-ext/array-fns": "0.1.0",
     "@mary-ext/czar": "0.1.2",
     "@mary-ext/ds-queue": "0.1.0",
