@@ -15,8 +15,7 @@ import { score, compare } from '#@/bench/score.ts';
 import { validate } from '#@/bench/tasks/suite.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { selection } from '#@/bench/tasks/workload.ts';
-import { indexDirectory } from '#@/src/indexed/directory.ts';
-import { openMap } from '#@/src/indexed/world.ts';
+import { indexedDirectory, runsRoot } from '#@/src/runtime.ts';
 
 const string = { type: 'string' } as const;
 const { values: v } = parseArgs({
@@ -24,6 +23,7 @@ const { values: v } = parseArgs({
     help: { type: 'boolean', short: 'h' },
     scene: string,
     game: string,
+    progression: string,
     pack: string,
     extractor: string,
     travel: string,
@@ -56,6 +56,7 @@ const { values: v } = parseArgs({
 if (v.help) {
   console.log(`Run in the package directory after pnpm native. Choose --game or supply all three explicit file paths.
   --game BUILD        registered PC build, prepares a shared snapshot before timing
+  --progression NAME  completed (default) or fully-enabled for World
   --pack PATH         GANGLIA_PACK (root containing input-index.json and routing)
   --extractor PATH    GANGLIA_EXTRACTOR (noclip checkout)
   --travel PATH       GANGLIA_TRAVEL (travel-points.json)
@@ -89,7 +90,7 @@ if (v.help) {
 const positive = z.coerce.number().int().positive();
 const scene = z.enum(['map01', 'map02']).parse(v.scene ?? 'map02');
 const rules = z.enum(['standard', 'approach-speed']).parse(v.rules ?? 'standard');
-const runs = resolve(v.runs ?? process.env.GANGLIA_RUNS ?? '.local/runs');
+const runs = runsRoot(v.runs);
 const solver = v.solver ?? 'local';
 const name = ['indexed', 'local'].includes(solver) ? solver : 'external';
 const kind = z
@@ -107,7 +108,12 @@ if (kind === 'collection')
     seed: v.seed,
   });
 const env = await experimentInputs(
-  { ...v, scene, memoryBytes: positive.parse(v['memory-mib'] ?? 2048) * 1024 ** 2 },
+  {
+    ...v,
+    scene,
+    progression: z.enum(['completed', 'fully-enabled']).optional().parse(v.progression),
+    memoryBytes: positive.parse(v['memory-mib'] ?? 2048) * 1024 ** 2,
+  },
   rules,
 );
 try {
@@ -116,12 +122,7 @@ try {
     v.index ?? join(base, env.preparation?.stages.find((s) => s.kind === 'physics')?.key ?? ''),
   );
   if (name === 'indexed' && env.preparation && v.index === undefined) {
-    const world = await openMap(env.participant(solver, base).config);
-    try {
-      index = await indexDirectory(base, world, rules);
-    } finally {
-      await world.close();
-    }
+    index = await indexedDirectory(env.participant(solver, base).config);
   }
   const output = v.output && resolve(v.output);
   if (

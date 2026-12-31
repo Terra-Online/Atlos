@@ -22,6 +22,7 @@ const { values: v } = parseArgs({
     json: { type: 'boolean' },
     scene: string,
     game: string,
+    progression: string,
     solver: string,
     workload: string,
     build: { type: 'boolean' },
