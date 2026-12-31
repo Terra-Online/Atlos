@@ -154,6 +154,11 @@ clients share a version, the command shows the exact build ID. Leave
 run prepares only the selected map. Set `GANGLIA_HOME` to share a store
 across checkouts.
 
+Use the same Node patch release across runs. The scene key includes the
+exact runtime version. If the shell uses an older Node, game data commands
+can use a single matching Node 26 distribution unpacked in the checkout's
+`.local/toolchain/`. The selected runtime is reported on stderr.
+
 ```sh
 pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
 pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1

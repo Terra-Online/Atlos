@@ -8,11 +8,14 @@ import { districtAt, districts } from '#@/src/indexed/grid.ts';
 import { compile } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
 
+import { ensureGameNode } from '../../ganglia-data/scripts/runtime.ts';
+
 const {
   values: { game },
   positionals: [scene],
 } = parseArgs({ options: { game: { type: 'string' } }, allowPositionals: true });
 if (!scene) throw Error('Pass a scene name');
+if (game !== undefined) ensureGameNode();
 const env = await experimentInputs({ scene, game, memoryBytes: 3072 * 1024 ** 2 }, 'standard');
 const source = await openMap(env.participant('indexed', '').config).finally(() =>
   env.world.close(),

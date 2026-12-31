@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 
+import { ensureGameNode } from '#@/scripts/runtime.ts';
 import { formatClean, formatStatus, size, status } from '#@/scripts/status.ts';
 import { available, clean, directory } from '#@/src/cache.ts';
 import { type describe, home, register } from '#@/src/client.ts';
@@ -51,6 +52,8 @@ function registered(c: ReturnType<typeof describe>) {
 
 async function main() {
   if (v.help) return console.log(usage);
+  if (cmd === 'prepare-world' || (cmd === 'client' && (op === 'add' || op === 'install')))
+    ensureGameNode();
   if (cmd === 'prepare-world' && v.game && v.scene) {
     const request = { game: v.game, scene: v.scene, pin: v.pin, deep: v.deep };
     if (v['dry-run'])

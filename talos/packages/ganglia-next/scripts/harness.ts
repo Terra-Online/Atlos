@@ -8,6 +8,8 @@ import type { Environment } from '#@/bench/experiment.ts';
 import { root } from '#@/bench/io.ts';
 import { ms } from '#@/scripts/terminal.ts';
 
+import { gameNode } from '../../ganglia-data/scripts/runtime.ts';
+
 // The benchmark protocol fingerprints the entire bench/ directory. Consume the
 // existing JSON and JSONL commands so display choices don't change that identity.
 export async function harness(
@@ -15,8 +17,9 @@ export async function harness(
   args: string[],
   onLine: (line: string) => void,
 ) {
+  const managed = args.some((arg) => arg === '--game' || arg.startsWith('--game='));
   const proc = spawn(
-    process.execPath,
+    managed && !args.includes('--help') && !args.includes('-h') ? gameNode() : process.execPath,
     ['--max-old-space-size=6144', join(root, 'bench', command + '.ts'), ...args],
     { stdio: ['inherit', 'pipe', 'pipe'] },
   );

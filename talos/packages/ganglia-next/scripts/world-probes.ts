@@ -7,6 +7,8 @@ import { openWorld, type Window } from '#@/src/data/world.ts';
 import type { Action, RouteQuery } from '#@/src/kernel/types.ts';
 import { compare } from '#@/test/conformance.ts';
 
+import { ensureGameNode } from '../../ganglia-data/scripts/runtime.ts';
+
 type Sample = {
   id: string;
   scene: string;
@@ -31,6 +33,7 @@ if (!file || positionals.length !== (game === undefined ? 3 : 1))
     'Expected --game BUILD or DATA_ROOT EXTRACTOR followed by a JSON control list [--json | --jsonl]',
   );
 const groups = [];
+if (game !== undefined) ensureGameNode();
 const { cases }: { cases: Sample[] } = JSON.parse(await readFile(file, 'utf8'));
 if (!cases.length) throw new Error('No real controls');
 let accepted = 0;
