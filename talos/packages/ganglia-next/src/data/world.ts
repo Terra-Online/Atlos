@@ -202,6 +202,7 @@ export async function openWorld({
     scene,
     source,
     binding,
+    loader,
     inputs,
     locomotion: movement.sustainedSprint,
     span,

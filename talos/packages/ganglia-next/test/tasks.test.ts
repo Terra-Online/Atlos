@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exercises } from '#@/bench/tasks/mechanisms.ts';
-import { gameplayWorkload } from '#@/bench/tasks/workload.ts';
+import { gameplayWorkload, selection } from '#@/bench/tasks/workload.ts';
 import type { Catalog } from '#@/src/catalog.ts';
 
 const map: Catalog = {
@@ -58,4 +58,14 @@ test('an independent goal hit can miss an exercise or use the wrong device', () 
   assert.equal(exercises(task).rope, null);
   assert.equal(exercises(task, proof).rope, false);
   assert.equal(exercises(task, { ...proof, connections: ['rope/a/u'] }).rope, true);
+});
+
+test('a new scene with one public target is a valid development sample', () => {
+  const { cases } = gameplayWorkload(map);
+  assert.deepEqual(
+    cases.map((t) => t.id),
+    ['m/L/coin'],
+  );
+  assert.equal(cases[0].query.starts.length, 5);
+  assert.equal(selection.safeParse({ group: 'holdout' }).success, false);
 });

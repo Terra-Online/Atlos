@@ -1,16 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import { manifestName, sha256 } from '@opendfieldmap/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { gameplayWorkload, type selection } from '#@/bench/tasks/workload.ts';
-import { gameplayCatalog, sourceSchema, targetId } from '#@/src/catalog.ts';
+import { gameplayCatalog, sourceSchema } from '#@/src/catalog.ts';
 
 import { parseInputIndex } from '../../../ganglia/bench/mechanisms/input-index.ts';
-import { readSuite } from '../../../ganglia/bench/mechanisms/suite.ts';
 
 const movement = z.object({
   source: sourceSchema,
@@ -52,23 +50,7 @@ export async function generateGameplay(
     await read('travel', travelPoints),
   );
 
-  // Mechanism identities are evaluation metadata. They never enter the catalog.
-  const suite = await readSuite(
-    fileURLToPath(new URL('../../../ganglia/bench/scenes/mechanisms/suite.json', import.meta.url)),
-  );
-  let mechanismTargets: Set<string> | undefined;
-  if (isDeepStrictEqual(suite.source, source)) {
-    mechanismTargets = new Set();
-    for (const scenario of suite.scenarios) {
-      if (scenario.setup.input.scene !== scene) continue;
-      for (const { metadata } of scenario.cases) {
-        if (metadata?.level && metadata.target?.kind === 'interactive')
-          mechanismTargets.add(targetId(scene, metadata.level, metadata.target.id));
-      }
-    }
-    inputs.mechanismTargets = sha256(Buffer.from(JSON.stringify([...mechanismTargets].sort())));
-  }
-  const { cases, summary } = gameplayWorkload(catalog, options, mechanismTargets);
+  const { cases, summary } = gameplayWorkload(catalog, options);
   return {
     catalog,
     cases,

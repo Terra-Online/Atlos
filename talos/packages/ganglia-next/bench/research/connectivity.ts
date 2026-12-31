@@ -114,7 +114,7 @@ export async function expand(
   const { bounds, ...rest } = task.conditions;
   const runs = [];
   for (const variant of [task, { ...task, conditions: rest }]) {
-    const report = await run(env, participant, { kind: 'mechanisms', budgetMs, seed: 'coverage' }, [
+    const report = await run(env, participant, { kind: 'coverage', budgetMs, seed: 'coverage' }, [
       variant,
     ]);
     const positions = [...variant.query.starts.map((s) => s.position), variant.query.goal];

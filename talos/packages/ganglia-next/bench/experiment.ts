@@ -41,7 +41,7 @@ export async function environment(map: MapOptions, travelPoints: string, rules: 
     const key = (task: Task) =>
       digest({ binding, query: task.query, conditions: task.conditions ?? {} });
     const tasks = (kind: Workload, selection: Selection = {}) =>
-      tasksFor(world, map.dataRoot, data, kind, selection);
+      tasksFor(world, data, kind, selection);
     return {
       world,
       data,

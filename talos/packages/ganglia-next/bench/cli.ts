@@ -64,8 +64,8 @@ if (v.help) {
   --options JSON      scalar adapter settings
   --build             run only offline preparation (up to two hours)
   --list              generate a task inventory without starting a solver
-  --workload NAME     collection, navigation, local-50 (default), mechanisms or negative
-  --sample NAME       development (default), census or holdout
+  --workload NAME     collection (default), navigation, generated, unseen-region or unseen-state
+  --sample NAME       development (default) or census
   --variant NAME      all (default), bases, partial, few, single or nearest-disabled
   --seed TEXT         unlock seed (default gameplay)
   --budget-ms N       per-query budget, default 1000
@@ -160,17 +160,8 @@ try {
     );
   } else {
     const kind = z
-      .enum([
-        'collection',
-        'navigation',
-        'local-50',
-        'mechanisms',
-        'negative',
-        'generated',
-        'unseen-region',
-        'unseen-state',
-      ])
-      .parse(v.workload ?? 'local-50');
+      .enum(['collection', 'navigation', 'generated', 'unseen-region', 'unseen-state'])
+      .parse(v.workload ?? 'collection');
     const settings: Experiment = {
       kind,
       seed: v.seed ?? 'gameplay',

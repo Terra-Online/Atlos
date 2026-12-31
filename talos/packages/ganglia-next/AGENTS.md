@@ -110,13 +110,10 @@ Report empty denominators as unavailable.
   online latency and memory. Record hardware, concurrency, cache conditions and
   cancellation tails. Report invalid deliveries, missing inputs and negative
   controls separately.
-- For Collection, report development and holdout subsets of the census separately.
-  Compare all teleports, added bases, half unlocked, three unlocked, one unlocked
-  and nearest disabled.
-  For Navigation, separate authored, verified reachable and generated requests.
-  Evaluate unseen conditions separately. Selecting another catalog item alone
-  does not establish generalization to unseen destinations. For Mechanisms,
-  score arrival and observed device use independently.
+- Choose tasks for the research question and record their source, seed and selection.
+  Collection development samples overlap the census. Do not infer generalization
+  from another public catalog target alone. For Navigation, distinguish sampled
+  endpoints from requests with verified witnesses.
 
 Changes to scoring, timing, validation, reference selection or workload definitions
 that affect comparability require a separate PR from solver changes. Evaluate an
@@ -146,9 +143,8 @@ For real maps, set `GANGLIA_PACK` to a [scene pack](../ganglia/bench/scenes/mech
 `travel-points.json`. See `pnpm benchmark --help` for individual runs and
 `pnpm study --help` for [registered studies](bench/study.ts).
 
-For general comparisons, run Local 50, Mechanisms 266 with controls, the
-Collection development sample (64 targets per map) and Navigation. Report first delivery,
-quality, gained and lost cases and resource costs. Limit claims to measured cases.
+For comparisons, report first delivery, quality, gained and lost cases and resource
+costs on the selected requests. Limit claims to measured cases.
 Reserve the full two-map study, including the census, generated queries, cold
 and warm runs and time curves, for new solvers or formal baselines. Cold runs
 restart the solver process and retain OS file caches.

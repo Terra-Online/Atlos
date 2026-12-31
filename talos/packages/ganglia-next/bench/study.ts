@@ -37,8 +37,6 @@ const registration = z.strictObject({
     perTaskMs: quantity.max(60000),
     perSourceMs: quantity,
   }),
-  localMs: quantity,
-  mechanismMs: quantity,
   generatedMs: quantity,
   solvers: z.record(
     z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -150,9 +148,6 @@ try {
     seed,
   });
   for (const ms of [1000, 60000]) add('navigation-' + ms, 'navigation', nav, ms);
-  add('local-50', 'local-50', await env.tasks('local-50'), config.localMs);
-  for (const kind of ['mechanisms', 'negative'] as const)
-    add(kind, kind, await env.tasks(kind), config.mechanismMs);
   for (const kind of ['generated', 'unseen-region', 'unseen-state'] as const)
     add(kind, kind, witnesses.groups[kind], config.generatedMs);
   const tasks = sets.flatMap((s) => s.tasks);
@@ -177,7 +172,7 @@ try {
   else if (stage === 'freeze') {
     if (existsSync(pool)) throw new Error('A library has already been frozen in this study');
     const groups: Stratum[] = [];
-    for (const s of sets.filter((s) => s.name !== 'navigation-60000' && s.name !== 'negative')) {
+    for (const s of sets.filter((s) => s.name !== 'navigation-60000')) {
       const strata = Map.groupBy(s.tasks, (t) =>
         s.name === 'census'
           ? String(t.group.airborne) + '/' + t.group.band
