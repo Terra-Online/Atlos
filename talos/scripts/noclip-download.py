@@ -11,6 +11,7 @@ import bisect
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 import struct
 import tempfile
@@ -45,8 +46,10 @@ def fetch_range(url, start, length):
 
 
 class SplitZip:
-    def __init__(self, links, cache, index_bytes):
+    def __init__(self, links, cache, index_bytes, expected=None):
         manifest = links.read_bytes()
+        if expected and hashlib.sha256(manifest).hexdigest() != expected:
+            raise ValueError('launcher response has changed')
         self.packs = json.loads(manifest)['proxy_rsps'][0]['get_latest_game_rsp']['pkg']['packs']
         if not self.packs:
             raise ValueError('empty package manifest')
@@ -61,9 +64,13 @@ class SplitZip:
         self.total = total
         self.cache = cache / hashlib.sha256(manifest).hexdigest()
         self.cache.mkdir(parents=True, exist_ok=True)
+        if self.cache.is_symlink():
+            raise ValueError('unsafe download cache')
         final_size = int(self.packs[-1]['package_size'])
         take = min(final_size, index_bytes)
         index = self.cache / f'index-{total}-{take}.zip'
+        if index.is_symlink():
+            raise ValueError('unsafe download index')
         if not index.exists():
             tail = fetch_range(self.packs[-1]['url'], final_size - take, take)
             with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as output:
@@ -85,7 +92,7 @@ class SplitZip:
     def close(self):
         self.archive.close()
 
-    def chunks(self, offset, length):
+    def ranges(self, offset, length):
         if offset < 0 or length < 0 or offset + length > self.total:
             raise ValueError('range outside the archive')
         while length:
@@ -93,6 +100,14 @@ class SplitZip:
             start = offset - self.starts[part]
             take = min(length, int(self.packs[part]['package_size']) - start, BLOCK)
             path = self.cache / f'{part}-{start}-{take}'
+            yield path, part, start, take
+            offset += take
+            length -= take
+
+    def chunks(self, offset, length):
+        for path, part, start, take in self.ranges(offset, length):
+            if path.is_symlink():
+                raise ValueError('unsafe cached range')
             if not path.exists() or path.stat().st_size != take:
                 data = fetch_range(self.packs[part]['url'], start, take)
                 with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as output:
@@ -104,8 +119,6 @@ class SplitZip:
                     finally:
                         temporary.unlink(missing_ok=True)
             yield path.read_bytes()
-            offset += take
-            length -= take
 
     def select(self, name):
         files = [entry for entry in self.archive.infolist() if not entry.is_dir()]
@@ -115,7 +128,24 @@ class SplitZip:
             raise ValueError(f'{name}: expected one file, found {len(matches)}; use --list')
         return matches[0]
 
-    def extract(self, entry, root):
+    def install(self, entries, root, reserve):
+        # At most one unverified compressed file coexists with its extraction.
+        # Check each volume separately if the cache and installation are split.
+        root.mkdir(parents=True, exist_ok=True)
+        pending = [e for e in entries if not (root / e.filename).exists()]
+        remaining = sum(e.file_size for e in pending)
+        peak = max((LOCAL.size + e.compress_size for e in pending), default=0)
+        shared = self.cache.stat().st_dev == root.stat().st_dev
+        print(f'new files {remaining} bytes, up to {peak} temporary bytes, reserve {reserve}')
+        for entry in entries:
+            if (shutil.disk_usage(root).free < reserve + remaining + (peak if shared else 0)
+                    or shutil.disk_usage(self.cache).free < reserve + peak):
+                raise OSError('insufficient space for installation')
+            self.extract(entry, root, discard=True)
+            if entry in pending:
+                remaining -= entry.file_size
+
+    def extract(self, entry, root, discard=False):
         name = PurePosixPath(entry.filename)
         if name.is_absolute() or '..' in name.parts or '\\' in entry.filename or ':' in entry.filename:
             raise ValueError('unsafe archive path')
@@ -145,6 +175,11 @@ class SplitZip:
             raise ValueError('ZIP64 local entries are unsupported')
         if size != entry.compress_size or raw_size != entry.file_size:
             raise ValueError('local and central ZIP sizes disagree')
+        def discard_file():
+            for start, length in [(offset, LOCAL.size), (offset + LOCAL.size + name_len + extra_len, size)]:
+                for path, *_ in self.ranges(start, length):
+                    path.unlink(missing_ok=True)
+
         destination.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as output:
             temporary = Path(output.name)
@@ -177,8 +212,16 @@ class SplitZip:
                 output.close()
                 # Atomic no-clobber publication; never replace an existing install file.
                 os.link(temporary, destination)
+            except (ValueError, zlib.error):
+                # Corrupt bytes must be fetched again. Network failures leave
+                # good ranges available for resumption.
+                if discard:
+                    discard_file()
+                raise
             finally:
                 temporary.unlink(missing_ok=True)
+        if discard:
+            discard_file()
         print(f'{entry.filename}\t{count} bytes')
 
 
@@ -188,6 +231,8 @@ def main():
     parser.add_argument('--out', type=Path, help='install root, preserving archive-relative paths')
     parser.add_argument('--cache', type=Path, default=Path('out/download-cache'))
     parser.add_argument('--index-bytes', type=int, default=BLOCK, help='tail bytes containing the central directory')
+    parser.add_argument('--reserve-bytes', type=int, help='budget and discard ranges after each verified file')
+    parser.add_argument('--manifest-sha256', help='pin the local launcher response')
     parser.add_argument('--list', action='store_true', help='list archive file paths without extracting')
     parser.add_argument('--file-list', type=Path, help='UTF-8 file with one archive path per line')
     parser.add_argument('names', nargs='*', help='exact paths or unique path suffixes')
@@ -196,7 +241,11 @@ def main():
     names = list(dict.fromkeys(name for name in names if name))
     if args.index_bytes <= 0 or (not args.list and (not args.out or not names)):
         parser.error('supply --out and file names (or --file-list), or use --list; index bytes must be positive')
-    archive = SplitZip(args.links, args.cache, args.index_bytes)
+    if args.reserve_bytes is not None:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        if args.reserve_bytes < 0 or shutil.disk_usage(args.cache).free < args.reserve_bytes + args.index_bytes:
+            raise OSError('insufficient space for download cache')
+    archive = SplitZip(args.links, args.cache, args.index_bytes, args.manifest_sha256)
     try:
         if args.list:
             for entry in archive.archive.infolist():
@@ -204,8 +253,11 @@ def main():
                     print(entry.filename)
         else:
             entries = [archive.select(name) for name in names]
-            for entry in entries:
-                archive.extract(entry, args.out)
+            if args.reserve_bytes is not None:
+                archive.install(entries, args.out, args.reserve_bytes)
+            else:
+                for entry in entries:
+                    archive.extract(entry, args.out)
     finally:
         archive.close()
 
