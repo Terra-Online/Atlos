@@ -1,5 +1,20 @@
 {
   "extends": "../../packages/ganglia-next/tsconfig.json",
-  "compilerOptions": { "lib": ["ESNext"] },
-  "include": ["src", "test"]
+  "compilerOptions": {
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable",
+      "DOM.AsyncIterable"
+    ],
+    "types": [
+      "node",
+      "@webgpu/types"
+    ],
+    "allowJs": true
+  },
+  "include": [
+    "src",
+    "test"
+  ]
 }

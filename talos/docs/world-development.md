@@ -869,9 +869,41 @@ replacing catalogs or route inputs.
 
 ### Inspect Ganglia Next routes
 
-Use the same local World release and asset server as above. In a separate terminal
-set the [Ganglia Next inputs](../packages/ganglia-next/AGENTS.md#development)
-to absolute paths. The physical pack, extractor, travel points and native module
+For managed development, use the same game build as the selected
+[World preview](#select-a-local-world-build). Prepare the open traversal
+policy once. The default benchmark uses the completed policy, which can
+close barriers that World opens. The two policies share immutable geometry
+and have distinct index bindings.
+
+```sh
+cd "$TALOS"
+pnpm --dir packages/ganglia-data prepare-world --game "$GAME" --scene map01 --progression fully-enabled
+pnpm --dir packages/ganglia-next native
+pnpm --dir packages/ganglia-next benchmark --game "$GAME" --scene map01 --progression fully-enabled --solver indexed --build
+```
+
+Omit `--build` to benchmark an existing index. Start the following commands
+in separate terminals from `talos`. Set the catalog URL to the value printed
+by the first command in the third terminal.
+
+```sh
+pnpm --dir packages/world-data serve --game "$GAME"
+pnpm --dir apps/ganglia-server dev --game "$GAME"
+VITE_WORLD_CATALOG_URL="$CATALOG_URL" VITE_WORLD_GANGLIA_URL=http://127.0.0.1:5177 pnpm dev:world
+```
+
+Select a specific preview with `serve --key KEY` and `dev --game "$GAME" --visual KEY`.
+To supply a specific index use `--scene NAME --index DIR`. The default runs
+directory belongs to the Next package. The service checks scene controls,
+collision states, navigation, barriers, devices and the native index before
+accepting requests. Missing or ambiguous evidence disables the affected scene.
+The visual preview remains independent. Only the original entity placements
+with verified static interaction probes can be routed. The service never
+downloads a client, exports scenes or builds indexes on a route request.
+
+For explicit paths omit `--game`. Set `GANGLIA_PACK`, `GANGLIA_EXTRACTOR`,
+`GANGLIA_TRAVEL` and the following variables to absolute paths. Clear them
+when returning to managed mode. The physical pack, extractor, travel points and native module
 must match the offline index. The service checks the World release and scene generation
 against the local catalog and loads one scene at a time.
 

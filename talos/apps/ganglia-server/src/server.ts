@@ -10,7 +10,10 @@ import {
 type Solve = (target: Target, signal: AbortSignal) => Promise<Result>;
 
 export function routeServer(
-    catalog: Pick<Catalog, 'release' | 'source' | 'packages' | 'pointIndex'>,
+    catalog: Pick<
+        Catalog,
+        'release' | 'source' | 'packages' | 'pointIndex' | 'pointScenes'
+    >,
     solve: Solve,
 ) {
     return createServer((req, res) => {
@@ -65,6 +68,7 @@ export function routeServer(
             });
         if (
             !Object.hasOwn(catalog.pointIndex, point) ||
+            (catalog.pointScenes && catalog.pointScenes[point] !== scene) ||
             !/^map\d+$/.test(scene)
         )
             return send(200, {

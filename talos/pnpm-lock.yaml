@@ -269,9 +269,18 @@ importers:
 
   apps/ganglia-server:
     dependencies:
+      '@atlos/game-client':
+        specifier: workspace:*
+        version: link:../../packages/game-client
+      '@atlos/world-data':
+        specifier: workspace:*
+        version: link:../../packages/world-data
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../../integrations/noclip/source/apps/noclip/format
+      '@endfield/noclip-packer':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/packer
       '@opendfieldmap/ganglia-next':
         specifier: workspace:*
         version: link:../../packages/ganglia-next
@@ -279,6 +288,9 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
       typescript:
         specifier: 7.0.2
         version: 7.0.2
