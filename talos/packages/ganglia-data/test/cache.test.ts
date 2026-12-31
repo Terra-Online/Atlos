@@ -106,3 +106,34 @@ test('only an explicit download selection reclaims owned ranges', async (t) => {
   assert.equal((await clean(root, true, key)).objects.length, 1);
   await assert.rejects(readFile(join(ranges, key, '0-32-10')), { code: 'ENOENT' });
 });
+
+test('CLI previews and JSON cleanup apply the same key selection', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ganglia-clean-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const create = (scene: string) =>
+    build(root, { kind: 'catalog', inputs: { scene }, budget: 128 }, (dir) =>
+      writeFile(join(dir, 'catalog.json'), '{}'),
+    );
+  const selected = await create('map01'),
+    other = await create('map02');
+  const run = async (...args: string[]) =>
+    (
+      await promisify(execFile)(
+        process.execPath,
+        ['scripts/cli.ts', 'clean', '--key', selected.key, ...args],
+        {
+          cwd: join(import.meta.dirname, '..'),
+          env: { ...process.env, GANGLIA_HOME: root },
+        },
+      )
+    ).stdout;
+  const preview = await run('--dry-run');
+  assert.match(preview, /map01/);
+  assert.doesNotMatch(preview, /map02/);
+  await inspect(selected.directory, selected.key);
+  const applied = JSON.parse(await run('--json', '--apply'));
+  assert.equal(applied.objects.length, 1);
+  assert.equal(applied.objects[0].key, selected.key);
+  await assert.rejects(readFile(join(selected.directory, 'catalog.json')), { code: 'ENOENT' });
+  await inspect(other.directory, other.key);
+});

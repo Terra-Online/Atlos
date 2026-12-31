@@ -63,6 +63,7 @@ export interface Request {
   root?: string;
   deep?: boolean;
   pin?: boolean;
+  onBuild?: (kind: Stage['kind']) => void;
 }
 async function resolve(request: Request) {
   const root = request.root ?? home();
@@ -151,11 +152,13 @@ export async function prepare(request: Request) {
           // Only the producer reserves space. A waiter may find the result
           // published after another process has already consumed that space.
           await checkSpace(root, catalog.budget + (await plan(root, physics)).additionalBytes);
+          request.onBuild?.('catalog');
           await extractCatalog(await checkedTool(), client, scene, dir);
         });
     const b = steps[1].hit
       ? steps[1]
       : await build(root, physics, async (dir) => {
+          request.onBuild?.('physics');
           await extractPhysics(await checkedTool(), client, scene, dir);
           await verifyBlocks(dir);
         });

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 
 import { z } from 'zod';
@@ -57,6 +58,7 @@ export async function install(
   links: string,
   sha256: string,
   list: string,
+  progress?: (files: number, added: number) => void,
 ) {
   const selection = await candidate(links);
   if (selection.version !== version || selection.sha256 !== sha256)
@@ -66,9 +68,10 @@ export async function install(
   try {
     const cache = await rangeCache(root, sha256);
     try {
-      await promisify(execFile)(
+      const transfer = promisify(execFile)(
         'python3',
         [
+          '-u',
           join(pkg, '../../scripts/noclip-download.py'),
           '--links',
           links,
@@ -85,6 +88,20 @@ export async function install(
         ],
         { maxBuffer: 8 * 1024 ** 2 },
       );
+      // Only relay completed file counts. The launcher and transport logs
+      // can contain private paths and signed download URLs.
+      if (progress && transfer.child.stdout) {
+        let files = 0,
+          added = 0;
+        const lines = createInterface({ input: transfer.child.stdout });
+        lines.on('line', (line) => {
+          const bytes = /\t(\d+) bytes$/.exec(line);
+          if (bytes) added += Number(bytes[1]);
+          else if (!line.startsWith('already verified: ')) return;
+          progress(++files, added);
+        });
+      }
+      await transfer;
     } catch (error) {
       // Transport exceptions may include signed URLs. Only surface local failures.
       const failure = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';

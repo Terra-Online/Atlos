@@ -123,7 +123,7 @@ export async function plan(root: string, stage: Stage) {
   const ref = key(stage);
   const dir = join(await directory(join(await directory(root), 'objects')), ref);
   const hit = existsSync(dir);
-  if (hit) await inspect(dir, ref);
+  const receipt = hit ? await inspect(dir, ref) : undefined;
   return {
     kind: stage.kind,
     key: ref,
@@ -132,6 +132,7 @@ export async function plan(root: string, stage: Stage) {
     reason: hit
       ? 'validated existing receipt'
       : 'no published result for this client, scene and recipe',
+    storedBytes: receipt?.files.reduce((sum, file) => sum + file.size, 0) ?? 0,
     additionalBytes: hit ? 0 : stage.budget,
   };
 }
