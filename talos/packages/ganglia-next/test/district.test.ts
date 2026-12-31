@@ -119,6 +119,11 @@ test('benchmark discovers a matching index under a different physics key and sep
   const destination = await indexDirectory(root, world, 'standard');
   await buildIndex(legacy, world);
   assert.equal(await indexDirectory(root, world, 'standard'), legacy);
+  await buildIndex(destination, world);
+  assert.equal(await indexDirectory(root, world, 'standard'), destination);
+  await rm(join(destination, 'blocks', '-1,0.json.zst'));
+  assert.equal(await indexDirectory(root, world, 'standard'), legacy);
+  await assert.rejects(openIndex(destination, world), /Missing region/);
   const other = await indexDirectory(root, world, 'approach-speed');
   assert.notEqual(other, legacy);
   assert.notEqual(other, destination);

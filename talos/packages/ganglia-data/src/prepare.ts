@@ -28,6 +28,7 @@ import { arrivalCatalog, interaction, validateArrivals, vec3 } from '#@/src/cata
 import { type Client, home, registered, select, unchanged } from '#@/src/client.ts';
 import { extractCatalog, extractPhysics, probe, profiles, type Scene } from '#@/src/extract.ts';
 import { type Facts } from '#@/src/facts.ts';
+import { validateOptions } from '#@/src/model/locomotion.ts';
 import { collisionName, groundName, manifestName, type Manifest } from '#@/src/scene-pack.ts';
 import { extractor, pkg, toolRecipe } from '#@/src/tool.ts';
 import { openWorld } from '#@/src/world.ts';
@@ -257,22 +258,53 @@ async function checkedSnapshot(client: Client, scene: Scene, a: Step, b: Step, d
 export type Snapshot = Awaited<ReturnType<typeof checkedSnapshot>>;
 
 export async function preview(request: Request) {
-  const { root, client, scene, catalog, physics } = await resolve(request);
-  const stages = await Promise.all([plan(root, catalog), plan(root, physics)]);
-  if (stages[0].hit && stages[1].hit) await checkedSnapshot(client, scene, stages[0], stages[1]);
-  const free = await available(root),
-    additionalBytes = stages.reduce((n, s) => n + s.additionalBytes, 0);
-  return {
-    scene,
-    stages,
-    free,
-    additionalBytes,
-    reserve: reserve(),
-    fits: !additionalBytes || free >= reserve() + additionalBytes,
-    estimate:
-      'Conservative PC 1.6.4 allowances include temporary files and final output. Existing snapshots are already deducted from free space. Actual sizes vary with geometry.',
-  };
+  const release = await lease(request.root ?? home());
+  try {
+    const { root, client, scene, catalog, physics } = await resolve(request);
+    const stages = await Promise.all([plan(root, catalog), plan(root, physics)]);
+    if (stages[0].hit && stages[1].hit) await checkedSnapshot(client, scene, stages[0], stages[1]);
+    const free = await available(root),
+      additionalBytes = stages.reduce((n, s) => n + s.additionalBytes, 0);
+    return {
+      scene,
+      stages,
+      free,
+      additionalBytes,
+      reserve: reserve(),
+      fits: !additionalBytes || free >= reserve() + additionalBytes,
+      estimate:
+        'Conservative PC 1.6.4 allowances include temporary files and final output. Existing snapshots are already deducted from free space. Actual sizes vary with geometry.',
+    };
+  } finally {
+    release();
+  }
 }
+
+const movement = z.object({
+  model: z.object({
+    gravity: z.number(),
+    fallingGravity: z.number(),
+    maxJumpHeight: z.number(),
+    maxFallingSpeed: z.number(),
+    apexTime: z.number(),
+    maxHorizontalSpeed: z.number(),
+    startHorizontalSpeed: z.number(),
+    airAcceleration: z.number(),
+    airDeceleration: z.number(),
+    airOverspeedDeceleration: z.number(),
+  }),
+  maxSlope: z.number(),
+  runAirSpeed: z.number(),
+  stepUp: z.number(),
+  stepDown: z.number(),
+});
+const platform = z.object({ transfers: z.array(z.object({ from: vec3, to: vec3 })) });
+const target = z.object({
+  id: z.string().min(1),
+  level: z.string().min(1),
+  goal: vec3,
+  interaction,
+});
 
 // An intact receipt proves byte identity. Verify the consumer's requirements
 // before adopting a pair, including coverage that a faulty extractor can omit.
@@ -287,12 +319,16 @@ async function validate(snapshot: Snapshot, scene: Scene) {
   )
     throw Error('Unexpected support coverage');
   if (
-    !facts.motion?.model ||
     !facts.locomotion?.stamina ||
     !Array.isArray(facts.devices.devices) ||
     !Array.isArray(facts.devices.ropes)
   )
     throw Error('Missing movement or device facts');
+  movement.parse(facts.motion);
+  validateOptions(facts.locomotion);
+  for (const support of facts.devices.movingSupports) {
+    if (!platform.safeParse(support).success) throw Error('Invalid moving platform transfers');
+  }
   const world = await openWorld({ scene, snapshot });
   try {
     const { selection } = world.loader.manifest;
@@ -307,11 +343,10 @@ async function validate(snapshot: Snapshot, scene: Scene) {
     const data = world.catalog?.catalog;
     if (!data?.targets.length || !Array.isArray(data.moving))
       throw Error('Incomplete gameplay catalog');
+    if (data.moving.some((t) => typeof t.motion?.activation !== 'string'))
+      throw Error('Missing motion activation for a moving target');
     validateArrivals(scene, arrivalCatalog.parse(data.anchors));
-    for (const target of data.targets) {
-      vec3.parse(target.goal);
-      interaction.parse(target.interaction);
-    }
+    for (const item of data.targets) target.parse(item);
   } finally {
     await world.close();
   }

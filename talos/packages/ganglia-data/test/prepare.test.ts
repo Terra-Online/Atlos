@@ -9,7 +9,10 @@ import { pc164 as source } from '#@/src/client.ts';
 import { prepare, preview } from '#@/src/prepare.ts';
 import { writeScenePack } from '#@/src/scene-pack.ts';
 
-async function installed(t: TestContext, moving = 110) {
+async function installed(
+  t: TestContext,
+  missing?: 'supports' | 'motion' | 'transfers' | 'gravity',
+) {
   const root = await mkdtemp(join(tmpdir(), 'ganglia-installed-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const client = 'a'.repeat(64),
@@ -43,7 +46,7 @@ async function installed(t: TestContext, moving = 110) {
           source,
           anchors: [{ id: 'start', scene, level: 'level', kind: 'teleport', position: [0, 0, 0] }],
           targets: [{ id: 'goal', level: 'level', goal: [1, 0, 0], interaction: { radius: 1 } }],
-          moving: [],
+          moving: missing === 'motion' ? [{}] : [],
         },
         excluded: {},
       }),
@@ -65,9 +68,37 @@ async function installed(t: TestContext, moving = 110) {
           source,
           options: { profile, walls: [] },
           staticSupports: Array.from({ length: 102 }, (_, id) => ({ id: String(id), indices: [] })),
-          devices: { movingSupports: Array(moving).fill({}), devices: [], ropes: [] },
-          motion: { model: {} },
-          locomotion: { stamina: { initial: 10, capacity: 10 } },
+          devices: {
+            movingSupports: Array(missing === 'supports' ? 0 : 110).fill(
+              missing === 'transfers' ? {} : { transfers: [] },
+            ),
+            devices: [],
+            ropes: [],
+          },
+          motion: {
+            model: {
+              gravity: missing === 'gravity' ? undefined : 10,
+              fallingGravity: 10,
+              maxJumpHeight: 2,
+              maxFallingSpeed: 20,
+              apexTime: 0.2,
+              maxHorizontalSpeed: 5,
+              startHorizontalSpeed: 5,
+              airAcceleration: 10,
+              airDeceleration: 10,
+              airOverspeedDeceleration: 5,
+            },
+            maxSlope: 46,
+            runAirSpeed: 5,
+            stepUp: 0.3,
+            stepDown: 0.3,
+          },
+          locomotion: {
+            speed: 5,
+            sprintSpeed: 7,
+            sprintAcceleration: 10,
+            stamina: { initial: 10, capacity: 10, recoveryRate: 1, recoveryDelay: 1, reserve: 0 },
+          },
         }),
       );
       await writeScenePack(
@@ -119,6 +150,20 @@ test('a unique existing world is usable offline and stays selected across produc
   }
 });
 
+test('extra files do not hide reusable artifacts or become eligible for deletion', async (t) => {
+  const { request, catalog, physics } = await installed(t);
+  for (const stage of [catalog, physics])
+    await writeFile(join(stage.directory, '.DS_Store'), 'foreign');
+  assert.equal((await preview(request)).additionalBytes, 0);
+  assert.equal((await clean(request.root, true, physics.key)).objects.length, 0);
+  const ready = await prepare(request);
+  try {
+    assert.equal(ready.snapshot.physics.key, physics.key);
+  } finally {
+    ready.release();
+  }
+});
+
 test('refresh previews producer work, and a failed refresh leaves the selected pair protected', async (t) => {
   const { request, catalog, physics } = await installed(t);
   (await prepare(request)).release();
@@ -141,8 +186,16 @@ test('refresh previews producer work, and a failed refresh leaves the selected p
 });
 
 test('cannot select a world with mismatched physical support coverage, even with a valid receipt', async (t) => {
-  const { request } = await installed(t, 0);
+  const { request } = await installed(t, 'supports');
   await assert.rejects(preview(request), /support coverage.*--refresh/i);
   await assert.rejects(prepare(request), /support coverage.*--refresh/i);
   assert.equal((await clean(request.root, false)).protectedItems.length, 0);
+});
+
+test('incomplete movement facts or moving targets cannot become the selected world', async (t) => {
+  for (const field of ['motion', 'transfers', 'gravity'] as const) {
+    const { request } = await installed(t, field);
+    await assert.rejects(prepare(request), new RegExp(field + '.*--refresh', 'is'));
+    assert.equal((await clean(request.root, false)).protectedItems.length, 0);
+  }
 });

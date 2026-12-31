@@ -321,14 +321,21 @@ async function describe(
   const r = await readReceipt(dir, entry);
   const names = new Set(r.files.map((f) => f.name));
   const entries = await readdir(dir, { withFileTypes: true });
-  if (entries.some((f) => !f.isFile() || (f.name !== 'receipt.json' && !names.has(f.name))))
-    return unknown;
+  // Unrelated files prevent deleting the directory. The receipt still identifies
+  // the artifact, whose own files are checked by inspect before use.
+  const unmanaged = entries.some(
+    (f) => !f.isFile() || (f.name !== 'receipt.json' && !names.has(f.name)),
+  );
   return {
     ...base,
     kind: r.kind,
     inputs: r.inputs,
-    bytes: await treeBytes(dir),
-    protectedBy: existsSync(join(dir, '../../pins', entry)) ? 'Pinned snapshot' : undefined,
+    bytes: unmanaged ? r.files.reduce((n, f) => n + f.size, 0) : await treeBytes(dir),
+    protectedBy: unmanaged
+      ? unknown.protectedBy
+      : existsSync(join(dir, '../../pins', entry))
+        ? 'Pinned snapshot'
+        : undefined,
   };
 }
 
