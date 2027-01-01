@@ -7,7 +7,10 @@ export const hash = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export async function checksum(file: string) {
   const digest = createHash('sha256');
-  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  // Scene packs and installed client archives span gigabytes. Amortize
+  // asynchronous reads while keeping each checksum stream bounded.
+  for await (const chunk of createReadStream(file, { highWaterMark: 256 * 1024 }))
+    digest.update(chunk);
   return digest.digest('hex');
 }
 
