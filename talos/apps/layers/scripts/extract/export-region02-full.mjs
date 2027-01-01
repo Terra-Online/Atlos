@@ -45,15 +45,15 @@ const [
     { asPPtr, booleanField, numberField },
     { writeDds },
 ] = await Promise.all([
-    load('@endfield/install/context', 'extractor/src/context.ts'),
-    load('@endfield/cli/commands/inspect/shared', 'extractor/src/cli/commands/inspect/shared.ts'),
-    load('@endfield/game-data/game/prefabs/prefab-walk', 'extractor/src/game/prefabs/prefab-walk.ts'),
-    load('@endfield/install/assets/assets', 'extractor/src/game/assets/assets.ts'),
-    load('@endfield/install/assets/asset-decode', 'extractor/src/game/assets/asset-decode.ts'),
-    load('@endfield/formats/unity/material', 'formats/src/unity/material.ts'),
-    load('@endfield/formats/unity/serialized-file', 'formats/src/unity/serialized-file.ts'),
-    load('@endfield/formats/unity/values', 'formats/src/unity/values.ts'),
-    load('@endfield/formats/binary/dds', 'formats/src/binary/dds.ts'),
+    load('3d-data-builder/install/context', 'extractor/src/context.ts'),
+    load('3d-data-builder/cli/commands/inspect/shared', 'extractor/src/cli/commands/inspect/shared.ts'),
+    load('3d-data-builder/game/prefabs/prefab-walk', 'extractor/src/game/prefabs/prefab-walk.ts'),
+    load('3d-data-builder/install/assets/assets', 'extractor/src/game/assets/assets.ts'),
+    load('3d-data-builder/install/assets/asset-decode', 'extractor/src/game/assets/asset-decode.ts'),
+    load('3d-data-builder/formats/unity/material', 'formats/src/unity/material.ts'),
+    load('3d-data-builder/formats/unity/serialized-file', 'formats/src/unity/serialized-file.ts'),
+    load('3d-data-builder/formats/unity/values', 'formats/src/unity/values.ts'),
+    load('3d-data-builder/formats/binary/dds', 'formats/src/binary/dds.ts'),
 ]);
 
 const asString = value => value.toString();

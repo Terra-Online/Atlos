@@ -19,9 +19,11 @@ patchedDependencies:
     path: patches/typegpu@0.12.12.patch
 
 importers:
-
   .:
     dependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:packages/3d-data-builder
       '@lexical/link':
         specifier: ^0.51.0
         version: 0.51.0(typescript@5.8.3)
@@ -122,9 +124,6 @@ importers:
       '@aws-sdk/lib-storage':
         specifier: ^3.1014.0
         version: 3.1014.0(@aws-sdk/client-s3@3.958.0)
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:integrations/noclip/source/packages/formats
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:integrations/noclip/source/apps/noclip/format
@@ -269,18 +268,12 @@ importers:
 
   apps/ganglia-server:
     dependencies:
-      '@atlos/game-client':
+      3d-data-builder:
         specifier: workspace:*
-        version: link:../../packages/game-client
-      '@atlos/world-data':
-        specifier: workspace:*
-        version: link:../../packages/world-data
+        version: link:../../packages/3d-data-builder
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../../integrations/noclip/source/apps/noclip/format
-      '@endfield/noclip-packer':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/apps/noclip/packer
       '@opendfieldmap/ganglia-next':
         specifier: workspace:*
         version: link:../../packages/ganglia-next
@@ -299,24 +292,12 @@ importers:
 
   apps/layers:
     dependencies:
-      '@endfield/cli':
+      3d-data-builder:
         specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/cli
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/formats
-      '@endfield/game-data':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/game-data
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/install
+        version: link:../../packages/3d-data-builder
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../../integrations/noclip/source/apps/noclip/format
-      '@endfield/noclip-packer':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/apps/noclip/packer
       meshoptimizer:
         specifier: 1.3.0
         version: 1.3.0
@@ -380,51 +361,21 @@ importers:
       3d-data-builder:
         specifier: workspace:*
         version: link:../../../../../../packages/3d-data-builder
-      '@endfield/cli':
-        specifier: workspace:*
-        version: link:../../../packages/cli
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../../../packages/formats
-      '@endfield/game-data':
-        specifier: workspace:*
-        version: link:../../../packages/game-data
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../../packages/install
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../format
-      '@endfield/noclip-viewer':
-        specifier: workspace:*
-        version: link:../viewer
       '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@mary-ext/czar':
-        specifier: ^0.1.2
-        version: 0.1.2
-      '@mary-ext/ds-queue':
         specifier: ^0.1.0
         version: 0.1.0
       '@opendfieldmap/ganglia':
         specifier: workspace:*
         version: link:../../../../../../packages/ganglia
-      '@opendfieldmap/ganglia-data':
-        specifier: workspace:*
-        version: link:../../../../../../packages/ganglia-data
       '@optique/core':
         specifier: ^1.4.0
         version: 1.4.0
       '@optique/run':
         specifier: ^1.4.0
         version: 1.4.0
-      dds-ktx-parser:
-        specifier: ^2.0.0
-        version: 2.0.0
-      meshoptimizer:
-        specifier: 1.3.0
-        version: 1.3.0
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -503,64 +454,6 @@ importers:
         specifier: ^8.3.8
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)
 
-  integrations/noclip/source/packages/cli:
-    dependencies:
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../formats
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../install
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@optique/core':
-        specifier: ^1.4.0
-        version: 1.4.0
-      '@optique/run':
-        specifier: ^1.4.0
-        version: 1.4.0
-
-  integrations/noclip/source/packages/formats:
-    dependencies:
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@noble/ciphers':
-        specifier: ^2.4.0
-        version: 2.4.0
-    devDependencies:
-      ktx-parse:
-        specifier: 2.0.0
-        version: 2.0.0
-
-  integrations/noclip/source/packages/game-data:
-    dependencies:
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../formats
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../install
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../../apps/noclip/format
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-
-  integrations/noclip/source/packages/install:
-    dependencies:
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../formats
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@mary-ext/ds-queue':
-        specifier: ^0.1.0
-        version: 0.1.0
-
   oem-relink:
     devDependencies:
       '@cloudflare/workers-types':
@@ -594,102 +487,39 @@ importers:
 
   packages/3d-data-builder:
     dependencies:
-      '@endfield/formats':
+      '@endfield/noclip-format':
         specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/formats
-      '@endfield/game-data':
+        version: link:../../integrations/noclip/source/apps/noclip/format
+      '@endfield/noclip-viewer':
         specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/game-data
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/install
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
-      oxfmt:
-        specifier: 0.78.0
-        version: 0.78.0
-      oxlint:
-        specifier: 1.93.0
-        version: 1.93.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  packages/game-client:
-    dependencies:
-      3d-data-builder:
-        specifier: workspace:*
-        version: link:../3d-data-builder
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/install
-      zod:
-        specifier: 4.3.6
-        version: 4.3.6
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
-      oxfmt:
-        specifier: 0.78.0
-        version: 0.78.0
-      oxlint:
-        specifier: 1.93.0
-        version: 1.93.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  packages/ganglia:
-    dependencies:
-      '@opendfieldmap/ganglia-data':
-        specifier: workspace:*
-        version: link:../ganglia-data
+        version: link:../../integrations/noclip/source/apps/noclip/viewer
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@mary-ext/czar':
+        specifier: ^0.1.2
+        version: 0.1.2
+      '@mary-ext/ds-queue':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@noble/ciphers':
+        specifier: ^2.4.0
+        version: 2.4.0
+      '@optique/core':
+        specifier: ^1.4.0
+        version: 1.4.0
+      '@optique/run':
+        specifier: ^1.4.0
+        version: 1.4.0
       '@recast-navigation/core':
         specifier: 0.44.0
         version: 0.44.0
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
-      oxfmt:
-        specifier: 0.78.0
-        version: 0.78.0
-      oxlint:
-        specifier: 1.93.0
-        version: 1.93.0
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-      zod:
-        specifier: 4.3.6
-        version: 4.3.6
-
-  packages/ganglia-data:
-    dependencies:
-      3d-data-builder:
-        specifier: workspace:*
-        version: link:../3d-data-builder
-      '@atlos/game-client':
-        specifier: workspace:*
-        version: link:../game-client
-      '@endfield/cli':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/cli
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/formats
-      '@endfield/game-data':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/game-data
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/install
-      '@recast-navigation/core':
-        specifier: 0.44.0
-        version: 0.44.0
+      dds-ktx-parser:
+        specifier: ^2.0.0
+        version: 2.0.0
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
       zod:
         specifier: 4.3.6
         version: 4.3.6
@@ -697,6 +527,12 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
+      ktx-parse:
+        specifier: 2.0.0
+        version: 2.0.0
       oxfmt:
         specifier: 0.78.0
         version: 0.78.0
@@ -710,17 +546,14 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  packages/ganglia-next:
+  packages/ganglia:
     dependencies:
-      '@atlos/game-client':
+      3d-data-builder:
         specifier: workspace:*
-        version: link:../game-client
-      '@opendfieldmap/ganglia-data':
-        specifier: workspace:*
-        version: link:../ganglia-data
-      zod:
-        specifier: 4.3.6
-        version: 4.3.6
+        version: link:../3d-data-builder
+      '@recast-navigation/core':
+        specifier: 0.44.0
+        version: 0.44.0
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -734,36 +567,15 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
 
-  packages/world-data:
+  packages/ganglia-next:
     dependencies:
       3d-data-builder:
         specifier: workspace:*
         version: link:../3d-data-builder
-      '@atlos/game-client':
-        specifier: workspace:*
-        version: link:../game-client
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/formats
-      '@endfield/game-data':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/game-data
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/packages/install
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/apps/noclip/format
-      '@endfield/noclip-packer':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/apps/noclip/packer
-      '@endfield/noclip-viewer':
-        specifier: workspace:*
-        version: link:../../integrations/noclip/source/apps/noclip/viewer
-      '@mary-ext/czar':
-        specifier: 0.1.2
-        version: 0.1.2
       zod:
         specifier: 4.3.6
         version: 4.3.6
@@ -771,9 +583,6 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
-      '@webgpu/types':
-        specifier: 0.1.74
-        version: 0.1.74
       oxfmt:
         specifier: 0.78.0
         version: 0.78.0

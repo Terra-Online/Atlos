@@ -1,13 +1,13 @@
-import { hashText } from '@endfield/cli/helpers';
-import { matchesWhere, pickFields, type WherePredicate } from '@endfield/cli/query';
-import { type ObjectInfo, typeName, UnityClass } from '@endfield/formats/unity/serialized-file';
-import type { TypeTreeValue } from '@endfield/formats/unity/type-tree';
-import { isObject, numberField, pptrField, stringField } from '@endfield/formats/unity/values';
-import { type Context, withContext } from '@endfield/install/context';
-import { compareStrings } from '@endfield/install/util/compare';
-import { mapPool } from '@endfield/install/util/pool';
+import { hashText } from '3d-data-builder/cli/helpers';
+import { matchesWhere, pickFields, type WherePredicate } from '3d-data-builder/cli/query';
+import { type ObjectInfo, typeName, UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import type { TypeTreeValue } from '3d-data-builder/formats/unity/type-tree';
+import { isObject, numberField, pptrField, stringField } from '3d-data-builder/formats/unity/values';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { compareStrings } from '3d-data-builder/install/util/compare';
+import { mapPool } from '3d-data-builder/install/util/pool';
 
-import { surveyPlacements } from '../../../pipeline/survey.ts';
+import { surveyPlacements } from '3d-data-builder/packer/pipeline/survey';
 
 import type { SceneSubArgs } from './parser.ts';
 

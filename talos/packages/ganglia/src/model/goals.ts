@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/model/goals';
+export * from '3d-data-builder/ganglia/model/goals';

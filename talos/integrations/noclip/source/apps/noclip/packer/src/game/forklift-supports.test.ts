@@ -4,20 +4,20 @@ import { test } from 'node:test';
 import type {
 	InteractiveParam,
 	LevelInteractive,
-} from '@endfield/formats/endfield/level-interactives';
-import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
-import { UnityClass } from '@endfield/formats/unity/serialized-file';
-import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
-import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
-import type { PPtr } from '@endfield/formats/unity/values';
+} from '3d-data-builder/formats/endfield/level-interactives';
+import type { MemoryPackValue } from '3d-data-builder/formats/endfield/memory-pack';
+import { UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import { transformPoint, trsMatrix, unityEulerQuaternion } from '3d-data-builder/formats/unity/transform';
+import type { TypeTreeObject } from '3d-data-builder/formats/unity/type-tree';
+import type { PPtr } from '3d-data-builder/formats/unity/values';
 
 import type { Vec3 } from '@opendfieldmap/ganglia';
 
-import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
-import { forkliftOf, forkliftSupports } from '@opendfieldmap/ganglia-data/extractor/game/forklift-supports';
-import { readPrefabSupport } from '@endfield/game-data/game/prefab-support';
-import { bindingKey } from '@endfield/game-data/game/prefabs/pose-paths';
-import { supportBounds } from '@opendfieldmap/ganglia-data/extractor/game/swept-supports';
+import type { AssetResolver, ObjectRef } from '3d-data-builder/install/assets/assets';
+import { forkliftOf, forkliftSupports } from '3d-data-builder/physics/game/forklift-supports';
+import { readPrefabSupport } from '3d-data-builder/game/prefab-support';
+import { bindingKey } from '3d-data-builder/game/prefabs/pose-paths';
+import { supportBounds } from '3d-data-builder/physics/game/swept-supports';
 
 const floatBits = (value: number) => {
 	const data = new DataView(new ArrayBuffer(4));

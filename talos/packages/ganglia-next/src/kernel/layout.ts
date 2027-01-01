@@ -11,9 +11,9 @@ import {
   roofContains,
   shifted,
   vector,
-} from '@opendfieldmap/ganglia-data/model/placement';
-import { supportBounds } from '@opendfieldmap/ganglia-data/model/supports';
-import type { FollowingSupport, PoseBounds } from '@opendfieldmap/ganglia-data/physical';
+} from '3d-data-builder/ganglia/model/placement';
+import { supportBounds } from '3d-data-builder/ganglia/model/supports';
+import type { FollowingSupport, PoseBounds } from '3d-data-builder/ganglia/physical';
 
 import { coverage } from '#@/src/kernel/coverage.ts';
 import { Failure, reject } from '#@/src/kernel/failure.ts';

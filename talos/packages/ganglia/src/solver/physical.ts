@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/physical';
+export * from '3d-data-builder/ganglia/physical';

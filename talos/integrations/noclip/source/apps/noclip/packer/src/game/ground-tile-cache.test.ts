@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Surface } from '@opendfieldmap/ganglia';
 import type { BuildOptions, CollisionGeometry } from '@opendfieldmap/ganglia/build';
 
-import { groundGeneratorIdentity, groundTileCache } from '@opendfieldmap/ganglia-data/extractor/game/ground-tile-cache';
+import { groundGeneratorIdentity, groundTileCache } from '3d-data-builder/physics/game/ground-tile-cache';
 
 test('physical generator identity invalidates changed geometry importers and excludes route code', async () => {
 	const read = new Map<string, Uint8Array>();

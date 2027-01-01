@@ -1,1 +1,1 @@
-export { parseInputIndex, type InputIndex } from '@opendfieldmap/ganglia-data/world';
+export { parseInputIndex, type InputIndex } from '3d-data-builder/ganglia/world';

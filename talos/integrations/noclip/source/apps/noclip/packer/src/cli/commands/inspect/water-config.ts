@@ -1,20 +1,20 @@
-import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
-import { collectTargets, jsonReplacer } from '@endfield/cli/helpers';
+import { resolveObjectArg } from '3d-data-builder/cli/commands/inspect/shared';
+import { collectTargets, jsonReplacer } from '3d-data-builder/cli/helpers';
 import {
 	isWaterGlobalConfig,
 	readWaterGlobalConfig,
 	readWaterSurfaceConfig,
 	type WaterGlobalConfig,
-} from '@endfield/formats/endfield/water';
-import { UnityClass } from '@endfield/formats/unity/serialized-file';
-import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
-import type { PPtr } from '@endfield/formats/unity/values';
-import { loadTexture } from '@endfield/install/assets/asset-decode';
-import { type AssetResolver, objectKey, type ObjectRef } from '@endfield/install/assets/assets';
-import { withContext } from '@endfield/install/context';
-import { errorText } from '@endfield/install/util/errors';
+} from '3d-data-builder/formats/endfield/water';
+import { UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import type { TypeTreeObject } from '3d-data-builder/formats/unity/type-tree';
+import type { PPtr } from '3d-data-builder/formats/unity/values';
+import { loadTexture } from '3d-data-builder/install/assets/asset-decode';
+import { type AssetResolver, objectKey, type ObjectRef } from '3d-data-builder/install/assets/assets';
+import { withContext } from '3d-data-builder/install/context';
+import { errorText } from '3d-data-builder/install/util/errors';
 
-import { loadSectorTexture } from '../../../game/water/water-source.ts';
+import { loadSectorTexture } from '3d-data-builder/packer/game/water/water-source';
 
 import type { InspectSubArgs } from './parser.ts';
 

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+import { sourceRoot } from '3d-data-builder/ganglia/unmanaged';
 
 import { longCorridors } from '#@/bench/adapters/ganglia-v2/corridors.ts';
 import { executionSuite, type ExecutionSuite } from '#@/bench/adapters/ganglia-v2/scopes.ts';

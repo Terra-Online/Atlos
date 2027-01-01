@@ -5,4 +5,4 @@ export {
   type MapOptions,
   type Window,
   type Source,
-} from '@opendfieldmap/ganglia-data/world';
+} from '3d-data-builder/ganglia/world';

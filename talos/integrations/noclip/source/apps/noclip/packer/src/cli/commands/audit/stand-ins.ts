@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 
-import { matchesWhere, type WherePredicate } from '@endfield/cli/query';
+import { matchesWhere, type WherePredicate } from '3d-data-builder/cli/query';
 
-import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '../../../pipeline/debug.ts';
+import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '3d-data-builder/packer/pipeline/debug';
 
 import type { AuditSubArgs } from './parser.ts';
 import {

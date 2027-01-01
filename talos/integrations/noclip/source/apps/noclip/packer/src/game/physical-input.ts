@@ -1,7 +1,7 @@
 import { gangliaV1Defaults } from '@opendfieldmap/ganglia/solver';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { isObject, numberField } from '@endfield/formats/unity/values';
+import { isObject, numberField } from '3d-data-builder/formats/unity/values';
 import { retimeGroundRoute } from "@opendfieldmap/ganglia/solver/host";
 import { type GroundArrival, type GroundOptions, type InteractionGoal, type LocomotionOptions, type Surface, type Vec3, type Wall } from "@opendfieldmap/ganglia";
 import type {
@@ -20,9 +20,9 @@ import {
 import {
 	walkableCollisionIndices,
 	type CollisionRecord,
-} from '@endfield/game-data/game/collision-ground';
+} from '3d-data-builder/game/collision-ground';
 import { normalizeDevices, deviceConnections } from './traversal-links.ts';
-import { roundExclusions } from '@opendfieldmap/ganglia-data/extractor/game/round-exclusions';
+import { roundExclusions } from '3d-data-builder/physics/game/round-exclusions';
 import { readRouteInput, type RouteCache } from '../route-cache.ts';
 type Source = { buildGuid: string; contentHash: string };
 type Profile = { radius: number; height: number };

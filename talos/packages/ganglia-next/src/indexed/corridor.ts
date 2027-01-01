@@ -1,4 +1,4 @@
-import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { tileKey, type Tile } from '3d-data-builder/ganglia/scene-pack';
 
 import { districtAt, inHalo } from '#@/src/indexed/grid.ts';
 import type { Approach } from '#@/src/indexed/guide.ts';

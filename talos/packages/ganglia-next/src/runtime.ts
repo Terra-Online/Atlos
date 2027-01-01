@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 
-import { prepare, type Request } from '@opendfieldmap/ganglia-data/prepare';
+import { prepare, type Request } from '3d-data-builder/ganglia/prepare';
 
 import { openWorld, type MapOptions } from './data/world.ts';
 import { indexDirectory } from './indexed/directory.ts';

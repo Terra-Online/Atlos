@@ -2,13 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { open } from '@atlos/world-data';
+import { open } from '3d-data-builder/world';
 import {
     isCatalog,
     isCompanion,
     type Point,
 } from '@endfield/noclip-format/oem';
-import { readCore } from '@endfield/noclip-packer/commands/oem';
+import { readCore } from '3d-data-builder/packer/commands/oem';
 import { openIndexed } from '@opendfieldmap/ganglia-next/runtime';
 
 import { bindTargets, matchTraversal } from './binding.ts';

@@ -6,8 +6,8 @@ import { ChainFlags, DrawRole, type Chain, type InstanceBlock } from '@endfield/
 import { CONTENT_KIND_NAMES, ContentKind, type Tree } from '@endfield/noclip-format/tree';
 import type { Bounds, Rect } from '@endfield/noclip-format/values';
 
-import { DEBUG_DIR } from '../../../pipeline/debug.ts';
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { DEBUG_DIR } from '3d-data-builder/packer/pipeline/debug';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { DebugAssetsFile } from './assets.ts';
 import type { AuditSubArgs } from './parser.ts';

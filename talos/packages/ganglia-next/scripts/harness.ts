@@ -4,7 +4,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import { gameNode } from '@atlos/game-client/runtime';
+import { gameNode } from '3d-data-builder/client/runtime';
 
 import type { Environment } from '#@/bench/experiment.ts';
 import { root } from '#@/bench/io.ts';

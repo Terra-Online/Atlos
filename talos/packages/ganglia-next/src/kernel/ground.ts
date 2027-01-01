@@ -1,7 +1,7 @@
-import type { Surface } from '@opendfieldmap/ganglia-data';
-import type { Capsule } from '@opendfieldmap/ganglia-data/collision';
-import { createWallChecker, projectPoint } from '@opendfieldmap/ganglia-data/model';
-import { distance, trianglesOf, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import type { Surface } from '3d-data-builder/ganglia';
+import type { Capsule } from '3d-data-builder/ganglia/collision';
+import { createWallChecker, projectPoint } from '3d-data-builder/ganglia/model';
+import { distance, trianglesOf, vector } from '3d-data-builder/ganglia/model/placement';
 
 import { coverage } from '#@/src/kernel/coverage.ts';
 import { Failure, reject } from '#@/src/kernel/failure.ts';

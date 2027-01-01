@@ -1,17 +1,17 @@
 import { basename } from 'node:path/posix';
 
-import { hashText, jsonReplacer } from '@endfield/cli/helpers';
-import { FoliageGridType, hasFoliageGrids, readFoliageGrids } from '@endfield/formats/endfield/foliage-grids';
-import { parseInitChunk } from '@endfield/formats/endfield/init-chunk-data';
-import { levelOfTag } from '@endfield/formats/endfield/level-partition';
+import { hashText, jsonReplacer } from '3d-data-builder/cli/helpers';
+import { FoliageGridType, hasFoliageGrids, readFoliageGrids } from '3d-data-builder/formats/endfield/foliage-grids';
+import { parseInitChunk } from '3d-data-builder/formats/endfield/init-chunk-data';
+import { levelOfTag } from '3d-data-builder/formats/endfield/level-partition';
 import {
 	DECAL_MATERIAL_KEY,
 	parseStreamingChunk,
 	WATER_DECAL_MESH_KEY,
-} from '@endfield/formats/endfield/streaming-chunk-data';
-import { withContext } from '@endfield/install/context';
-import { compareStrings } from '@endfield/install/util/compare';
-import type { ChunkFile, WorldIndex } from '@endfield/install/world-index';
+} from '3d-data-builder/formats/endfield/streaming-chunk-data';
+import { withContext } from '3d-data-builder/install/context';
+import { compareStrings } from '3d-data-builder/install/util/compare';
+import type { ChunkFile, WorldIndex } from '3d-data-builder/install/world-index';
 
 import type { SceneSubArgs } from './parser.ts';
 import { type AssetNames, entityJson, findLevel, formatHlodLink, layerName } from './shared.ts';

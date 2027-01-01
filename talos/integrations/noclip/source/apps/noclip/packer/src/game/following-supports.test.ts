@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
-import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
+import type { LevelInteractive } from '3d-data-builder/formats/endfield/level-interactives';
+import type { MemoryPackValue } from '3d-data-builder/formats/endfield/memory-pack';
 
 import type { Vec3 } from '@opendfieldmap/ganglia';
 
-import { collisionBox } from '@endfield/game-data/game/collision-ground';
-import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
-import { followingSupport, isFollowingBox } from '@opendfieldmap/ganglia-data/extractor/game/following-supports';
+import { collisionBox } from '3d-data-builder/game/collision-ground';
+import { transformPoint, trsMatrix, unityEulerQuaternion } from '3d-data-builder/formats/unity/transform';
+import { followingSupport, isFollowingBox } from '3d-data-builder/physics/game/following-supports';
 
 const bits = (v: number) => {
 	const data = new DataView(new ArrayBuffer(4));

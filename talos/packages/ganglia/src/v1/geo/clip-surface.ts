@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/terrain/clip-surface';
+export * from '3d-data-builder/ganglia/terrain/clip-surface';

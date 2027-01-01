@@ -1,13 +1,13 @@
-import { voteLevelTags } from '@endfield/formats/endfield/level-partition';
-import { type Context, withContext } from '@endfield/install/context';
-import { compareNatural, compareStrings } from '@endfield/install/util/compare';
-import type { WorldIndex } from '@endfield/install/world-index';
+import { voteLevelTags } from '3d-data-builder/formats/endfield/level-partition';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { compareNatural, compareStrings } from '3d-data-builder/install/util/compare';
+import type { WorldIndex } from '3d-data-builder/install/world-index';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { stripMarkup } from '@endfield/game-data/game/state/story';
-import { loadDungeonUses, readOperatorNames } from '../../../game/world/dungeons.ts';
-import { indexTerrain } from '../../../game/world/terrain-source.ts';
+import { stripMarkup } from '3d-data-builder/game/state/story';
+import { loadDungeonUses, readOperatorNames } from '3d-data-builder/packer/game/world/dungeons';
+import { indexTerrain } from '3d-data-builder/packer/game/world/terrain-source';
 
 import type { SceneSubArgs } from './parser.ts';
 import { requirePartition } from './shared.ts';

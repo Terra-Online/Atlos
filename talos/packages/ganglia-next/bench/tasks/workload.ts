@@ -1,5 +1,5 @@
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
-import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
+import { distance } from '3d-data-builder/ganglia/model/placement';
+import { sha256 } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { collectionQuery, type Catalog } from '#@/src/catalog.ts';

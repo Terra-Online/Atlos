@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-import { sourceRoot, extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
+import { sourceRoot, extractorFile } from '3d-data-builder/ganglia/unmanaged';
 
 import { parseInputIndex } from '#@/bench/mechanisms/input-index.ts';
 import { readSuite, type Suite } from '#@/bench/mechanisms/suite.ts';

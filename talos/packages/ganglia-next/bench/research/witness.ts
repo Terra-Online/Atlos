@@ -1,4 +1,4 @@
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { distance } from '3d-data-builder/ganglia/model/placement';
 
 import { type Environment } from '#@/bench/experiment.ts';
 import { digest } from '#@/bench/io.ts';

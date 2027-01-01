@@ -5,12 +5,12 @@ import {
 	inverseTransformPoint,
 	trsMatrix,
 	unityEulerQuaternion,
-} from '@endfield/formats/unity/transform';
+} from '3d-data-builder/formats/unity/transform';
 
 import type { Vec3 } from '@opendfieldmap/ganglia';
 import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
 
-import { seesawSupports } from '@opendfieldmap/ganglia-data/extractor/game/seesaw-supports';
+import { seesawSupports } from '3d-data-builder/physics/game/seesaw-supports';
 
 const box: Vec3[] = Array.from({ length: 8 }, (_, bits) => [
 	bits & 1 ? 2 : -2,

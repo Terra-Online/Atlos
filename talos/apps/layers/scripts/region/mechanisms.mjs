@@ -1,4 +1,4 @@
-import { bezierPoint, readLevelSplines, splineCurves } from '@endfield/formats/endfield/level-splines';
+import { bezierPoint, readLevelSplines, splineCurves } from '3d-data-builder/formats/endfield/level-splines';
 import { existsSync, readFileSync } from 'node:fs';
 import { layersDataFile } from '../config/local-sources.mjs';
 

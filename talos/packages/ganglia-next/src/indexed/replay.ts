@@ -1,5 +1,5 @@
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
-import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { distance } from '3d-data-builder/ganglia/model/placement';
+import { tileKey, type Tile } from '3d-data-builder/ganglia/scene-pack';
 
 import { planWindow, chordTiles, windowFor } from '#@/src/data/window.ts';
 import { type World, WindowLimit } from '#@/src/data/world.ts';

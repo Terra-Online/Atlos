@@ -1,5 +1,5 @@
-import { physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
-import { tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { physicalTileSpan } from '3d-data-builder/ganglia/model/coverage';
+import { tileKey, type Bounds, type Tile } from '3d-data-builder/ganglia/scene-pack';
 
 import { chordTiles, windowFor } from '#@/src/data/window.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';

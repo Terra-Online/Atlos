@@ -1,11 +1,6 @@
-import { projectPoint } from '@opendfieldmap/ganglia-data/model';
-import {
-  vector,
-  shifted,
-  distance,
-  trianglesOf,
-} from '@opendfieldmap/ganglia-data/model/placement';
-import type { SweptSupport, PoseBounds } from '@opendfieldmap/ganglia-data/physical';
+import { projectPoint } from '3d-data-builder/ganglia/model';
+import { vector, shifted, distance, trianglesOf } from '3d-data-builder/ganglia/model/placement';
+import type { SweptSupport, PoseBounds } from '3d-data-builder/ganglia/physical';
 
 import { capsAt as surfaces, rigidTranslation, intermediate } from '#@/src/kernel/conveyor.ts';
 import { reject, Failure } from '#@/src/kernel/failure.ts';

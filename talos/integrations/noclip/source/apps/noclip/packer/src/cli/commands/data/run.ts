@@ -1,12 +1,12 @@
-import { hashText, jsonReplacer } from '@endfield/cli/helpers';
-import { type Context, withContext } from '@endfield/install/context';
-import { compareNatural } from '@endfield/install/util/compare';
-import { mapPool } from '@endfield/install/util/pool';
-import { VfsGroup } from '@endfield/install/vfs';
-import type { WorldIndex } from '@endfield/install/world-index';
+import { hashText, jsonReplacer } from '3d-data-builder/cli/helpers';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { compareNatural } from '3d-data-builder/install/util/compare';
+import { mapPool } from '3d-data-builder/install/util/pool';
+import { VfsGroup } from '3d-data-builder/install/vfs';
+import type { WorldIndex } from '3d-data-builder/install/world-index';
 
-import { readViewStates, records, text } from '@endfield/game-data/game/interactives/view-state-poses';
-import { toScript } from '@endfield/game-data/game/script-drivers';
+import { readViewStates, records, text } from '3d-data-builder/game/interactives/view-state-poses';
+import { toScript } from '3d-data-builder/game/script-drivers';
 
 import type { DataArgs } from './parser.ts';
 

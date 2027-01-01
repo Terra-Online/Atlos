@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { distance } from '3d-data-builder/ganglia/model/placement';
 
 import type { Environment } from '#@/bench/experiment.ts';
 import { save } from '#@/bench/io.ts';
@@ -185,7 +185,7 @@ export async function inspect(
     for (const output of outputs) {
       if (!['.html', '.png'].includes(extname(output))) throw new Error('Choose .html or .png');
       await promisify(execFile)(process.execPath, [
-        fileURLToPath(import.meta.resolve('@opendfieldmap/ganglia-data/inspect')),
+        fileURLToPath(import.meta.resolve('3d-data-builder/ganglia/inspect')),
         '--result',
         input,
         '--annotations',

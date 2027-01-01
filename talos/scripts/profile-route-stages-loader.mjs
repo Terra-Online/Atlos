@@ -34,6 +34,8 @@ const ganglia = {
     'candidate-planner.ts': ['createCandidatePlanner', 'plan'],
 };
 const extractor = {
+    'ground.ts': ['openGround'],
+    'window.ts': ['openCollision', 'selectWindow', 'read'],
     'commands/player-route.ts': ['run'],
     'commands/player-ground.ts': ['run'],
     'game/collision-inputs.ts': ['collectCollisionInputs', 'collisionChunkFiles', 'readColliderGeometry', 'meshGeometry'],
@@ -62,12 +64,19 @@ const decoders = new Set([
     'readConvexMesh', 'readCollisionHeightfield',
 ]);
 const ioModules = new Set([
-    'commands/player-ground.ts', 'commands/player-route.ts',
+    'window.ts', 'commands/player-ground.ts', 'commands/player-route.ts',
     'game/ground-tile-cache.ts', 'route-cache.ts',
 ]);
 
 function selection(path) {
-    const sdk = path.match(/\/(?:@opendfieldmap|packages)\/ganglia(?:-data)?\/src\/(?:v1\/)?(?:model\/|geo\/|reach\/|motion\/|search\/|resource\/|route\/)?([^/]+)$/);
+    // Keep the profiler labels common to built-in and explicit external extractors.
+    path = path.replace('/packages/3d-data-builder/src/physics/', '/packages/extractor/src/')
+        .replace('/packages/3d-data-builder/src/ganglia/', '/packages/ganglia/src/')
+        .replace('/packages/3d-data-builder/src/formats/', '/packages/formats/src/')
+        .replace('/packages/3d-data-builder/src/game/', '/packages/extractor/src/game/')
+        .replace('/packages/3d-data-builder/src/install/world-index.ts', '/packages/extractor/src/game/world/world-index.ts')
+        .replace('/packages/3d-data-builder/src/install/assets/', '/packages/extractor/src/game/assets/');
+    const sdk = path.match(/\/(?:@opendfieldmap|packages)\/ganglia(?:-data)?\/src\/(?:v1\/)?(?:model\/|terrain\/|geo\/|reach\/|motion\/|search\/|resource\/|route\/)?([^/]+)$/);
     if (sdk && ganglia[sdk[1]]) return { module: `ganglia/${sdk[1]}`, names: new Set(ganglia[sdk[1]]) };
     const source = path.match(/\/(?:packages\/(?:extractor|game-data)\/src|apps\/noclip\/packer\/src|packages\/ganglia-data\/src\/extractor)\/(.+)$/);
     if (source && extractor[source[1]]) return { module: `extractor/${source[1]}`,

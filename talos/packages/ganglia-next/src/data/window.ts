@@ -1,7 +1,7 @@
-import { physicalTileSpan as defaultSpan } from '@opendfieldmap/ganglia-data/model/coverage';
-import { shifted, vector } from '@opendfieldmap/ganglia-data/model/placement';
-import { supportBounds } from '@opendfieldmap/ganglia-data/model/supports';
-import { gridTiles, tileKey, type Tile, type Bounds } from '@opendfieldmap/ganglia-data/scene-pack';
+import { physicalTileSpan as defaultSpan } from '3d-data-builder/ganglia/model/coverage';
+import { shifted, vector } from '3d-data-builder/ganglia/model/placement';
+import { supportBounds } from '3d-data-builder/ganglia/model/supports';
+import { gridTiles, tileKey, type Tile, type Bounds } from '3d-data-builder/ganglia/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
 import type { Request, Vec3 } from '#@/src/kernel/types.ts';

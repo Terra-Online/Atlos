@@ -1,6 +1,6 @@
 import { BlobKind } from '@endfield/noclip-format/blobs';
 
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { AuditSubArgs } from './parser.ts';
 import { packageDirsOf } from './shared.ts';

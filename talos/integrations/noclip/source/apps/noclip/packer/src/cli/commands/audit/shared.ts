@@ -2,13 +2,13 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { pickFields } from '@endfield/cli/query';
-import { compareStrings } from '@endfield/install/util/compare';
-import { ignoreMissing } from '@endfield/install/util/errors';
+import { pickFields } from '3d-data-builder/cli/query';
+import { compareStrings } from '3d-data-builder/install/util/compare';
+import { ignoreMissing } from '3d-data-builder/install/util/errors';
 
-import { DEBUG_DIR } from '../../../pipeline/debug.ts';
-import { DEFAULT_OUT } from '../../../pipeline/output-dir.ts';
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { DEBUG_DIR } from '3d-data-builder/packer/pipeline/debug';
+import { DEFAULT_OUT } from '3d-data-builder/packer/pipeline/output-dir';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 /** reads a JSON file or returns `null` if it does not exist */
 export const readOptionalJson = async <T>(path: string): Promise<T | null> => {

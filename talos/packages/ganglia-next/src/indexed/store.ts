@@ -4,7 +4,7 @@ import { isDeepStrictEqual, promisify } from 'node:util';
 import { zstdCompressSync, zstdDecompress } from 'node:zlib';
 
 import '#@/src/indexed/native.ts';
-import { sha256, tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { sha256, tileKey, type Tile } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import type { World } from '#@/src/data/world.ts';

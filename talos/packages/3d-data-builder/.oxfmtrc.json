@@ -12,5 +12,17 @@
   "singleAttributePerLine": true,
   "sortImports": true,
   "sortPackageJson": true,
-  "ignorePatterns": [".local/**", "**/target/**", "dist/**", "docs/**", "**/*.md"]
+  "ignorePatterns": [
+    ".local/**",
+    "**/target/**",
+    "dist/**",
+    "docs/**",
+    "**/*.md",
+    "src/cli/**",
+    "src/game/**",
+    "src/formats/**",
+    "src/install/**",
+    "src/packer/**",
+    "src/world/delivery/**"
+  ]
 }

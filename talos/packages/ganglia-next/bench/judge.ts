@@ -1,5 +1,5 @@
-import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
-import { tileKey } from '@opendfieldmap/ganglia-data/scene-pack';
+import { MissingBlock } from '3d-data-builder/ganglia/loader';
+import { tileKey } from '3d-data-builder/ganglia/scene-pack';
 
 import { message } from '#@/bench/ipc.ts';
 import type { Trial } from '#@/bench/runner.ts';

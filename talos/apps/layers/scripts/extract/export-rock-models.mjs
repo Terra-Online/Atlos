@@ -1,11 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Matrix3, Matrix4, Vector3 } from 'three';
-import { withContext } from '@endfield/install/context';
-import { loadMesh } from '@endfield/install/assets/asset-decode';
-import { PrefabRoots } from '@endfield/noclip-packer/game/prefabs/prefab-root';
-import { readPrefabRenderers } from '@endfield/game-data/game/prefabs/prefab';
-import { MeshTopology } from '@endfield/formats/unity/mesh';
+import { withContext } from '3d-data-builder/install/context';
+import { loadMesh } from '3d-data-builder/install/assets/asset-decode';
+import { PrefabRoots } from '3d-data-builder/packer/game/prefabs/prefab-root';
+import { readPrefabRenderers } from '3d-data-builder/game/prefabs/prefab';
+import { MeshTopology } from '3d-data-builder/formats/unity/mesh';
 import { layersDataFile, requireLayersPath } from '../config/local-sources.mjs';
 
 const config = requireLayersPath('gameConfig', { cli: process.argv[2] });

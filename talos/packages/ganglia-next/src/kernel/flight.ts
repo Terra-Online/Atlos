@@ -1,12 +1,12 @@
-import type { JumpModel } from '@opendfieldmap/ganglia-data';
+import type { JumpModel } from '3d-data-builder/ganglia';
 import {
   findGoalHit,
   jumpConnection,
   jumpDuration,
   runOffConnection,
-} from '@opendfieldmap/ganglia-data/model';
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
-import type { DeviceFacts } from '@opendfieldmap/ganglia-data/physical';
+} from '3d-data-builder/ganglia/model';
+import { distance } from '3d-data-builder/ganglia/model/placement';
+import type { DeviceFacts } from '3d-data-builder/ganglia/physical';
 
 import { Failure, reject } from '#@/src/kernel/failure.ts';
 import type { Terrain } from '#@/src/kernel/ground.ts';

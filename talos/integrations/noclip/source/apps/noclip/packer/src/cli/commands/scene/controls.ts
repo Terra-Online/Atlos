@@ -1,17 +1,17 @@
-import { type Context, withContext } from '@endfield/install/context';
+import { type Context, withContext } from '3d-data-builder/install/context';
 import { ruleText } from '@endfield/noclip-format/conditions';
 
 import { mapDefined } from '@mary-ext/array-fns';
 
-import { GameState } from '@endfield/game-data/game/state/game-state';
+import { GameState } from '3d-data-builder/game/state/game-state';
 import {
 	defaultSceneStates,
 	loadMapVariables,
 	loadSceneStates,
 	sceneStateControl,
-} from '@endfield/game-data/game/state/scene-conditions';
-import { loadSceneryVariants } from '@endfield/game-data/game/state/scenery-variants';
-import { loadUpgradeLinks } from '../../../game/state/settlement-upgrades.ts';
+} from '3d-data-builder/game/state/scene-conditions';
+import { loadSceneryVariants } from '3d-data-builder/game/state/scenery-variants';
+import { loadUpgradeLinks } from '3d-data-builder/packer/game/state/settlement-upgrades';
 
 import type { SceneSubArgs } from './parser.ts';
 

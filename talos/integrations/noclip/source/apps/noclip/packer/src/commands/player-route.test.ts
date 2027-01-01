@@ -9,13 +9,13 @@ import { deserialize } from 'node:v8';
 
 import type { Wall } from '@opendfieldmap/ganglia';
 
-import type { FollowingSupport } from '@opendfieldmap/ganglia-data/extractor/game/following-supports';
-import { sweepSupports, type SweptSupport } from '@opendfieldmap/ganglia-data/extractor/game/swept-supports';
+import type { FollowingSupport } from '3d-data-builder/physics/game/following-supports';
+import { sweepSupports, type SweptSupport } from '3d-data-builder/physics/game/swept-supports';
 import { createRouteCache } from '../route-cache.ts';
 
 import { run } from './player-route.ts';
 import { preparePhysicalRoute } from '../game/physical-input.ts';
-import { encodeCollision } from '@opendfieldmap/ganglia-data/extractor/commands/player-ground';
+import { encodeCollision } from '3d-data-builder/physics/commands/player-ground';
 
 const source = { buildGuid: 'build', contentHash: 'content' };
 const profile = { radius: 0.25, height: 1 };

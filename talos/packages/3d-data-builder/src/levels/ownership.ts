@@ -1,5 +1,8 @@
-import type { MemoryPackObject, MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
-import { GameState, type GameCondition } from '@endfield/game-data/game/state/game-state';
+import type {
+  MemoryPackObject,
+  MemoryPackValue,
+} from '3d-data-builder/formats/endfield/memory-pack';
+import { GameState, type GameCondition } from '3d-data-builder/game/state/game-state';
 
 import { node, list, text, isVector } from './facts.ts';
 import type { Source } from './source.ts';

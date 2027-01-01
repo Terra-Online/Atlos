@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, isDeepStrictEqual } from 'node:util';
 
-import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+import { sourceRoot } from '3d-data-builder/ganglia/unmanaged';
 
 import { loadAdapter } from '#@/bench/adapter.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';

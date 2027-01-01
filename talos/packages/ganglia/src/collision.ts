@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/collision';
+export * from '3d-data-builder/ganglia/collision';

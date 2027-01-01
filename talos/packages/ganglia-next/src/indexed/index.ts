@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
+import { sha256 } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { buildRoutes, readRoutes, withRoutes } from '#@/src/indexed/collection.ts';

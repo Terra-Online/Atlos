@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/model/circular-support';
+export * from '3d-data-builder/ganglia/model/circular-support';

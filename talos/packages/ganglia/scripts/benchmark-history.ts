@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+import { sourceRoot } from '3d-data-builder/ganglia/unmanaged';
 
 import { compareQuality, qualityGate } from '#@/bench/quality.ts';
 import { cases, preparation } from '#@/bench/scenes/map02.ts';

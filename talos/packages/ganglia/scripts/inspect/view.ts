@@ -1,1 +1,1 @@
-import '@opendfieldmap/ganglia-data/inspect';
+import '3d-data-builder/ganglia/inspect';

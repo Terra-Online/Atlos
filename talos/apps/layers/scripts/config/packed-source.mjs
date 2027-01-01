@@ -10,7 +10,7 @@ const root = optionalLayersPath('extractor', { fallback: sourceRoot });
 const legacy = resolve(root) !== sourceRoot;
 const extractor = legacy ? createRequire(join(root, 'packages/extractor/package.json')) : undefined;
 const load = (entry, external = entry) => extractor ? import(pathToFileURL(extractor.resolve(external))) : import(entry);
-export const { PackedPackage } = await load('@endfield/noclip-packer/pipeline/read-package', './src/pack/read-package.ts');
+export const { PackedPackage } = await load('3d-data-builder/packer/pipeline/read-package', './src/pack/read-package.ts');
 export const { DrawRole, SPIN_FLOATS } = await load('@endfield/noclip-format/instances', '@endfield-noclip/package-format/instances');
 export const { decodeGeometryBlob, GEOMETRY_VERTEX_FORMATS, GeometryFlags, GeometryStreamFlags,
     GeometryVertexFormat, VertexAttribute } = await load('@endfield/noclip-format/geometry', '@endfield-noclip/package-format/geometry');

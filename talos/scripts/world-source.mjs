@@ -38,11 +38,11 @@ export const rendererIdentity = () => sourceDigest(root, [
     'src/services', 'src/component', 'src/store', 'src/platform', 'src/styles', 'src/lib', 'src/locale',
     'src/data/map', 'src/data/marker', 'src/data/files.json', 'src/data/types.json',
     'src/assets/images', 'src/assets/logos', 'public/favicon.svg',
-    'packages/ganglia/src', 'packages/ganglia-data/src/model', 'packages/ganglia-data/src/movement.ts',
+    'packages/ganglia/src', 'packages/3d-data-builder/src/ganglia/model', 'packages/3d-data-builder/src/ganglia/movement.ts',
     'apps/ganglia-server/src/client.ts', 'apps/ganglia-server/src/protocol.ts',
     'apps/world/src', 'apps/world/public', 'apps/world/package.json', 'apps/world/index.html',
     'apps/world/tsconfig.json', 'apps/world/scene-resources.ts', 'apps/world/vite.config.ts', 'apps/world/shader-programs.ts', 'apps/world/bake-watermark.ts',
-    'scripts/world.mjs', 'scripts/world-cdn.mjs', 'packages/world-data/src/delivery', 'scripts/world-overviews.json',
+    'scripts/world.mjs', 'scripts/world-cdn.mjs', 'packages/3d-data-builder/src/world/delivery', 'scripts/world-overviews.json',
     'scripts/fonts/vite-plugin.mjs', 'scripts/fonts/requirements.mjs', 'scripts/fonts/catalog-data.mjs',
     'scripts/fonts/catalog.mjs', 'scripts/fonts/generate.py', 'scripts/fonts/layout-v1.json',
     'scripts/release-artifact.mjs', 'scripts/release-channel.js', 'scripts/lib/bundle-report.mjs',
@@ -50,8 +50,7 @@ export const rendererIdentity = () => sourceDigest(root, [
 ]);
 
 export const routeIdentity = () => sourceDigest(root, [
-    protocol, source + '/apps/noclip/packer/src', source + '/packages',
-    'packages/ganglia-data/src', 'packages/ganglia/src',
+    protocol, source + '/apps/noclip/packer/src', 'packages/3d-data-builder/src', 'packages/ganglia/src',
     'apps/world/physical-route-builder.ts', 'apps/world/physical-task.ts',
     'apps/world/solver-worker.ts', 'pnpm-lock.yaml',
 ]);

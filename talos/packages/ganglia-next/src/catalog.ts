@@ -1,5 +1,5 @@
-import type { Catalog } from '@opendfieldmap/ganglia-data/catalog';
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import type { Catalog } from '3d-data-builder/ganglia/catalog';
+import { distance } from '3d-data-builder/ganglia/model/placement';
 
 import type { GroundArrival } from '#@/src/kernel/types.ts';
 export {
@@ -9,7 +9,7 @@ export {
   validateArrivals,
   arrivalCatalog,
   type Catalog,
-} from '@opendfieldmap/ganglia-data/catalog';
+} from '3d-data-builder/ganglia/catalog';
 type Anchor = Pick<
   Catalog['anchors'][number],
   'id' | 'position' | 'kind' | 'groundRange' | 'requiresGroundProjection'

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
-import { interaction } from '@opendfieldmap/ganglia-data/catalog';
-import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
+import { interaction } from '3d-data-builder/ganglia/catalog';
+import { sha256 } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { collectionQuery, collectionStart } from '#@/src/catalog.ts';

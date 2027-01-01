@@ -1,7 +1,7 @@
 import { availableParallelism } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 
-import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { tileKey, type Tile } from '3d-data-builder/ganglia/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
 import { catalogRequest, sameProjection } from '#@/src/indexed/collection.ts';

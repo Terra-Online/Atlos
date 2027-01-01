@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { corners } from '@opendfieldmap/ganglia-data/model/placement';
+import { corners } from '3d-data-builder/ganglia/model/placement';
 
 import { prepareTypeScript, type PhysicalInput, type Vec3 } from '#@/src/kernel/index.ts';
 import { prepareMotion, prepareWindows } from '#@/src/kernel/native.ts';

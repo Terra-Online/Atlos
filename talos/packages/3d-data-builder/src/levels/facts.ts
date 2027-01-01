@@ -1,5 +1,9 @@
-import { readLevelSplines } from '@endfield/formats/endfield/level-splines';
-import { isMemoryPackObject, type MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
+import { readLevelSplines } from '3d-data-builder/formats/endfield/level-splines';
+import {
+  isMemoryPackObject,
+  type MemoryPackValue,
+} from '3d-data-builder/formats/endfield/memory-pack';
+import { waterRows } from '3d-data-builder/game/water/water-volumes';
 
 export function isVector(value: unknown): value is [number, number, number] {
   return (
@@ -48,6 +52,28 @@ export function facts(value: MemoryPackValue) {
       }
     },
     splines: () => (curves ??= readLevelSplines(node(value))),
+    water(level: string, tag: number, path: string) {
+      return waterRows(value, level, tag, path);
+    },
+    devices() {
+      if (
+        !isMemoryPackObject(value) ||
+        !Array.isArray(value.interactives) ||
+        !Array.isArray(value.autoSpawnedInteractives)
+      )
+        throw Error('invalid level interactives');
+      return { rows: value.interactives, spawned: value.autoSpawnedInteractives };
+    },
+    barriers() {
+      if (!isMemoryPackObject(value) || !Array.isArray(value.airWalls))
+        throw Error('invalid level walls');
+      return {
+        walls: value.airWalls,
+        briefs: list(value.levelScriptBriefDataDict),
+        interactives: list(value.interactives),
+        source: value,
+      };
+    },
     *regions() {
       if (!isMemoryPackObject(value) || !Array.isArray(value.factoryRegions))
         throw Error('invalid factory regions');

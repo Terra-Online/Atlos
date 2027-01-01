@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { createCollisionWorld } from '@opendfieldmap/ganglia-data/model/collision';
-import { createCoverage, physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
-import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { createCollisionWorld } from '3d-data-builder/ganglia/model/collision';
+import { createCoverage, physicalTileSpan } from '3d-data-builder/ganglia/model/coverage';
+import { sha256, tileKey, type Bounds, type Tile } from '3d-data-builder/ganglia/scene-pack';
 
 import type { World } from '#@/src/data/world.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';

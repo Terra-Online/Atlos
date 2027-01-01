@@ -2,19 +2,19 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { withContext } from '@endfield/install/context';
-import { compareNumbers, compareStrings } from '@endfield/install/util/compare';
-import { ignoreMissing } from '@endfield/install/util/errors';
+import { withContext } from '3d-data-builder/install/context';
+import { compareNumbers, compareStrings } from '3d-data-builder/install/util/compare';
+import { ignoreMissing } from '3d-data-builder/install/util/errors';
 import { CORE_ARCHIVE } from '@endfield/noclip-format/manifest';
 import type { Rect } from '@endfield/noclip-format/values';
 
 import { definite, mapDefined } from '@mary-ext/array-fns';
 
-import { DEFAULT_OUT } from '../../../pipeline/output-dir.ts';
-import { packScene } from '../../../pipeline/pack.ts';
-import { PackedPackage } from '../../../pipeline/read-package.ts';
-import type { PackReport } from '../../../pipeline/report.ts';
-import { PackSession } from '../../../pipeline/session.ts';
+import { DEFAULT_OUT } from '3d-data-builder/packer/pipeline/output-dir';
+import { packScene } from '3d-data-builder/packer/pipeline/pack';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
+import type { PackReport } from '3d-data-builder/packer/pipeline/report';
+import { PackSession } from '3d-data-builder/packer/pipeline/session';
 
 import type { PackArgs } from './parser.ts';
 

@@ -1,4 +1,4 @@
-import { ciRegExp, pickOption, repeatableCsvOption, vec3, whereOption } from '@endfield/cli/parsers';
+import { ciRegExp, pickOption, repeatableCsvOption, vec3, whereOption } from '3d-data-builder/cli/parsers';
 
 import { merge, object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';

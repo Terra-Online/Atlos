@@ -4,7 +4,7 @@ import { link, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
-import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
+import { sha256 } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { collectionStart } from '#@/src/catalog.ts';

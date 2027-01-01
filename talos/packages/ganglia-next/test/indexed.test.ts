@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import type { Surface } from '@opendfieldmap/ganglia-data';
+import type { Surface } from '3d-data-builder/ganglia';
 
 import { buildRoutes, readRoutes, withRoutes } from '#@/src/indexed/collection.ts';
 import { buildGuide, readGuide } from '#@/src/indexed/guide.ts';

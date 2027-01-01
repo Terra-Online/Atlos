@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
+import { extractorFile } from '3d-data-builder/ganglia/unmanaged';
 import { physicalTileSpan } from '@opendfieldmap/ganglia/solver/host';
 
 import type { RegionBuildRequest } from '#@/bench/scene-data.ts';

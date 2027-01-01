@@ -1,6 +1,7 @@
-import type { LevelConfig } from '@endfield/formats/endfield/level-config';
-import type { Context } from '@endfield/install/context';
-import { VfsGroup } from '@endfield/install/vfs';
+import { readInteractiveTable } from '3d-data-builder/formats/endfield/interactive-model';
+import type { LevelConfig } from '3d-data-builder/formats/endfield/level-config';
+import type { Context } from '3d-data-builder/install/context';
+import { VfsGroup } from '3d-data-builder/install/vfs';
 
 import { facts, type Facts } from './facts.ts';
 
@@ -19,6 +20,26 @@ export async function source(ctx: Context) {
     if (!file) throw Error(missing);
     return file.readVerified();
   };
+  async function loadTemplates() {
+    const pool = await ctx.world.stringPool();
+    const table = readInteractiveTable(
+      await read('Data/Json/Interactive/InteractiveTable.json'),
+      (id) => pool.get(id),
+    );
+    const cache = new Map<string, Promise<ReturnType<typeof reader.decode>>>();
+    return {
+      path(key: string) {
+        const id = table.templates.get(key);
+        return id === undefined ? undefined : table.templatePaths.get(id);
+      },
+      load(path: string) {
+        return cache.getOrInsertComputed(path, async () =>
+          reader.decode(await read(path), 'Beyond_Gameplay_InteractiveTemplateDataForMemoryPack'),
+        );
+      },
+    };
+  }
+  let templates: ReturnType<typeof loadTemplates> | undefined;
   function watch(path: string, visit: Visit) {
     visits.getOrInsertComputed(path, () => []).push(visit);
   }
@@ -30,7 +51,7 @@ export async function source(ctx: Context) {
     sceneFor,
     read,
     reader,
-    strings: () => ctx.world.stringPool(),
+    templates: () => (templates ??= loadTemplates()),
     async directory(
       scenes: readonly string[],
       visit: (level: string, path: string, file: Facts) => void,
@@ -70,6 +91,7 @@ export async function source(ctx: Context) {
           reader.decode(await read(path), 'Beyond_Gameplay_LevelDataForMemoryPack'),
         );
         for (const consume of consumers) await consume(file);
+        visits.delete(path);
       }
     },
   };

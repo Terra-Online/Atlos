@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
+import { extractorFile } from '3d-data-builder/ganglia/unmanaged';
 
 import { loadScene, type GameAdapter } from '#@/bench/adapters/ganglia-v1/scene.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';

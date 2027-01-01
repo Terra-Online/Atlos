@@ -11,12 +11,8 @@
     "dial:prepare": "node scripts/dial/prepare-dial.mjs"
   },
   "dependencies": {
-    "@endfield/cli": "workspace:*",
-    "@endfield/formats": "workspace:*",
-    "@endfield/game-data": "workspace:*",
-    "@endfield/install": "workspace:*",
+    "3d-data-builder": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
-    "@endfield/noclip-packer": "workspace:*",
     "meshoptimizer": "1.3.0",
     "three": "^0.187.0",
     "three-mesh-bvh": "0.9.18"
