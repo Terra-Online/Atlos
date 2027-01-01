@@ -4,7 +4,6 @@ import type {
   TileBuildResult,
 } from '3d-data-builder/ganglia/build';
 import type { CollisionGeometry, Vec3, Surface, Portal } from '3d-data-builder/ganglia/geometry';
-import { createBoundsIndex } from '3d-data-builder/ganglia/model/bounds';
 import { clipSurface, tolerance } from '3d-data-builder/ganglia/terrain/clip-surface';
 import { buildSupportField } from '3d-data-builder/ganglia/terrain/support-field';
 import {
@@ -589,13 +588,29 @@ export function groundPatches(geometry: CollisionGeometry, options: TileBuildOpt
       z,
       padded,
       vertices,
-      min: [padded.min[0], 0, padded.min[1]],
-      max: [padded.max[0], 0, padded.max[1]],
+      min: padded.min[0],
+      max: padded.max[0],
     };
   });
-  // Assign each input triangle to its inclusive padded tile bounds once. Input
-  // order within a tile remains unchanged, including boundary-only contacts.
-  const queryTiles = createBoundsIndex(patches);
+  // Tiles are in Z/X order, even for sparse selections. Equal padding makes
+  // both ends of each interval monotone. Search the padded edges themselves
+  // so a triangle touching a grid line reaches both tiles without rounding.
+  const rows: { z: number; min: number; max: number; tiles: typeof patches }[] = [];
+  for (const tile of patches) {
+    const row = rows.at(-1);
+    if (row?.z === tile.z) row.tiles.push(tile);
+    else rows.push({ z: tile.z, min: tile.padded.min[1], max: tile.padded.max[1], tiles: [tile] });
+  }
+  const firstTouching = (spans: readonly { max: number }[], value: number) => {
+    let lo = 0,
+      hi = spans.length;
+    while (lo < hi) {
+      const middle = (lo + hi) >>> 1;
+      if (spans[middle].max < value) lo = middle + 1;
+      else hi = middle;
+    }
+    return lo;
+  };
   const { positions, indices } = geometry;
   const extent = {
     min: [minX * size - padding, minZ * size - padding],
@@ -618,18 +633,22 @@ export function groundPatches(geometry: CollisionGeometry, options: TileBuildOpt
       far < extent.min[1]
     )
       continue;
-    for (const tile of queryTiles({ min: [left, 0, near], max: [right, 0, far] })) {
-      tile.vertices.push(
-        positions[a],
-        positions[a + 1],
-        positions[a + 2],
-        positions[b],
-        positions[b + 1],
-        positions[b + 2],
-        positions[c],
-        positions[c + 1],
-        positions[c + 2],
-      );
+    for (let z = firstTouching(rows, near); z < rows.length && rows[z].min <= far; z++) {
+      const { tiles } = rows[z];
+      for (let x = firstTouching(tiles, left); x < tiles.length && tiles[x].min <= right; x++) {
+        const tile = tiles[x];
+        tile.vertices.push(
+          positions[a],
+          positions[a + 1],
+          positions[a + 2],
+          positions[b],
+          positions[b + 1],
+          positions[b + 2],
+          positions[c],
+          positions[c + 1],
+          positions[c + 2],
+        );
+      }
     }
   }
   return patches.map(({ x, z, padded, vertices }) => ({
