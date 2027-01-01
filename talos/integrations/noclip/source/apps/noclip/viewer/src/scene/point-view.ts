@@ -67,6 +67,12 @@ export type Triangle = [Vec3, Vec3, Vec3] & {
 	/** Only retained when the offline bake ranks first-view downloads. */
 	source?: PointDraw;
 };
+/** Borrowed triangle storage for sequential, offline visibility queries. */
+export interface PointScratch {
+	vertices: Vec3[];
+	triangles: Triangle[];
+}
+
 const cross = (a: Vec3, b: Vec3): Vec3 => [
 	a[1] * b[2] - a[2] * b[1],
 	a[2] * b[0] - a[0] * b[2],
@@ -374,7 +380,8 @@ export const pointPose = (
  * @param target authored point
  * @param shown visibility groups under the selected progression
  * @param signal cancels stale point requests
- * @param options search radius and optional offline draw collection
+ * @param options search radius and optional offline draw collection. Reusing scratch invalidates
+ *   the returned mesh on the next query.
  * @returns opaque detail triangles near the point, independent of what happens to be on screen
  */
 export const pointTriangles = async (
@@ -383,7 +390,12 @@ export const pointTriangles = async (
 	target: Vec3,
 	shown: readonly boolean[],
 	signal: AbortSignal,
-	options?: { radius: number; sources?: boolean; onTarget?: (draw: PointDraw) => void },
+	options?: {
+		radius: number;
+		sources?: boolean;
+		onTarget?: (draw: PointDraw) => void;
+		scratch?: PointScratch;
+	},
 ): Promise<Triangle[]> => {
 	const radius = options?.radius ?? 16;
 	let scene = sceneCache.get(pkg);
@@ -438,7 +450,9 @@ export const pointTriangles = async (
 	}
 	const blocks = new Map<number, Promise<DecodedInstances>>(),
 		meshes = new Map<number, Promise<DecodedGeometry>>();
-	const triangles: Triangle[] = [];
+	const scratch = options?.scratch;
+	let vertexCount = 0, count = 0;
+	const triangles: Triangle[] = scratch?.triangles ?? [];
 	for (const ref of refs) {
 		if (!shown[ref.group] || !nearby.has(ref.blob)) {
 			continue;
@@ -572,11 +586,10 @@ export const pointTriangles = async (
 						const x = offset[0] + (vertices[index * 4] / positionDivisor) * scale[0];
 						const y = offset[1] + (vertices[index * 4 + 1] / positionDivisor) * scale[1];
 						const z = offset[2] + (vertices[index * 4 + 2] / positionDivisor) * scale[2];
-						const position: Vec3 = [
-							block.origin[0] + (rows[at] * x + rows[at + 1] * y + rows[at + 2] * z) + rows[at + 3],
-							block.origin[1] + (rows[at + 4] * x + rows[at + 5] * y + rows[at + 6] * z) + rows[at + 7],
-							block.origin[2] + (rows[at + 8] * x + rows[at + 9] * y + rows[at + 10] * z) + rows[at + 11],
-						];
+						const position: Vec3 = scratch ? (scratch.vertices[vertexCount++] ??= [0, 0, 0]) : [0, 0, 0];
+						position[0] = block.origin[0] + (rows[at] * x + rows[at + 1] * y + rows[at + 2] * z) + rows[at + 3];
+						position[1] = block.origin[1] + (rows[at + 4] * x + rows[at + 5] * y + rows[at + 6] * z) + rows[at + 7];
+						position[2] = block.origin[2] + (rows[at + 8] * x + rows[at + 9] * y + rows[at + 10] * z) + rows[at + 11];
 						transformed[index] = position;
 						return position;
 					};
@@ -597,18 +610,29 @@ export const pointTriangles = async (
 						) {
 							continue;
 						}
-						const tri: Triangle = [a, b, c];
+						let tri = triangles[count];
+						if (tri) {
+							tri[0] = a;
+							tri[1] = b;
+							tri[2] = c;
+						} else {
+							tri = [a, b, c];
+							triangles[count] = tri;
+						}
+						count++;
 						tri.group = ref.group;
 						if (source) {
 							tri.source = source;
+						} else if (tri.source) {
+							delete tri.source;
 						}
-						triangles.push(tri);
 					}
 				}
 			}
 		}
 	}
 	signal.throwIfAborted();
+	triangles.length = count;
 	return triangles;
 };
 

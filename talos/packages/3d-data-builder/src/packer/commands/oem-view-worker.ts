@@ -1,4 +1,4 @@
-import { buildTileTree, openViewerPackage, pointPreview } from '@endfield/noclip-viewer/offline';
+import { buildTileTree, openViewerPackage, pointPreview, type PointScratch } from '@endfield/noclip-viewer/offline';
 import { workerData } from 'node:worker_threads';
 
 import { companionStates, type Companion, type Point, type PointView } from '@endfield/noclip-format/oem';
@@ -38,6 +38,9 @@ if (pkg.manifest.generation !== data.generation || pkg.manifest.scene.id !== dat
 const decoder = offlineDecoder(pkg);
 const focus = data.preview ? firstViewBlobs(pkg) : undefined;
 const tree = buildTileTree(pkg.manifest, pkg.tree);
+// The worker accepts one frame at a time. Nothing in a returned pose
+// retains the temporary mesh used for occlusion and first-view scoring.
+const scratch: PointScratch = { vertices: [], triangles: [] };
 const terrain = pkg.manifest.terrain;
 const partitions = new Map<string, ReturnType<typeof companionStates>>();
 
@@ -69,6 +72,6 @@ serve<Frame, Pose>(async ({ subregion, position, level, picks, heights, arrival 
 	};
 	return pointPreview(
 		pkg, decoder, position, states, level, picks, heightAt,
-		new AbortController().signal, arrival ? arrivalFraming(arrival) : undefined, focus,
+		new AbortController().signal, arrival ? arrivalFraming(arrival) : undefined, focus, scratch,
 	);
 }, close);
