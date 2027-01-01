@@ -365,17 +365,21 @@ export async function writeCatalog(
 		partitions.getOrInsertComputed(subregion, () => []).push({ ...point, drivers, unknown: [...point.unknown] });
 	}
 	const payloads = new Map<string, Companion>();
+	const sceneStates = new Map<string, PackageManifest['states']>();
 	const presets = new Map<string, Point['presets']>();
 	for (const [subregion, points] of partitions) {
 		for (const p of points) {
 			if (p.source.kind === 'marker') continue;
-			const states = companionStates(cores.get(p.scene)!.states, { controls: extra, missions });
-			states.mainStory = mainStoryOrder(states.missions).map((id) =>
-				states.missions.findIndex((mission) => mission.id === id),
-			);
 			const key = `${p.scene}:${JSON.stringify(p.condition)}`;
 			let choices = presets.get(key);
 			if (!choices) {
+				const states = sceneStates.getOrInsertComputed(p.scene, (scene) => {
+					const merged = companionStates(cores.get(scene)!.states, { controls: extra, missions });
+					merged.mainStory = mainStoryOrder(merged.missions).map((id) =>
+						merged.missions.findIndex((mission) => mission.id === id),
+					);
+					return merged;
+				});
 				choices = pointPresets(states, p.condition);
 				presets.set(key, choices);
 			}

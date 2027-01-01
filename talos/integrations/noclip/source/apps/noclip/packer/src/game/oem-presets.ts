@@ -1,10 +1,5 @@
 import { conditionVisible, resolveSceneValues } from '@endfield/noclip-format/conditions';
-import {
-	pointPicks,
-	pointValues,
-	type PointCondition,
-	type Preset,
-} from '@endfield/noclip-format/oem';
+import type { PointCondition, Preset } from '@endfield/noclip-format/oem';
 import type { StatesInfo } from '@endfield/noclip-format/states';
 import { storyPointPicks, storyPoints } from '@endfield/noclip-format/story';
 
@@ -17,22 +12,23 @@ import { storyPointPicks, storyPoints } from '@endfield/noclip-format/story';
  * @returns defaults and satisfying story points ordered by number of changed control values
  */
 export const pointPresets = (states: StatesInfo, condition: PointCondition | null): Preset[] => {
-	const defaults = pointValues(states.controls, resolveSceneValues(states, new Map()));
-	const satisfied = (picks: Record<string, number>): boolean =>
-		condition === null ||
-		conditionVisible(
-			condition,
-			pointValues(states.controls, resolveSceneValues(states, pointPicks(states.controls, picks))),
-		);
-	const result: Preset[] = [{ id: 'default', label: 'Viewer defaults', picks: {}, satisfies: satisfied({}) }];
-	if (condition === null) {
+	// Resolve wire IDs once per condition. A missing control stays at -1, so its requirement fails closed.
+	const indexed = condition && {
+		alternatives: condition.alternatives.map((alt) =>
+			alt.map(({ control, mask }) => ({ control: states.controls.findIndex((c) => c.id === control), mask })),
+		),
+	};
+	const defaults = resolveSceneValues(states, new Map());
+	const satisfies = indexed === null || conditionVisible(indexed, defaults);
+	const result: Preset[] = [{ id: 'default', label: 'Viewer defaults', picks: {}, satisfies }];
+	if (indexed === null) {
 		return result;
 	}
-	const required = new Set(condition.alternatives.flatMap((alt) => alt.map((r) => r.control)));
+	const required = new Set(indexed.alternatives.flatMap((alt) => alt.map((r) => r.control)));
 	const missions = [
 		...new Set(
 			states.controls
-				.filter((c) => required.has(c.id))
+				.filter((_, index) => required.has(index))
 				.flatMap((c) => {
 					const story = c.story;
 					return story === null ? [] : [story.mission];
@@ -43,14 +39,11 @@ export const pointPresets = (states: StatesInfo, condition: PointCondition | nul
 	const groups = missions
 		.map((id) => (main.includes(id) ? main : [id]))
 		.filter((ids, i, all) => all.findIndex((other) => other.join() === ids.join()) === i);
-	let candidates: { picks: Record<string, number>; labels: string[] }[] = [{ picks: {}, labels: [] }];
+	let candidates: { picks: Map<number, number>; labels: string[] }[] = [{ picks: new Map(), labels: [] }];
 	for (const ids of groups) {
 		const choices = storyPoints(states.controls, ids).map(({ point, mission, quests }) => ({
-			picks: Object.fromEntries(
-				[...storyPointPicks(states.controls, ids, point)].map(([index, v]) => [
-					states.controls[index].id,
-					v ?? defaults[states.controls[index].id],
-				]),
+			picks: [...storyPointPicks(states.controls, ids, point)].map(
+				([index, v]) => [index, v ?? defaults[index]] as const,
 			),
 			label:
 				point === null
@@ -59,7 +52,7 @@ export const pointPresets = (states: StatesInfo, condition: PointCondition | nul
 		}));
 		const next = candidates.flatMap((base) =>
 			choices.map((choice) => ({
-				picks: Object.assign({}, base.picks, choice.picks),
+				picks: new Map([...base.picks, ...choice.picks]),
 				labels: [...base.labels, choice.label],
 			})),
 		);
@@ -71,9 +64,13 @@ export const pointPresets = (states: StatesInfo, condition: PointCondition | nul
 	}
 	const seen = new Set<string>();
 	const valid = candidates
-		.filter(({ picks }) => satisfied(picks))
+		.filter(({ picks }) => conditionVisible(indexed, resolveSceneValues(states, picks)))
 		.map(({ picks, labels }) => ({
-			picks: Object.fromEntries(Object.entries(picks).filter(([id, v]) => v !== defaults[id])),
+			picks: Object.fromEntries(
+				[...picks]
+					.filter(([index, v]) => v !== defaults[index])
+					.map(([index, v]) => [states.controls[index].id, v]),
+			),
 			labels,
 		}))
 		.filter(({ picks }) => {
