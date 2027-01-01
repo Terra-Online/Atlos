@@ -122,8 +122,13 @@ const sameData = (a: unknown, b: unknown): boolean => {
 	);
 };
 
-const finiteVector = (value: readonly number[], length: number) =>
-	Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+const finiteVector = (value: readonly number[], length: number) => {
+	if (!Array.isArray(value) || value.length !== length) return false;
+	for (let i = 0; i < length; i++) {
+		if (!Number.isFinite(value[i])) return false;
+	}
+	return true;
+};
 const pose = (value: { position: Vec3; rotation: [number, number, number, number] }) => {
 	if (
 		!finiteVector(value.position, 3) ||
@@ -399,23 +404,24 @@ export const collisionGeometry = (
 				throw new Error('invalid collision mesh vertex');
 			}
 			const point = transformPoint(matrix, vertex);
-			if (!point.every(Number.isFinite)) {
-				throw new Error('nonfinite world collision vertex');
-			}
 			for (let axis = 0; axis < 3; axis++) {
-				min[axis] = Math.min(min[axis], point[axis]);
-				max[axis] = Math.max(max[axis], point[axis]);
+				const v = point[axis];
+				if (!Number.isFinite(v)) {
+					throw new Error('nonfinite world collision vertex');
+				}
+				min[axis] = Math.min(min[axis], v);
+				max[axis] = Math.max(max[axis], v);
 			}
-			positions.push(...point);
+			positions.push(point[0], point[1], point[2]);
 		}
+		const vertexCount = mesh.vertices.length;
+		const validIndex = (index: number) => Number.isInteger(index) && index >= 0 && index < vertexCount;
 		for (const triangle of mesh.triangles) {
-			if (
-				triangle.length !== 3 ||
-				triangle.some((index) => !Number.isInteger(index) || index < 0 || index >= mesh.vertices.length)
-			) {
+			const a = triangle[0], b = triangle[1], c = triangle[2];
+			if (triangle.length !== 3 || !validIndex(a) || !validIndex(b) || !validIndex(c)) {
 				throw new Error('invalid collision mesh triangle');
 			}
-			indices.push(base + triangle[0], base + triangle[flipped ? 2 : 1], base + triangle[flipped ? 1 : 2]);
+			indices.push(base + a, base + (flipped ? c : b), base + (flipped ? b : c));
 		}
 		const bounds = { min, max };
 		records.push({ ...record, first: firstTriangle, count: mesh.triangles.length, bounds });
