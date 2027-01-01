@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import type { Surface } from '@opendfieldmap/ganglia-data';
 
+import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
 import { prepareRegional } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { longActions } from '#@/src/indexed/world.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
 import type { Vec3, RouteQuery, Plan, Execution } from '#@/src/kernel/types.ts';
+import type { Conditions } from '#@/src/solver.ts';
 import { physical } from '#@/test/scene.ts';
 
 const goal: Vec3 = [3, 0.005, 2];
@@ -37,13 +39,14 @@ async function ask(
   solver: ReturnType<typeof prepareRegional>,
   query: RouteQuery,
   signal = new AbortController().signal,
+  conditions: Conditions = {},
 ) {
   const plans: Plan[] = [];
   const trajectories: Execution[] = [];
   const outcome = await solver.solve({
     query,
     signal,
-    conditions: {},
+    conditions,
     deadline: performance.now() + 5000,
     budgetMs: 5000,
     publish(plan, replay) {
@@ -281,4 +284,58 @@ test('a long launcher crossing the district boundary loads the full directed fli
     result.best?.actions.some((a) => a.mode === 'launch' && a.connection === 'launch/pad'),
     JSON.stringify(result),
   );
+});
+
+test('a prepared collection route is scoped to its physics, live starts and interaction', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'indexed-collection-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const world = { ...flat, span: 38.4, locomotion: physical.locomotion };
+  await buildIndex(dir, world);
+  const index = await openIndex(dir, world);
+  const regional = prepareRegional(world, index);
+  t.after(() => regional.clear());
+  const binding = index.manifest.binding;
+  await buildRoutes(dir, binding, world, regional);
+  const ready = await withRoutes(dir, binding, world, regional);
+  const fromBoth = { ...query, starts: starts.map((s) => ({ ...s, cost: 3 })) };
+  const cached = await ask(ready, fromBoth);
+  assert.equal(cached.diagnostics?.preparedRoute, true);
+  assert.equal(cached.best?.start, 'near');
+  assert.deepEqual(
+    cached.trajectories,
+    prepareMotion(physical).execute(cached.plans.map((plan) => ({ query: fromBoth, plan }))),
+  );
+  const subset = await ask(ready, { ...fromBoth, starts: fromBoth.starts.slice(0, 1) });
+  assert.equal(subset.diagnostics?.preparedRoute, true);
+  assert.deepEqual(subset.trajectories, cached.trajectories);
+  const bounded = await ask(ready, fromBoth, undefined, {
+    bounds: { min: [20, 20], max: [22, 22] },
+  });
+  assert.equal(bounded.reason, 'outside-coverage');
+  assert.equal(bounded.best, undefined);
+  const actual = await ask(ready, query);
+  assert.equal(actual.best?.start, 'far');
+  assert.notEqual(actual.diagnostics?.preparedRoute, true);
+  const locked = await ask(ready, {
+    ...query,
+    starts: [{ ...starts[0], state: 'locked' }, starts[1]],
+  });
+  assert.equal(locked.best?.start, 'far');
+  assert.notEqual(locked.diagnostics?.preparedRoute, true);
+  for (const modified of [
+    { ...fromBoth, initial: { velocity: [1, 0, 0] as Vec3 } },
+    { ...fromBoth, interaction: { radius: 0.35 } },
+    { ...fromBoth, starts: [...fromBoth.starts, fromBoth.starts[0]] },
+    { ...fromBoth, starts: [{ ...fromBoth.starts[0], groundRange: [0, 1] as [number, number] }] },
+    { ...fromBoth, starts: [{ ...fromBoth.starts[0], position: [1, 0.005, 2] as Vec3 }] },
+  ])
+    assert.notEqual((await ask(ready, modified)).diagnostics?.preparedRoute, true);
+  await assert.rejects(withRoutes(dir, 'other', world, regional), /binding/i);
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(ask(ready, fromBoth, cancelled.signal), { name: 'AbortError' });
+  const entry = (await readdir(join(dir, 'routes'))).find((name) => name.endsWith('.zst'));
+  assert(entry);
+  await writeFile(join(dir, 'routes', entry), 'damaged');
+  await assert.rejects(ask(ready, fromBoth), /corrupt/i);
 });

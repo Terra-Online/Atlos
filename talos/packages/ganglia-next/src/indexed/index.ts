@@ -1,39 +1,83 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { z } from 'zod';
 
+import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
 import { prepareRegional, regionalDefaults, type IndexedRequest } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
-import type { Adapter } from '#@/src/solver.ts';
+import type { Adapter, Preparation } from '#@/src/solver.ts';
+
+function settings(config: Preparation) {
+  const { routes, ...limits } = config.options ?? {};
+  return {
+    routes: z.boolean().optional().parse(routes),
+    limits: z
+      .partialRecord(z.enum(Object.keys(regionalDefaults)), z.int().nonnegative())
+      .parse(limits),
+  };
+}
 
 export default {
   async build(config) {
+    const { routes, limits } = settings(config);
     const world = await openMap(config);
     try {
-      await buildIndex(config.directory, world, {
-        rules: config.rules,
-        onRegion(region, completed, total) {
-          if (completed % 20 === 0 || completed === total)
-            console.error(
-              world.scene,
-              completed + '/' + total,
-              'last block',
-              region.nodes,
-              'nodes',
-            );
-        },
-      });
+      if (!routes || !existsSync(join(config.directory, 'blocks')))
+        await buildIndex(config.directory, world, {
+          rules: config.rules,
+          onRegion(region, completed, total) {
+            if (completed % 20 === 0 || completed === total)
+              console.error(
+                world.scene,
+                completed + '/' + total,
+                'last block',
+                region.nodes,
+                'nodes',
+              );
+          },
+        });
+      if (routes) {
+        const index = await openIndex(config.directory, world, config.rules);
+        const solver = prepareRegional(world, index, limits);
+        try {
+          await buildRoutes(
+            config.directory,
+            index.manifest.binding,
+            world,
+            solver,
+            (n, solved) => {
+              if (n % 25 === 0 || n === world.targets.length)
+                console.error(
+                  world.scene,
+                  'collection',
+                  n + '/' + world.targets.length,
+                  solved,
+                  'routes',
+                );
+            },
+          );
+        } finally {
+          solver.clear();
+        }
+      }
     } finally {
       await world.close();
     }
   },
   async load(config) {
-    const options = z
-      .partialRecord(z.enum(Object.keys(regionalDefaults)), z.int().nonnegative())
-      .parse(config.options ?? {});
+    const { routes, limits } = settings(config);
     const world = await openMap(config);
     try {
       const index = await openIndex(config.directory, world, config.rules);
-      const solver = prepareRegional(world, index, options);
+      const regional = prepareRegional(world, index, limits);
+      const useRoutes = routes ?? Object.keys(limits).length === 0;
+      const solver = useRoutes
+        ? await withRoutes(config.directory, index.manifest.binding, world, regional)
+        : regional;
+      if (routes && solver === regional)
+        throw Error('Missing prepared collection routes. Use --build with the same routes option.');
       return {
         async solve(request: IndexedRequest) {
           const result = await solver.solve(request);

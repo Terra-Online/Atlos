@@ -171,6 +171,22 @@ pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
 pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1
 ```
 
+Indexed can optionally solve the public collection catalog offline. Add
+`--build --options '{"routes":true}'` to an Indexed benchmark command. This
+uses existing matching districts or builds them first. It stores one verified
+plan and trajectory per solved interaction, using all public teleports at
+zero cost. Include both stages in offline time and storage. Use a new
+`--index` destination to repeat preparation.
+
+With default settings, both the benchmark and the World server use matching
+prepared routes. The recorded teleport must be available, with no cheaper
+alternative arrival, and its one-time cost is charged at dispatch. Different
+positions, projection ranges, interactions, initial states or scenario rules
+can require a fresh search. A prepared route is feasible without a guarantee
+of optimality. The benchmark independently replays every delivery. Use
+`--options '{"routes":false}'` to measure graph search alone. Custom search
+limits also select graph search unless routes are explicitly enabled.
+
 Data commands and the Next research scripts print a terminal summary by
 default. Use `pnpm -s <command> --json` in pipelines. For example,
 `pnpm -s status --json` in the data package includes full build IDs and cache
