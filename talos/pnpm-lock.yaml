@@ -508,6 +508,21 @@ importers:
         specifier: ^4.104.0
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
+  packages/3d-data-builder:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      oxfmt:
+        specifier: 0.78.0
+        version: 0.78.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/ganglia:
     dependencies:
       '@opendfieldmap/ganglia-data':
@@ -535,6 +550,9 @@ importers:
 
   packages/ganglia-data:
     dependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:../3d-data-builder
       '@mary-ext/array-fns':
         specifier: 0.1.0
         version: 0.1.0

@@ -1,15 +1,14 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { checkSpace, GiB } from '#@/src/cache.ts';
-import { gameplayCatalog } from '#@/src/catalog.ts';
-import { type Client, unchanged } from '#@/src/client.ts';
+import { type Client, unchanged, select } from '#@/src/client.ts';
 import { type Movement, type Traversal, type Navigation, normalize } from '#@/src/facts.ts';
 import { openSceneLoader } from '#@/src/loader.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
 import { gridTiles, tileKey, manifestName, collisionName, groundName } from '#@/src/scene-pack.ts';
-import { gameModule, run } from '#@/src/tool.ts';
+import { gameModule, run, toolRecipe, extractor } from '#@/src/tool.ts';
 
 export const profiles = {
   map01: {
@@ -86,16 +85,58 @@ async function fromGame<T>(
   await run(tool, client.config, command, [...(scene ? [scene] : []), '-o', file]);
   return JSON.parse(await readFile(file, 'utf8'));
 }
-export async function extractCatalog(tool: string, client: Client, scene: Scene, dir: string) {
-  const raw = await fromGame(tool, client, dir, 'interaction-points', scene);
-  const travel = await fromGame(tool, client, dir, 'travel-points');
-  const result = gameplayCatalog(scene, client.source, raw, travel);
-  if (!result.catalog.targets.length) throw Error('Empty interaction catalog for ' + scene);
-  await writeFile(join(dir, 'catalog.json'), JSON.stringify(result));
-  for (const file of ['travel-points.json', 'interaction-points.json']) await rm(join(dir, file));
-  await unchanged(client);
+
+export interface Producer {
+  compatibility: string;
+  open(
+    client: Client,
+    root: string,
+    scene: Scene,
+  ): Promise<{
+    provenance?: Record<string, unknown>;
+    travel(): Promise<unknown>;
+    interactions(): Promise<unknown>;
+    physics(dir: string): Promise<void>;
+    check(): Promise<void>;
+  }>;
 }
 
+// The adapter owns the command protocol. No game files are needed to plan or open a hit.
+export const game: Producer = {
+  compatibility: 'pc164-v1',
+  async open(client, root, scene) {
+    await select(root, client.identity);
+    if (Number(process.versions.node.split('.')[0]) < 26)
+      throw Error('Game extraction requires Node 26.');
+    const recipe = await toolRecipe();
+    const tool = await extractor(recipe);
+    let tested: Promise<void> | undefined;
+    const test = () => (tested ??= probe(tool, client, scene));
+    async function extract(command: string, which?: Scene) {
+      const dir = await mkdtemp(join(root, '.extract-'));
+      try {
+        const result = await fromGame(tool, client, dir, command, which);
+        await unchanged(client);
+        return result;
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+    return {
+      provenance: { tool: recipe.identity },
+      travel: () => extract('travel-points'),
+      async interactions() {
+        await test();
+        return extract('interaction-points', scene);
+      },
+      async physics(dir) {
+        await test();
+        return extractPhysics(tool, client, scene, dir);
+      },
+      check: () => unchanged(client),
+    };
+  },
+};
 async function navigation(
   tool: string,
   client: Client,

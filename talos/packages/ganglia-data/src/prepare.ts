@@ -4,33 +4,36 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
+import { artifact, task, defer, type Session, type Target } from '3d-data-builder';
 import { z } from 'zod';
 
 import {
   artifacts,
   available,
-  build,
-  checkSpace,
-  checksum,
+  store,
   current,
   directory,
   GiB,
   fingerprint,
   inspect,
   lease,
-  plan,
   publish,
-  readReceipt,
   reserve,
-  type Stage,
+  type Kind,
 } from '#@/src/cache.ts';
-import { arrivalCatalog, interaction, validateArrivals, vec3 } from '#@/src/catalog.ts';
-import { type Client, home, registered, select, unchanged } from '#@/src/client.ts';
-import { extractCatalog, extractPhysics, probe, profiles, type Scene } from '#@/src/extract.ts';
+import {
+  gameplayCatalog,
+  arrivalCatalog,
+  interaction,
+  validateArrivals,
+  vec3,
+} from '#@/src/catalog.ts';
+import { type Client, home, registered } from '#@/src/client.ts';
+import { game, type Producer, profiles, type Scene } from '#@/src/extract.ts';
 import { type Facts } from '#@/src/facts.ts';
 import { validateOptions } from '#@/src/model/locomotion.ts';
 import { collisionName, groundName, manifestName, type Manifest } from '#@/src/scene-pack.ts';
-import { extractor, pkg, toolRecipe } from '#@/src/tool.ts';
+export type { Producer } from '#@/src/extract.ts';
 import { openWorld } from '#@/src/world.ts';
 
 // Check the writer's original block digests before accepting file checksums
@@ -73,7 +76,8 @@ export interface Request {
   deep?: boolean;
   pin?: boolean;
   refresh?: boolean;
-  onBuild?: (kind: Stage['kind']) => void;
+  producer?: Producer;
+  onBuild?: (kind: Kind) => void;
 }
 function remedy(client: Client, scene: Scene, error: unknown) {
   const reason = error instanceof Error ? error.message : String(error);
@@ -83,150 +87,205 @@ function remedy(client: Client, scene: Scene, error: unknown) {
   );
 }
 
-// A store without a selection can predate the first use of this checkout.
-// Never resolve ambiguity by timestamp or silently combine different builds.
-async function installed(root: string, client: Client, scene: Scene) {
-  const selected = await current(root, client.identity, scene);
-  let keys: Record<Stage['kind'], string>;
-  if (selected) keys = { catalog: selected.catalog.key, physics: selected.physics.key };
-  else {
-    const entries = await artifacts(root, client.identity, scene);
-    if (!entries.length) return;
-    const catalog = entries.filter((e) => e.kind === 'catalog'),
-      physics = entries.filter((e) => e.kind === 'physics');
-    if (catalog.length !== 1 || physics.length !== 1)
-      throw Error('Incomplete or ambiguous local world');
-    keys = { catalog: catalog[0].key, physics: physics[0].key };
-  }
-  const base = await directory(join(root, 'objects'));
-  async function stage(kind: Stage['kind']): Promise<Stage> {
-    const key = keys[kind];
-    const r = await readReceipt(join(base, key), key);
-    const { inputs } = r;
-    if (
-      r.kind !== kind ||
-      inputs.client !== client.identity ||
-      inputs.scene !== scene ||
-      !isDeepStrictEqual(inputs.source, client.source) ||
-      (selected && selected[kind].content !== fingerprint(r))
-    )
-      throw Error('Changed or incompatible ' + kind + ' receipt');
-    return { kind, inputs, budget: 0 };
-  }
-  const catalog = await stage('catalog'),
-    physics = await stage('physics');
-  const profile = profiles[scene];
-  if (
-    typeof catalog.inputs.extractor !== 'string' ||
-    catalog.inputs.extractor !== physics.inputs.extractor
-  )
-    throw Error('Different catalog and physics extractors');
-  if (
-    physics.inputs.navigationMask !== profile.navigationMask ||
-    !isDeepStrictEqual(physics.inputs.states, profile.states)
-  )
-    throw Error('Incompatible navigation or collision states');
-  return {
-    root,
-    client,
-    scene,
-    catalog,
-    physics,
-    selected,
-    identity: catalog.inputs.extractor,
-    tool: undefined,
-  };
-}
+const travelSchema = z
+  .object({
+    source: z.object({ buildGuid: z.string(), contentHash: z.string() }),
+    points: arrivalCatalog,
+  })
+  .passthrough();
 
-async function resolve(request: Request) {
-  const root = request.root ?? home();
-  const scene = z.enum(['map01', 'map02']).parse(request.scene);
-  const client = await registered(root, request.game);
-  if (!request.refresh) {
-    try {
-      const saved = await installed(root, client, scene);
-      if (saved) return saved;
-    } catch (error) {
-      throw remedy(client, scene, error);
-    }
-  }
-  const tool = await toolRecipe();
-  const files = async (...names: string[]) => Promise.all(names.map((n) => checksum(join(pkg, n))));
-  const inputs = {
+// Independent recipe versions: bump only when a previously produced result
+// is no longer a valid implementation of the same request.
+const versions = { catalog: 1, physics: 1, travel: 1 };
+function graph(client: Client, root: string, scene: Scene, request: Request) {
+  const producer = request.producer ?? game;
+  const adapter = task({ name: 'client', run: () => producer.open(client, root, scene) });
+  const travel = task({
+    name: 'travel',
+    deps: { adapter },
+    async run({ adapter }) {
+      const data = travelSchema.parse(await adapter.travel());
+      if (!isDeepStrictEqual(data.source, client.source)) throw Error('Travel source mismatch');
+      return data;
+    },
+  });
+  const common = {
     client: client.identity,
     source: client.source,
     scene,
-    extractor: tool.identity,
-    node: process.version,
-    platform: process.platform,
-    arch: process.arch,
-    recipe: await files('package.json', 'src/extract.ts', 'src/tool.ts'),
+    extractor: producer.compatibility,
   };
-  const catalog: Stage = {
-    kind: 'catalog',
-    inputs: {
-      ...inputs,
-      selection: await files('src/catalog.ts', 'src/model/goals.ts', 'src/model/placement.ts'),
-    },
+  const reader = defer(adapter, { client: client.identity, extractor: producer.compatibility });
+  const catalog = artifact({
+    name: 'catalog',
+    version: versions.catalog,
+    inputs: common,
     budget: GiB,
-  };
-  const physics: Stage = {
-    kind: 'physics',
-    inputs: {
-      ...inputs,
-      navigationMask: profiles[scene].navigationMask,
-      states: profiles[scene].states,
-      build: await files(
-        'src/facts.ts',
-        'src/scene-pack.ts',
-        'src/build.ts',
-        'src/model/circular-support.ts',
-        'src/model/supports.ts',
-        'src/model/coverage.ts',
-        'src/model/bounds.ts',
-        'src/terrain/build.ts',
-        'src/terrain/clip-surface.ts',
-        'src/terrain/build-identity.ts',
-        'src/terrain/support-field.ts',
-      ),
+    deps: {
+      reader,
+      travel: defer(travel, {
+        client: client.identity,
+        version: versions.travel,
+        extractor: producer.compatibility,
+      }),
     },
+    provenance: ({ reader }) => reader.provenance ?? {},
+    async run({ reader, travel }, dir) {
+      request.onBuild?.('catalog');
+      const data = gameplayCatalog(scene, client.source, await reader.interactions(), travel);
+      if (!data.catalog.targets.length) throw Error('Empty interaction catalog for ' + scene);
+      await writeFile(join(dir, 'catalog.json'), JSON.stringify(data));
+      await reader.check();
+    },
+  });
+  const { navigationMask, states } = profiles[scene];
+  const physics = artifact({
+    name: 'physics',
+    version: versions.physics,
+    inputs: { ...common, navigationMask, states },
     budget: (scene === 'map01' ? 12 : 32) * GiB,
-  };
-  // Repairing a missing catalog must not invalidate a multi-GiB physics
-  // artifact just because the producer was on another host.
-  if (request.refresh) {
-    const entries = await artifacts(root, client.identity, scene);
-    for (const stage of [catalog, physics]) {
-      const matches = entries.filter(
-        ({ kind, inputs }) =>
-          kind === stage.kind &&
-          inputs &&
-          isDeepStrictEqual(
-            { ...stage.inputs, node: inputs.node, platform: inputs.platform, arch: inputs.arch },
-            inputs,
-          ),
-      );
-      if (!matches.length) continue;
-      const selected = matches.length > 1 ? await current(root, client.identity, scene) : undefined;
-      const match =
-        matches.length === 1
-          ? matches[0]
-          : matches.find((e) => e.key === selected?.[stage.kind].key);
-      if (match?.inputs) stage.inputs = match.inputs;
+    deps: { reader },
+    provenance: ({ reader }) => reader.provenance ?? {},
+    async run({ reader }, dir) {
+      request.onBuild?.('physics');
+      await reader.physics(dir);
+      await verifyBlocks(dir);
+      await validateFacts(dir, scene);
+      await reader.check();
+    },
+  });
+  return { catalog, physics, travel };
+}
+
+export async function travelPoints(request: Request) {
+  const root = request.root ?? home();
+  return store(root).use(async (session) => {
+    const client = await registered(root, request.game);
+    const { travel } = graph(
+      client,
+      root,
+      z.enum(['map01', 'map02']).parse(request.scene),
+      request,
+    );
+    return (await session.build({ travel })).travel;
+  });
+}
+
+interface Step {
+  kind: Kind;
+  key: string;
+  directory: string;
+  hit: boolean;
+  content?: string;
+  storedBytes: number;
+  additionalBytes: number;
+  reason: string;
+}
+
+// Accept only the audited pre-builder recipes. Their inputs include host
+// metadata, so the receipt hash itself cannot serve as a portable content key.
+const legacy = {
+  catalog: 'f701ee30174ec1ea892f008437d81310360328c3fab10d875768edcd88e66c39',
+  physics: 'c90a792cd4391f0907ddbec243a9b88774359033ccb082c8d3daa8249d37838a',
+};
+function compatible(kind: Kind, inputs: Record<string, unknown>) {
+  const { recipe, build, selection, extractor } = inputs;
+  return (
+    versions[kind] === 1 &&
+    (kind === 'physics' || versions.travel === 1) &&
+    fingerprint([recipe, build, selection, extractor]) === legacy[kind]
+  );
+}
+
+async function resolve(request: Request, session: Session) {
+  const root = request.root ?? home();
+  const scene = z.enum(['map01', 'map02']).parse(request.scene);
+  const client = await registered(root, request.game);
+  const producer = request.producer ?? game;
+  const targets = graph(client, root, scene, request);
+  const selected = await current(root, client.identity, scene);
+  const entries = selected && !request.refresh ? [] : await artifacts(root, client.identity, scene);
+  let identity: string | undefined;
+  const stages: Step[] = [];
+  try {
+    for (const kind of ['catalog', 'physics'] as const) {
+      const candidates = entries.filter((e) => e.kind === kind);
+      let key = request.refresh ? undefined : selected?.[kind].key;
+      if (!request.refresh && !selected) {
+        if (candidates.length > 1) throw Error('Ambiguous local world');
+        if (entries.some((e) => e.kind === 'catalog') && entries.some((e) => e.kind === 'physics'))
+          key = candidates[0]?.key;
+      }
+      const target = targets[kind];
+      if (!key) {
+        const planned = await session.plan(target);
+        if (planned.status === 'pending-upstream') throw Error('Missing client identity');
+        if (planned.status === 'hit') key = planned.key;
+        else if (producer === game) {
+          const old = candidates.filter((e) => e.inputs && compatible(kind, e.inputs));
+          key =
+            old.length === 1 ? old[0].key : old.find((e) => e.key === selected?.[kind].key)?.key;
+        }
+        if (!key) {
+          stages.push({
+            kind,
+            key: planned.key,
+            hit: false,
+            directory: join(root, 'objects', planned.key),
+            storedBytes: 0,
+            additionalBytes: target.budget,
+            reason: 'no compatible result for this client, scene and recipe',
+          });
+          continue;
+        }
+      }
+      const path = join(root, 'objects', key);
+      const receipt = await inspect(path, key);
+      const { inputs } = receipt;
+      if (
+        receipt.kind !== kind ||
+        inputs.client !== client.identity ||
+        inputs.scene !== scene ||
+        !isDeepStrictEqual(inputs.source, client.source) ||
+        (selected && !request.refresh && selected[kind].content !== fingerprint(receipt))
+      )
+        throw Error('Changed or incompatible ' + kind + ' receipt');
+      if (
+        typeof inputs.extractor !== 'string' ||
+        (identity !== undefined && identity !== inputs.extractor)
+      )
+        throw Error('Different catalog and physics extractors');
+      identity = inputs.extractor;
+      if (
+        kind === 'physics' &&
+        (inputs.navigationMask !== profiles[scene].navigationMask ||
+          !isDeepStrictEqual(inputs.states, profiles[scene].states))
+      )
+        throw Error('Incompatible navigation or collision states');
+      stages.push({
+        kind,
+        key,
+        hit: true,
+        directory: path,
+        storedBytes: receipt.files.reduce((n, f) => n + f.size, 0),
+        additionalBytes: 0,
+        content: fingerprint(receipt),
+        reason: 'validated existing receipt',
+      });
     }
+  } catch (error) {
+    throw remedy(client, scene, error);
   }
   return {
     root,
     scene,
     client,
-    tool,
-    catalog,
-    physics,
-    identity: tool.identity,
-    selected: undefined,
+    identity: identity ?? producer.compatibility,
+    targets,
+    stages,
+    selected: request.refresh ? undefined : selected,
   };
 }
-type Step = Awaited<ReturnType<typeof plan>>;
 
 async function checkedSnapshot(client: Client, scene: Scene, a: Step, b: Step, deep = false) {
   async function ref(item: Step) {
@@ -260,8 +319,9 @@ export type Snapshot = Awaited<ReturnType<typeof checkedSnapshot>>;
 export async function preview(request: Request) {
   const release = await lease(request.root ?? home());
   try {
-    const { root, client, scene, catalog, physics } = await resolve(request);
-    const stages = await Promise.all([plan(root, catalog), plan(root, physics)]);
+    const { root, client, scene, stages } = await store(request.root ?? home()).use((session) =>
+      resolve(request, session),
+    );
     if (stages[0].hit && stages[1].hit) await checkedSnapshot(client, scene, stages[0], stages[1]);
     const free = await available(root),
       additionalBytes = stages.reduce((n, s) => n + s.additionalBytes, 0);
@@ -308,10 +368,8 @@ const target = z.object({
 
 // An intact receipt proves byte identity. Verify the consumer's requirements
 // before adopting a pair, including coverage that a faulty extractor can omit.
-async function validate(snapshot: Snapshot, scene: Scene) {
-  const facts: Facts = JSON.parse(
-    await readFile(join(snapshot.physics.directory, 'facts.json'), 'utf8'),
-  );
+async function validateFacts(dir: string, scene: Scene) {
+  const facts: Facts = JSON.parse(await readFile(join(dir, 'facts.json'), 'utf8'));
   const profile = profiles[scene];
   if (
     facts.staticSupports?.length !== profile.static ||
@@ -329,6 +387,11 @@ async function validate(snapshot: Snapshot, scene: Scene) {
   for (const support of facts.devices.movingSupports) {
     if (!platform.safeParse(support).success) throw Error('Invalid moving platform transfers');
   }
+}
+
+async function validate(snapshot: Snapshot, scene: Scene) {
+  await validateFacts(snapshot.physics.directory, scene);
+  const profile = profiles[scene];
   const world = await openWorld({ scene, snapshot });
   try {
     const { selection } = world.loader.manifest;
@@ -357,38 +420,23 @@ export async function prepare(request: Request) {
   const root = request.root ?? home();
   const release = await lease(root);
   try {
-    const { scene, client, tool, catalog, physics, identity, selected } = await resolve(request);
-    const steps = await Promise.all([plan(root, catalog), plan(root, physics)]);
-    let decoder: string | undefined;
-    async function checkedTool() {
-      if (!decoder) {
-        if (!tool) throw Error('Missing installed snapshot. Run prepare-world --refresh.');
-        await select(root, client.identity);
-        if (Number(process.versions.node.split('.')[0]) < 26)
-          throw Error('Game extraction requires Node 26. Switch to Node 26 and retry.');
-        decoder = await extractor(tool);
-        await probe(decoder, client, scene);
+    const { scene, client, identity, selected, stages } = await store(root).use(async (session) => {
+      const state = await resolve(request, session);
+      const needed: Record<string, Target> = {};
+      for (const step of state.stages) {
+        if (!step.hit) needed[step.kind] = state.targets[step.kind];
       }
-      return decoder;
-    }
-    // A shared read lease already protects hits, even during another map build.
-    const a = steps[0].hit
-      ? steps[0]
-      : await build(root, catalog, async (dir) => {
-          // Only the producer reserves space. A waiter may find the result
-          // published after another process has already consumed that space.
-          await checkSpace(root, catalog.budget + (await plan(root, physics)).additionalBytes);
-          request.onBuild?.('catalog');
-          await extractCatalog(await checkedTool(), client, scene, dir);
-        });
-    const b = steps[1].hit
-      ? steps[1]
-      : await build(root, physics, async (dir) => {
-          request.onBuild?.('physics');
-          await extractPhysics(await checkedTool(), client, scene, dir);
-          await verifyBlocks(dir);
-        });
-    if (decoder) await unchanged(client);
+      const built = await session.build(needed);
+      for (const step of state.stages) {
+        const result = built[step.kind];
+        if (result) {
+          step.hit = result.hit;
+          step.additionalBytes = result.hit ? 0 : step.additionalBytes;
+        }
+      }
+      return state;
+    });
+    const [a, b] = stages;
     const snapshot = await checkedSnapshot(client, scene, a, b, request.deep);
     for (const item of [a, b]) {
       if (request.pin) {
