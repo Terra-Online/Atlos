@@ -125,8 +125,7 @@ VFS directly; a separate bundle dump is unnecessary.
 Initialize the private config using compatible local key sources:
 
 ```sh
-cd "$NOCLIP"
-node packages/cli/src/cli.ts init --game "$CLIENT" \
+pnpm --dir "$TALOS" ef init --game "$CLIENT" \
   --keys-from /absolute/path/Endfield-map-extractor \
   --keys-from /absolute/path/AnimeStudio \
   --config "$GAME_CONFIG"

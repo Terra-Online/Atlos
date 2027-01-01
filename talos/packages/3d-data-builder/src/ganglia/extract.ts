@@ -18,6 +18,8 @@ import {
 import { withContext } from '3d-data-builder/install/context';
 import type { Context } from '3d-data-builder/install/context';
 
+import type { Walls, Devices } from '../levels/scene.ts';
+
 export const profiles = {
   map01: {
     navigationMask: 1177,
@@ -61,7 +63,6 @@ export interface Producer {
     client: Client,
     root: string,
     scene: Scene,
-    together?: boolean,
   ): Promise<{
     provenance?: Record<string, unknown>;
     travel(): Promise<unknown>;
@@ -73,39 +74,43 @@ export interface Producer {
   }>;
 }
 
-async function readBatch(client: Client, scene: Scene) {
-  const { readLevels } = await import('3d-data-builder/levels');
-  return withContext(client.config, async (ctx) => {
-    await verifyModels(ctx, client, scene);
-    const { travel, interactions, walls, devices } = await readLevels(ctx, {
-      travel: true,
-      interactions: scene,
-      walls: scene,
-      devices: scene,
-    });
-    return { catalog: { travel, interactions }, physics: { walls, devices } };
-  });
-}
-
 // Keep the level decoder off the offline plan and snapshot-open paths.
 export const game: Producer = {
   compatibility: 'pc164-v1',
-  async open(client, root, scene, together) {
+  async open(client, root, scene) {
     await select(root, client.identity);
     if (Number(process.versions.node.split('.')[0]) < 26)
       throw Error('Game extraction requires Node 26.');
     const { readLevels } = await import('3d-data-builder/levels');
-    // Each artifact runs at most once per session. Drop the shared promise
-    // on the second claim so the bake need only retain its own projection.
-    let batch: ReturnType<typeof readBatch> | undefined;
-    function claim() {
-      if (!batch) {
-        batch = readBatch(client, scene);
-        return batch;
+
+    // A planned miss may turn into a hit while waiting for another writer.
+    // Only writers inside their locks can join, up to the start of the scan.
+    type Kind = 'catalog' | 'physics';
+    let pending: { kinds: Set<Kind>; result: ReturnType<typeof scan> } | undefined;
+    async function scan(ctx: Context, kinds: Set<Kind>) {
+      try {
+        await verifyModels(ctx, client, scene);
+      } finally {
+        pending = undefined;
       }
-      const pending = batch;
-      batch = undefined;
-      return pending;
+      const catalog = { travel: true, interactions: scene } as const;
+      const physics = { walls: scene, devices: scene };
+      if (!kinds.has('physics')) return { catalog: await readLevels(ctx, catalog) };
+      if (!kinds.has('catalog')) return { physics: await readLevels(ctx, physics) };
+      const { travel, interactions, walls, devices } = await readLevels(ctx, {
+        ...catalog,
+        ...physics,
+      });
+      return { catalog: { travel, interactions }, physics: { walls, devices } };
+    }
+    function claim(ctx: Context, kind: Kind) {
+      if (pending) {
+        pending.kinds.add(kind);
+      } else {
+        const kinds = new Set([kind]);
+        pending = { kinds, result: scan(ctx, kinds) };
+      }
+      return pending.result;
     }
     return {
       provenance: { tool: '3d-data-builder/levels', modelBytes: 96 },
@@ -125,14 +130,15 @@ export const game: Producer = {
         return interactions;
       },
       async catalog() {
-        if (together) return (await claim()).catalog;
-        return withContext(client.config, async (ctx) => {
-          await verifyModels(ctx, client, scene);
-          return readLevels(ctx, { travel: true, interactions: scene });
-        });
+        return withContext(client.config, async (ctx) => (await claim(ctx, 'catalog')).catalog!);
       },
       async physics(dir) {
-        return extractPhysics(client, scene, dir, together ? (await claim()).physics : undefined);
+        return extractPhysics(
+          client,
+          scene,
+          dir,
+          async (ctx) => (await claim(ctx, 'physics')).physics!,
+        );
       },
       check: () => unchanged(client),
     };
@@ -191,20 +197,18 @@ async function extractPhysics(
   client: Client,
   scene: Scene,
   dir: string,
-  batch?: Awaited<ReturnType<typeof readBatch>>['physics'],
+  readPhysics: (ctx: Context) => Promise<{ walls: Walls; devices: Devices }>,
 ) {
-  const { readLevels } = await import('3d-data-builder/levels');
   const { readMovement } = await import('../game/movement-settings.ts');
   const { writePhysicalScene } = await import('../physics/physical-scene.ts');
   const profile = profiles[scene];
   const pack = join(dir, 'scene');
   const { bounds, devices, movement } = await withContext(client.config, async (ctx) => {
-    if (!batch) await verifyModels(ctx, client, scene);
-    const movement = await readMovement(ctx);
     const {
       walls,
       devices: { data: devices },
-    } = batch ?? (await readLevels(ctx, { walls: scene, devices: scene }));
+    } = await readPhysics(ctx);
+    const movement = await readMovement(ctx);
 
     if (
       devices.staticSupports.length !== profile.static ||
@@ -222,6 +226,7 @@ async function extractPhysics(
     const { ground, bounds } = await navigation(ctx, client, scene, movement, walls.data);
     const facts = await normalize(undefined, scene, client.source, movement, devices, ground);
     await writeFile(join(dir, 'facts.json'), JSON.stringify(facts));
+    ctx.releaseMemoryPack();
     let batches = 0;
     await writePhysicalScene(
       ctx,

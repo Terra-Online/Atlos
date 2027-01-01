@@ -107,9 +107,9 @@ const travelSchema = z
 // Independent recipe versions: bump only when a previously produced result
 // is no longer a valid implementation of the same request.
 const versions = { catalog: 1, physics: 1, travel: 1 };
-function graph(client: Client, root: string, scene: Scene, request: Request, together = false) {
+function graph(client: Client, root: string, scene: Scene, request: Request) {
   const producer = request.producer ?? game;
-  const adapter = task({ name: 'client', run: () => producer.open(client, root, scene, together) });
+  const adapter = task({ name: 'client', run: () => producer.open(client, root, scene) });
   function arrivals(raw: unknown) {
     const data = travelSchema.parse(raw);
     if (!isDeepStrictEqual(data.source, client.source)) throw Error('Travel source mismatch');
@@ -311,6 +311,7 @@ async function resolve(request: Request, session: Session) {
     scene,
     client,
     identity: identity ?? pairingId(producer.compatibility),
+    targets,
     stages,
     selected: request.refresh ? undefined : selected,
   };
@@ -475,18 +476,9 @@ export async function prepare(request: Request) {
   try {
     const { scene, client, identity, selected, stages } = await store(root).use(async (session) => {
       const state = await resolve(request, session);
-      // Only combine the projections of planned misses. Both artifacts still
-      // resolve their own keys and acquire their own publication locks.
-      const targets = graph(
-        state.client,
-        root,
-        state.scene,
-        request,
-        state.stages.every((step) => !step.hit),
-      );
       const needed: Record<string, Target> = {};
       for (const step of state.stages) {
-        if (!step.hit) needed[step.kind] = targets[step.kind];
+        if (!step.hit) needed[step.kind] = state.targets[step.kind];
       }
       const built = await session.build(needed);
       for (const step of state.stages) {

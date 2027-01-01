@@ -31,6 +31,7 @@ export const groundGeneratorIdentity = async (
     // geometry. SDK-only hashing could otherwise retain old bridge/floor/terrain
     // results after those importers changed. Route/search code is excluded.
     ...[
+      '../commands/player-ground.ts',
       '../ground.ts',
       '../window.ts',
       '../physical-scene.ts',
