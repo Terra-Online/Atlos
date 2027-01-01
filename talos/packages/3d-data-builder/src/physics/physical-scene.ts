@@ -61,7 +61,6 @@ export async function writePhysicalScene(
       sceneState: 0,
       area: 0,
       terminal: true,
-      inputCache: join(staging, 'input-cache'),
     });
     const read = async (group: typeof tiles) => {
       await beforeBatch?.();
