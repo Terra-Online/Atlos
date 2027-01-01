@@ -30,12 +30,15 @@ const WORKSPACE_ROOT = new URL('../../../../../../', import.meta.url);
 /** value imports and re-exports (`import … from '…'`, `import '…'`, `export … from '…'`), not type-only ones */
 const IMPORT_SPECIFIER = /^(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?'([^']+)'/gm;
 
+// Large memo payloads share a table with tiny conversion records. A separate
+// primary-key index keeps random lookups off the payload pages. Existing
+// WITHOUT ROWID caches have the same columns and can be used in place.
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS memos (
 	key TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,
 	payload BLOB NOT NULL
-) WITHOUT ROWID;
+);
 CREATE TABLE IF NOT EXISTS roots (
 	out_dir TEXT PRIMARY KEY,
 	updated_at TEXT NOT NULL,
