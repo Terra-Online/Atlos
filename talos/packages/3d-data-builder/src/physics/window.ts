@@ -16,7 +16,7 @@ import {
   type EmittedActors,
 } from '3d-data-builder/game/collision-ground';
 import { collectCollisionInputs, collisionChunkFiles } from '3d-data-builder/game/collision-inputs';
-import { collectInkRoadCollision } from '3d-data-builder/game/dynamic/ink-road-collision';
+import { openInkRoadCollision } from '3d-data-builder/game/dynamic/ink-road-collision';
 import { bindScene, defaultSceneStates } from '3d-data-builder/game/state/scene-conditions';
 import type { Context } from '3d-data-builder/install/context';
 
@@ -222,6 +222,7 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
   // its halo, so neighboring windows share decoded cells without a disk cache.
   const strip = new Map<string, CollisionInputs>();
   const emitted: EmittedActors = new WeakMap();
+  const inkRoads = request.terminal ? await openInkRoadCollision(ctx, scene, selection) : null;
   const read = async (
     { bounds, cellSize, minCell, maxCell }: ReturnType<typeof selectWindow>,
     wholeTiles: boolean,
@@ -256,18 +257,13 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
       inputs.push(input);
       log?.(JSON.stringify({ phase: 'collision-inputs', cell, actors: input.actors.length }));
     }
-    const inkRoad = request.terminal
-      ? await collectInkRoadCollision(
-          ctx,
-          scene,
-          {
-            minX: bounds[0] - Math.max(pad, profile.radius),
-            minZ: bounds[1] - Math.max(pad, profile.radius),
-            maxX: bounds[2] + Math.max(pad, profile.radius),
-            maxZ: bounds[3] + Math.max(pad, profile.radius),
-          },
-          selection,
-        )
+    const inkRoad = inkRoads
+      ? await inkRoads({
+          minX: bounds[0] - Math.max(pad, profile.radius),
+          minZ: bounds[1] - Math.max(pad, profile.radius),
+          maxX: bounds[2] + Math.max(pad, profile.radius),
+          maxZ: bounds[3] + Math.max(pad, profile.radius),
+        })
       : null;
     if (inkRoad) inputs.push(inkRoad);
     const geometry = collisionGeometry(inputs, {
