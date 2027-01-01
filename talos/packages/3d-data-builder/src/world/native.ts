@@ -7,11 +7,18 @@ import { openContext } from '3d-data-builder/install/context';
 import { modelStride } from '3d-data-builder/install/layout';
 import { z } from 'zod';
 
+import { defaultJobs } from '../workers.ts';
+
 export const sceneId = z.string().regex(/^[a-zA-Z0-9_]+$/, 'Invalid scene identifier');
 const size = z.number().int().min(1).max(32768);
 export const options = z.object({
   maxTextureSize: size.optional(),
-  jobs: z.number().int().min(1).max(32).default(2),
+  jobs: z
+    .number()
+    .int()
+    .min(1)
+    .max(32)
+    .default(() => defaultJobs(6, 2)),
 });
 export const packRequest = options.extend({
   target: z.literal('pack'),
