@@ -44,47 +44,74 @@ diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail
 @@ -362 +355 @@
 -static void completeFacet(rcContext* ctx, const float* pts, int npts, int* edges, int& nedges, const int maxEdges, int& nfaces, int e)
 +static void completeFacet(rcContext* ctx, DetailHull& graph, const float* pts, int npts, int* edges, int& nedges, const int maxEdges, int& nfaces, int e)
-@@ -437 +430 @@
+@@ -387,4 +380,7 @@
+-	int pt = npts;
+-	float c[3] = {0,0,0};
+-	float r = -1;
+-	for (int u = 0; u < npts; ++u)
++	auto& prefix = graph.prefix(s, t);
++	int pt = prefix.count ? prefix.winner : npts;
++	float c[3];
++	rcVcopy(c, prefix.center);
++	float r = prefix.radius;
++	bool independent = true;
++	for (int u = prefix.count; u < npts; ++u)
+@@ -417,1 +413,2 @@
+-				// Inside epsilon circum circle, do extra tests to make sure the edge is valid.
++				independent = false;
++				// Inside epsilon circum circle, do extra tests to make sure the edge is valid.
+@@ -430,1 +427,3 @@
+-	// Add new triangle or update edge info if s-t is on hull.
++	if (independent && pt < npts)
++		prefix = {npts, pt, {c[0], c[1], c[2]}, r};
++	// Add new triangle or update edge info if s-t is on hull.
+@@ -437 +436 @@
 -		e = findEdge(edges, nedges, pt, s);
 +		e = graph.find(pt, s);
-@@ -439 +432 @@
+@@ -439 +438 @@
 -		    addEdge(ctx, edges, nedges, maxEdges, pt, s, nfaces, EV_UNDEF);
 +		    addEdge(ctx, graph, edges, nedges, maxEdges, pt, s, nfaces, EV_UNDEF);
-@@ -444 +437 @@
+@@ -444 +443 @@
 -		e = findEdge(edges, nedges, t, pt);
 +		e = graph.find(t, pt);
-@@ -446 +439 @@
+@@ -446 +445 @@
 -		    addEdge(ctx, edges, nedges, maxEdges, t, pt, nfaces, EV_UNDEF);
 +		    addEdge(ctx, graph, edges, nedges, maxEdges, t, pt, nfaces, EV_UNDEF);
-@@ -464,1 +457,3 @@
+@@ -458 +457 @@
+-static void delaunayHull(rcContext* ctx, const int npts, const float* pts,
++static void delaunayHull(rcContext* ctx, DetailHull& graph, const int npts, const float* pts,
+@@ -464,1 +463,2 @@
 -	const int maxEdges = npts*10;
-+	DetailHull graph;
 +	graph.reset(npts);
 +	const int maxEdges = npts*10;
-@@ -468 +463 @@
+@@ -468 +468 @@
 -		addEdge(ctx, &edges[0], nedges, maxEdges, hull[j],hull[i], EV_HULL, EV_UNDEF);
 +		addEdge(ctx, graph, &edges[0], nedges, maxEdges, hull[j],hull[i], EV_HULL, EV_UNDEF);
-@@ -474 +469 @@
+@@ -474 +474 @@
 -			completeFacet(ctx, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
 +			completeFacet(ctx, graph, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
-@@ -476 +471 @@
+@@ -476 +476 @@
 -			completeFacet(ctx, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
 +			completeFacet(ctx, graph, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
-@@ -671,1 +666,3 @@
+@@ -671,1 +671,3 @@
 -static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
 +// Modified for Atlos. Cache sample distances across successive triangulations.
 +#include "detail-samples.h"
 +static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
-@@ -862,1 +859,2 @@
+@@ -862,1 +864,3 @@
 -		for (int iter = 0; iter < nsamples; ++iter)
++		DetailHull graph(MAX_VERTS);
 +		DetailSamples distances(samples, sampleDist, cs, chf.ch);
 +		for (int iter = 0; iter < nsamples; ++iter)
-@@ -871,1 +869,4 @@
+@@ -871,1 +875,4 @@
 -			for (int i = 0; i < nsamples; ++i)
 +			if (distances.active())
 +				besti = distances.best(bestpt, bestd, samples, verts, tris);
 +			else
 +			for (int i = 0; i < nsamples; ++i)
+@@ -903 +910 @@
+-			delaunayHull(ctx, nverts, verts, nhull, hull, tris, edges);
++			delaunayHull(ctx, graph, nverts, verts, nhull, hull, tris, edges);
 diff --git a/Recast/Source/RecastMesh.cpp b/Recast/Source/RecastMesh.cpp
 --- a/Recast/Source/RecastMesh.cpp
 +++ b/Recast/Source/RecastMesh.cpp

@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   599fd0f023181c0a484df2a18cf1d75a3553852e@0.0.0:
-    hash: cbe56abbe018c09ffbcea81f360b35b6ecce091ac06a82c4112cbf2bb2b2221e
+    hash: bc6d77f03e9516e5a677d96f41d70f130fab64519c7191d23a1db3daca8c20a6
     path: packages/3d-data-builder/native/recast.patch
   liquid-glass-react-positioning@1.1.1:
     hash: 1956fe56906925d88822b1ce628f862f3baa59589eba19e79f8b8f72693db190
@@ -525,7 +525,7 @@ importers:
         version: 1.3.0
       recastnavigation:
         specifier: https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e
-        version: 599fd0f023181c0a484df2a18cf1d75a3553852e@https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e(patch_hash=cbe56abbe018c09ffbcea81f360b35b6ecce091ac06a82c4112cbf2bb2b2221e)
+        version: 599fd0f023181c0a484df2a18cf1d75a3553852e@https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e(patch_hash=bc6d77f03e9516e5a677d96f41d70f130fab64519c7191d23a1db3daca8c20a6)
       zod:
         specifier: 4.3.6
         version: 4.3.6
@@ -6604,7 +6604,7 @@ packages:
 
 snapshots:
 
-  599fd0f023181c0a484df2a18cf1d75a3553852e@https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e(patch_hash=cbe56abbe018c09ffbcea81f360b35b6ecce091ac06a82c4112cbf2bb2b2221e): {}
+  599fd0f023181c0a484df2a18cf1d75a3553852e@https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e(patch_hash=bc6d77f03e9516e5a677d96f41d70f130fab64519c7191d23a1db3daca8c20a6): {}
 
   '@adobe/css-tools@4.4.2': {}
 
