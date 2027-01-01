@@ -24,7 +24,7 @@ export const run = async (args: string[], log = console.log): Promise<void> => {
 			values.output!,
 			JSON.stringify(interactions, (_, v) => (typeof v === 'bigint' ? String(v) : v)),
 		);
-		const { scope, runtimeState, ...counts } = interactions.coverage;
+		const { scope: _scope, runtimeState: _runtimeState, ...counts } = interactions.coverage;
 		log(counts);
 	});
 };
