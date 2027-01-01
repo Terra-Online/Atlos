@@ -72,9 +72,10 @@ export function nativeField(file: string): Field {
   const bake: (
     vertices: Float32Array,
     params: Float32Array,
+    areas?: Uint8Array,
     contours?: Int32Array,
   ) => Float32Array | null = createRequire(import.meta.url)(file);
-  return (positions, [min, max], cfg, contours) => {
+  return (positions, [min, max], cfg, areas, contours) => {
     const points = Float32Array.from(positions);
     const params = new Float32Array([
       ...min,
@@ -89,7 +90,10 @@ export function nativeField(file: string): Field {
       recastConfigDefaults.maxEdgeLen,
       recastConfigDefaults.maxVertsPerPoly,
     ]);
-    const raw = contours ? bake(points, params, contourData(contours)) : bake(points, params);
+    const tags = areas ? Uint8Array.from(areas) : undefined;
+    const raw = contours
+      ? bake(points, params, tags, contourData(contours))
+      : bake(points, params, tags);
     if (raw === null) return null;
     const point = (i: number): Vec3 => [raw[i], raw[i + 1], raw[i + 2]];
     const surfaces: Surface[] = [];
