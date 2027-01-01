@@ -13,6 +13,7 @@ use ganglia_kernel::{
     world::World,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // Bound each strategy independently, including unsuccessful geometric probes.
@@ -93,6 +94,8 @@ struct Boundary {
     position: Point,
     elapsed: f64,
 }
+
+type Chord = ([u64; 3], [u64; 3], bool);
 
 struct Route {
     plan: Plan,
@@ -222,7 +225,15 @@ impl Search<'_> {
         true
     }
 
-    fn spans(&self, remaining: usize) -> Vec<(usize, usize, f64)> {
+    fn chord(&self, i: usize, j: usize) -> Chord {
+        (
+            self.best.boundaries[i].position.map(f64::to_bits),
+            self.best.boundaries[j].position.map(f64::to_bits),
+            self.best.airborne && j == self.best.plan.actions.len(),
+        )
+    }
+
+    fn spans(&self, remaining: usize, polish: bool) -> Vec<(usize, usize, f64)> {
         let n = self.best.plan.actions.len();
         let movement = &self.world.physical.locomotion;
         let speed = movement.sprint_speed.unwrap_or(movement.speed);
@@ -240,7 +251,16 @@ impl Search<'_> {
                 let j = i + width;
                 let a = &self.best.boundaries[i];
                 let b = &self.best.boundaries[j];
-                let score = b.elapsed - a.elapsed - distance(a.position, b.position) / speed;
+                let duration = b.elapsed - a.elapsed;
+                let saving = duration - distance(a.position, b.position) / speed;
+                // Look for large detours first, then for expensive local
+                // bends. One second of slack keeps tiny steps from winning
+                // on percentage alone.
+                let score = if polish {
+                    saving / (1. + duration)
+                } else {
+                    saving
+                };
                 spans.push((i, j, score));
             }
         }
@@ -394,18 +414,35 @@ impl Search<'_> {
         stats
     }
 
-    fn shortcuts(&mut self, budget: usize) -> Stats {
+    fn shortcuts(&mut self, budget: usize, blocked: &mut HashSet<Chord>, polish: bool) -> Stats {
         let mut stats = Stats::default();
+        // Cap visits on the first pass to leave room for adjusting
+        // junctions. On the last pass spend the remaining probe budget
+        // on new chords, looking past known obstructions.
+        let mut visits = 0;
         'pass: while budget > 0 && !self.stopped() {
             // Include one more span to distinguish a fully explored bend
             // from a pass cut short by the attempt budget.
-            for (i, j, _) in self.spans(budget - stats.attempts + 1) {
-                if self.stopped() || !stats.charge(budget) {
+            let extra = if polish { blocked.len() } else { 0 };
+            for (i, j, _) in self.spans(budget - visits + extra + 1, polish) {
+                if self.stopped() || visits == budget {
+                    stats.limited = visits == budget;
                     break 'pass;
                 }
-                if let Some(plan) = self.shortcut(i, j)
-                    && self.consider(plan, &mut stats)
-                {
+                let chord = self.chord(i, j);
+                if blocked.contains(&chord) {
+                    if !polish {
+                        visits += 1;
+                    }
+                    continue;
+                }
+                visits += 1;
+                stats.attempts += 1;
+                let Some(plan) = self.shortcut(i, j) else {
+                    blocked.insert(chord);
+                    continue;
+                };
+                if self.consider(plan, &mut stats) {
                     continue 'pass;
                 }
             }
@@ -449,9 +486,19 @@ pub fn refine(world: &World, rules: Rules, request: &Request, cancelled: &Atomic
         error: None,
         replays: 1,
     };
-    let shortcuts = search.shortcuts(request.shortcuts.min(MAX_ATTEMPTS));
+    let budget = request.shortcuts.min(MAX_ATTEMPTS);
+    let mut blocked = HashSet::new();
+    let mut shortcuts = search.shortcuts(budget, &mut blocked, false);
     let joins = search.joins(request.joins.min(MAX_ATTEMPTS));
     let gaits = search.gaits(request.gaits.min(MAX_ATTEMPTS));
+    if shortcuts.attempts < budget
+        && (shortcuts.limited || joins.accepted > 0 || gaits.accepted > 0)
+    {
+        let extra = search.shortcuts(budget - shortcuts.attempts, &mut blocked, true);
+        shortcuts.attempts += extra.attempts;
+        shortcuts.accepted += extra.accepted;
+        shortcuts.limited = extra.limited;
+    }
     Report {
         verification: Verification::Verified {
             initial_cost,

@@ -9,7 +9,7 @@ pub struct Physical {
     pub movement: Movement,
     pub locomotion: Locomotion,
     pub rounded_walls: Option<Vec<Wall>>,
-    pub devices: Option<DeviceFacts>,
+    pub devices: Option<std::sync::Arc<DeviceFacts>>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -882,6 +882,11 @@ pnpm --dir packages/ganglia-next native
 pnpm --dir packages/ganglia-next benchmark --game "$GAME" --scene map01 --progression fully-enabled --solver indexed --build
 ```
 
+For faster inspection of known collectibles, add `--options '{"routes":true}'`
+to the build command. This optional pass works on an existing matching
+district index. Restart the server after preparation so it can discover the
+routes. Uncovered requests still use online search.
+
 Omit `--build` to benchmark an existing index. Start the following commands
 in separate terminals from `talos`. Set the catalog URL to the value printed
 by the first command in the third terminal.

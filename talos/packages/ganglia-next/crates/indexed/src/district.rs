@@ -197,7 +197,7 @@ pub struct Link {
 #[derive(Default, Serialize, Deserialize)]
 pub struct District {
     #[serde(skip)]
-    pub reverse: std::sync::OnceLock<Vec<Vec<(u32, u32)>>>,
+    pub(crate) reverse: std::sync::OnceLock<crate::regional::Incoming>,
     pub air_cap: f64,
     pub nodes: Vec<Point>,
     pub outgoing: Vec<Vec<Link>>,

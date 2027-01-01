@@ -106,6 +106,56 @@ use super::NativeMotion;
 use ganglia_indexed::{district::District, regional, regional_optimize};
 use ganglia_kernel::{Rules, world::World};
 use std::{cell::RefCell, collections::HashMap};
+// Only preparation needs the full graph. Release its scratch
+// graph before a separate trajectory pass begins in the same process.
+#[napi]
+pub struct CorridorBuilder {
+    inner: regional::corridors::Corridors,
+}
+
+#[napi]
+impl CorridorBuilder {
+    #[napi(constructor)]
+    pub fn new(marks: String) -> Result<Self> {
+        Ok(Self {
+            inner: regional::corridors::Corridors::new(parse(&marks)?),
+        })
+    }
+    #[napi]
+    pub fn add(&mut self, region: u32, data: Buffer) -> Result<()> {
+        let graph =
+            serde_json::from_slice(&data).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        self.inner
+            .add(region, graph)
+            .map_err(napi::Error::from_reason)
+    }
+    #[napi]
+    pub fn finish(&mut self) -> Result<Vec<String>> {
+        let hints = std::mem::take(&mut self.inner).finish();
+        hints
+            .into_iter()
+            .map(|row| {
+                serde_json::to_string(&row).map_err(|e| napi::Error::from_reason(e.to_string()))
+            })
+            .collect()
+    }
+}
+
+#[napi(object)]
+pub struct DistrictBytes {
+    pub key: String,
+    pub data: Buffer,
+}
+
+fn decode(block: &DistrictBytes) -> std::result::Result<District, String> {
+    let graph: District =
+        serde_json::from_slice(&block.data).map_err(|e| format!("{}: {e}", block.key))?;
+    graph
+        .validate()
+        .map_err(|e| format!("{}: {e}", block.key))?;
+    Ok(graph)
+}
+
 #[napi]
 pub struct NativeNetwork {
     settings: Arc<regional::Settings>,
@@ -127,11 +177,25 @@ impl NativeNetwork {
     }
 
     #[napi]
-    pub fn install(&mut self, key: String, data: Buffer) -> Result<()> {
-        let graph: District =
-            serde_json::from_slice(&data).map_err(|e| napi::Error::from_reason(e.to_string()))?;
-        graph.validate().map_err(napi::Error::from_reason)?;
-        self.districts.insert(key, Arc::new(graph));
+    pub fn install(&mut self, blocks: Vec<DistrictBytes>) -> Result<()> {
+        // The host stages a small group at a time. Decode independent graphs
+        // in parallel but expose none until the whole group validates.
+        let Some((first, others)) = blocks.split_first() else {
+            return Ok(());
+        };
+        let graphs = std::thread::scope(|scope| {
+            let tasks: Vec<_> = others
+                .iter()
+                .map(|b| scope.spawn(move || decode(b)))
+                .collect();
+            std::iter::once(decode(first))
+                .chain(tasks.into_iter().map(|t| t.join().unwrap()))
+                .collect::<std::result::Result<Vec<_>, _>>()
+        })
+        .map_err(napi::Error::from_reason)?;
+        for (block, graph) in blocks.into_iter().zip(graphs) {
+            self.districts.insert(block.key, Arc::new(graph));
+        }
         Ok(())
     }
 
@@ -150,7 +214,7 @@ impl NativeNetwork {
     #[napi]
     pub fn refine(&self, access: &NativeMotion, request: String) -> Result<AsyncTask<Refine>> {
         Ok(AsyncTask::new(Refine {
-            world: access.world.clone(),
+            world: access.world.for_search(),
             rules: access.rules,
             request: parse(&request)?,
             cancelled: self.cancelled.borrow().clone(),

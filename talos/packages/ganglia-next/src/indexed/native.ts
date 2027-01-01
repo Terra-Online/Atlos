@@ -22,7 +22,7 @@ export interface Refinement {
 declare module '#@/src/kernel/binary.ts' {
   interface Library {
     NativeNetwork: new (settings: string) => {
-      install(key: string, data: Buffer): void;
+      install(blocks: { key: string; data: Buffer }[]): void;
       forget(key: string): void;
       cancel(): void;
       /** The report contains only verified improvements, including any found
@@ -35,6 +35,10 @@ declare module '#@/src/kernel/binary.ts' {
       ): Promise<string>;
     };
 
+    CorridorBuilder: new (marks: string) => {
+      add(region: number, data: Buffer): void;
+      finish(): string[];
+    };
     DistrictBuilder: new () => {
       cancel(): void;
       compile(...args: NativeInput): Promise<{

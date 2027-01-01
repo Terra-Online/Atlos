@@ -70,6 +70,7 @@ pub fn boost_contacts(world: &World) -> Vec<Point> {
         .collect()
 }
 
+#[derive(Clone)]
 pub(crate) enum Failure {
     Motion(MotionError),
     Missing(&'static str),
@@ -210,9 +211,8 @@ pub(super) struct RopeDrop {
 }
 
 impl RopeDrop {
-    pub(super) fn catalog(physical: &Physical) -> Vec<Self> {
-        physical
-            .devices
+    pub(super) fn catalog(devices: Option<&DeviceFacts>) -> Vec<Self> {
+        devices
             .iter()
             .flat_map(|facts| {
                 facts.ropes.iter().filter_map(|rope| {

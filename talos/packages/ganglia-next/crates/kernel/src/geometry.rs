@@ -1,5 +1,5 @@
 use crate::types::Point;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub fn add(a: Point, b: Point) -> Point {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -65,6 +65,31 @@ impl Bounds {
         (0..3).all(|i| self.min[i] <= other.max[i] && self.max[i] >= other.min[i])
     }
 }
+// Boolean collision tests are indifferent to triangle order. Goals, contact
+// ties and footprint clipping can depend on it. A replay window normally
+// needs only probes, whereas a district enumerates faces while compiling.
+pub(crate) struct CollisionIndex {
+    pub probes: Index,
+    ordered: Option<OnceLock<Index>>,
+}
+
+impl CollisionIndex {
+    pub fn new(bounds: Arc<[Bounds]>, fast_probes: bool) -> Self {
+        let items = (0..bounds.len()).collect();
+        Self {
+            probes: Index::construct(bounds, items, fast_probes),
+            ordered: fast_probes.then(OnceLock::new),
+        }
+    }
+
+    pub fn ordered(&self) -> &Index {
+        match &self.ordered {
+            None => &self.probes,
+            Some(index) => index.get_or_init(|| Index::all(self.probes.item_bounds.clone())),
+        }
+    }
+}
+
 pub struct Index {
     nodes: Vec<Node>,
     item_bounds: Arc<[Bounds]>,
@@ -87,17 +112,41 @@ impl Index {
     }
 
     pub fn with_items(bounds: Arc<[Bounds]>, items: Vec<usize>) -> Self {
-        let mut result = Self {
+        Self::construct(bounds, items, false)
+    }
+
+    fn construct(bounds: Arc<[Bounds]>, mut items: Vec<usize>, partition: bool) -> Self {
+        // A window can construct three independent trees at once. Share
+        // the available cores and avoid spawning threads for short branches.
+        let lanes = if items.len() < 60_000 {
+            1
+        } else {
+            (std::thread::available_parallelism().map_or(1, usize::from) / 3)
+                .clamp(1, 4)
+                .min(items.len() / 30_000)
+        };
+        Self::subtree(&mut items, &bounds, partition, lanes)
+    }
+
+    fn subtree(items: &mut [usize], bounds: &Arc<[Bounds]>, partition: bool, lanes: usize) -> Self {
+        let mut tree = Self {
             nodes: Vec::new(),
             item_bounds: bounds.clone(),
             items: Vec::with_capacity(items.len()),
         };
         if !items.is_empty() {
-            result.build(items, &bounds);
+            tree.build(items, bounds, partition, lanes);
         }
-        result
+        tree
     }
-    fn build(&mut self, mut items: Vec<usize>, bounds: &[Bounds]) {
+
+    fn build(
+        &mut self,
+        items: &mut [usize],
+        bounds: &Arc<[Bounds]>,
+        partition: bool,
+        lanes: usize,
+    ) {
         let envelope = items
             .iter()
             .fold(bounds[items[0]], |a, &i| a.union(bounds[i]));
@@ -110,7 +159,7 @@ impl Index {
         });
         if items.len() <= 8 {
             self.nodes[id].item_count = items.len();
-            self.items.extend(items);
+            self.items.extend_from_slice(items);
         } else {
             let axis = (0..3)
                 .max_by(|&a, &b| {
@@ -118,15 +167,39 @@ impl Index {
                         .total_cmp(&(envelope.max[b] - envelope.min[b]))
                 })
                 .unwrap();
-            items.sort_unstable_by(|&a, &b| {
+            let compare = |&a: &usize, &b: &usize| {
                 (bounds[a].min[axis] + bounds[a].max[axis])
                     .total_cmp(&(bounds[b].min[axis] + bounds[b].max[axis]))
-            });
-            let right = items.split_off(items.len() / 2);
+            };
+            let mid = items.len() / 2;
+            if partition {
+                items.select_nth_unstable_by(mid, compare);
+            } else {
+                items.sort_unstable_by(compare);
+            }
+            let (left, right) = items.split_at_mut(mid);
             // Keep the established right-first query order, including ties in
             // support projection. Write a subtree in the order it is visited.
-            self.build(right, bounds);
-            self.build(items, bounds);
+            if lanes == 1 {
+                self.build(right, bounds, partition, 1);
+                self.build(left, bounds, partition, 1);
+            } else {
+                let other = std::thread::scope(|scope| {
+                    let job = scope.spawn(|| Self::subtree(left, bounds, partition, lanes / 2));
+                    self.build(right, bounds, partition, lanes - lanes / 2);
+                    job.join().unwrap()
+                });
+                // Subtree offsets are local. Relocate them at the same
+                // point in traversal order as the serial builder.
+                let next = self.nodes.len();
+                let start = self.items.len();
+                self.items.extend(other.items);
+                self.nodes.extend(other.nodes.into_iter().map(|node| Node {
+                    next: next + node.next,
+                    item_start: start + node.item_start,
+                    ..node
+                }));
+            }
         }
         self.nodes[id].next = self.nodes.len();
     }

@@ -170,16 +170,11 @@ pub(super) struct Catalog {
     empty: Index,
 }
 impl Catalog {
-    pub(super) fn new(physical: &Physical) -> Self {
+    pub(super) fn new(devices: Option<&DeviceFacts>) -> Self {
         let mut caps = Vec::new();
         let mut translations = Vec::new();
         let mut enabled = false;
-        for (support, facts) in physical
-            .devices
-            .iter()
-            .flat_map(|d| &d.moving_supports)
-            .enumerate()
-        {
+        for (support, facts) in devices.iter().flat_map(|d| &d.moving_supports).enumerate() {
             if facts.circular.is_some() || facts.assumption != "phase-free-swept-support" {
                 continue;
             }
@@ -242,7 +237,7 @@ impl World {
         let bounds = Bounds::points(&points);
         let radius = self.physical.ground.options.profile.radius;
         let up = self.physical.movement.max_slope.to_radians().cos();
-        for translation in &self.contacts.translations {
+        for translation in &self.devices.contacts.translations {
             let swept = translation.bounds.expand(radius + 0.03);
             if (0..3).any(|axis| {
                 bounds.min[axis] < swept.min[axis] || bounds.max[axis] > swept.max[axis]
@@ -319,11 +314,11 @@ impl World {
         }
     }
     pub fn has_contacts(&self) -> bool {
-        self.contacts.enabled
+        self.devices.contacts.enabled
     }
 
     fn walk_on_pose(&self, segment: &Segment, cap: Option<&Cap>) -> bool {
-        let (index, triangles) = cap.map_or((&self.contacts.empty, &[][..]), |c| {
+        let (index, triangles) = cap.map_or((&self.devices.contacts.empty, &[][..]), |c| {
             (&c.index, c.triangles.as_slice())
         });
         // A step has two standing contacts and a clearance corner. Validate
@@ -369,9 +364,12 @@ impl World {
             let bounds = Bounds::points(&[point]).expand(radius + self.support_search);
             let mut supported = false;
             for (index, triangles) in [
-                (self.collision_index.as_ref(), self.collision.as_slice()),
+                (&self.collision_index.probes, self.collision.as_slice()),
                 (self.box_support_index.as_ref(), self.box_support.as_slice()),
-                (self.circular_index.as_ref(), self.circular.as_slice()),
+                (
+                    &self.devices.circular_index,
+                    self.devices.circular.as_slice(),
+                ),
                 (index, triangles),
             ] {
                 index.query(bounds, |j| {
@@ -440,7 +438,7 @@ impl World {
         bodies
     }
     fn cap_contact(&self, point: Point, key: usize) -> bool {
-        let cap = &self.contacts.caps[key];
+        let cap = &self.devices.contacts.caps[key];
         let radius = self.physical.ground.options.profile.radius;
         cap.index
             .query(Bounds::points(&[point]).expand(radius + 0.03), |i| {
@@ -448,7 +446,7 @@ impl World {
             })
     }
     pub(crate) fn static_contact(&self, point: Point) -> bool {
-        self.contact_span_with([point, point], &self.contacts.empty, &[])
+        self.contact_span_with([point, point], &self.devices.contacts.empty, &[])
     }
 
     /// Export the admissible bindings of a directed graph action. Local cap
@@ -458,7 +456,7 @@ impl World {
     /// releases the pose. An empty list has no compatible continuation.
     pub fn pose_transitions(&self, segment: &Segment) -> Vec<PoseTransition<'_>> {
         let pose = |key: usize| {
-            let cap = &self.contacts.caps[key];
+            let cap = &self.devices.contacts.caps[key];
             let device = &self.physical.devices.as_ref().unwrap().moving_supports[cap.support];
             (device.id.as_str(), cap.pose)
         };
@@ -516,7 +514,8 @@ impl World {
                 return vec![];
             };
             let cap_at = |pose| {
-                self.contacts
+                self.devices
+                    .contacts
                     .caps
                     .iter()
                     .position(|cap| cap.support == ride.support_index && cap.pose == pose)
@@ -567,7 +566,7 @@ impl World {
             if moving.is_empty() {
                 return vec![Step::default()];
             }
-            return (0..self.contacts.caps.len())
+            return (0..self.devices.contacts.caps.len())
                 .filter(|&key| {
                     active.is_none_or(|k| key == k)
                         && moving.iter().all(|&p| self.cap_contact(p, key))
@@ -584,7 +583,7 @@ impl World {
         }
         let bounds = Bounds::points(&segment.points)
             .expand(self.physical.ground.options.profile.radius + 0.03);
-        if !self.moving_index.query(bounds, |_| true) {
+        if !self.devices.moving_index.query(bounds, |_| true) {
             return vec![Step::default()];
         }
         if self.walk_on_pose(segment, None) {
@@ -593,7 +592,7 @@ impl World {
         let free_start = self.static_contact(segment.start());
         let end_static = self.static_contact(segment.end());
         let mut next = Vec::new();
-        for (key, cap) in self.contacts.caps.iter().enumerate() {
+        for (key, cap) in self.devices.contacts.caps.iter().enumerate() {
             if !free_start && active.is_some_and(|i| i != key) {
                 continue;
             }
@@ -654,7 +653,7 @@ impl World {
             .flat_map(|d| &d.moving_supports)
             .collect();
         Some(used.into_iter().filter_map(|key|{
-            let cap=&self.contacts.caps[key];let source=facts[cap.support];let pose=source.poses.get(cap.pose)?;
+            let cap=&self.devices.contacts.caps[key];let source=facts[cap.support];let pose=source.poses.get(cap.pose)?;
             Some(serde_json::json!({"device":source.id,"family":source.family,"min":pose.min,"max":pose.max,"role":"use"}))
         }).collect())
     }

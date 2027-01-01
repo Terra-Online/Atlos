@@ -64,6 +64,7 @@ export async function openSceneLoader(
     ground: (await stat(paths.ground)).size,
   };
   type Kind = keyof typeof paths;
+  type Layer = Kind | 'all';
   type Request = { kind: Kind; block: Block; charge: number };
   const validate = (block: Block, size: number) =>
     Number.isSafeInteger(block.offset) &&
@@ -180,7 +181,11 @@ export async function openSceneLoader(
             throw new MissingBlock(
               `Physical block digest mismatch: ${paths[kind]}@${block.offset}`,
             );
-          cache.set(cacheKey(request), { value: deserialize(bytes), bytes: charge });
+          // Deserialized typed arrays may alias their input. A surviving small
+          // mesh must not pin its neighbours' entire coalesced read buffer.
+          const owned =
+            kind === 'collision' && length !== block.length ? Buffer.from(bytes) : bytes;
+          cache.set(cacheKey(request), { value: deserialize(owned), bytes: charge });
           resident += charge;
           reads++;
           if (kind === 'collision') collisionReads++;
@@ -237,7 +242,7 @@ export async function openSceneLoader(
     window: ReturnType<typeof describe>,
     held: number,
     signal: AbortSignal | undefined,
-    groundOnly: boolean,
+    layer: Layer,
     sparse: boolean,
   ) {
     const { bounds, tiles, revision } = window;
@@ -249,7 +254,7 @@ export async function openSceneLoader(
     });
     const padded = pad(bounds);
     const ids = new Set<number>();
-    if (!groundOnly)
+    if (layer !== 'ground')
       for (const tile of tiles) {
         const tileBounds: Bounds = {
           min: [Math.max(bounds.min[0], tile.x * span), Math.max(bounds.min[1], tile.z * span)],
@@ -264,8 +269,14 @@ export async function openSceneLoader(
     const collisionBlocks = [...ids]
       .sort((a, b) => a - b)
       .map((id) => manifest.collisionBlocks[id]);
-    const groundBlocks = tiles.map((tile) => manifest.tiles[tileKey(tile)]);
-    const groundBytes = groundBlocks.reduce((sum, block) => sum + block.length * 5, 0);
+    const navigation = tiles.map((tile) => manifest.tiles[tileKey(tile)]);
+    const charge = navigation.reduce((sum, block) => sum + block.length * 5, 0);
+    const groundBlocks = layer === 'collision' ? [] : navigation;
+    const groundBytes = layer === 'collision' ? 0 : charge;
+    // A deferred replay must still fit the complete window used by its
+    // verifier. Allow for the ground blocks and their assembled copy, but
+    // never retain or read those bytes unless projection requires them.
+    const deferred = 2 * (charge - groundBytes);
     const blocks: Request[] = [
       ...collisionBlocks.map((block) => ({
         kind: 'collision' as const,
@@ -282,6 +293,7 @@ export async function openSceneLoader(
     const groundTiles: GroundTile[] = [];
     let temporary = blocks.reduce((sum, { charge }) => sum + charge, 0);
     const reserve = (additional: number, active: ReadonlySet<string>) => {
+      additional += deferred;
       for (const [key, record] of cache) {
         if (retained + held + resident + additional <= budget) break;
         if (active.has(key)) continue;
@@ -303,14 +315,17 @@ export async function openSceneLoader(
     );
     const selected = (min: Vec3, max: Vec3) =>
       sparse ? tileBounds.some((tile) => intersects(min, max, tile)) : intersects(min, max, padded);
-    if (sparse && !groundOnly) {
+    const meshBytes = (shape: Shape) => shape.positions.byteLength + shape.indices.byteLength + 512;
+    // When both the decoded inputs and the assembled window fit, overlapping
+    // corridors can share verified source blocks. Otherwise stream the meshes
+    // one block at a time, keeping only their selected parts.
+    if (sparse && layer !== 'ground' && retained + held + 2 * temporary + deferred > budget) {
       let collisionBytes = 0;
-      // Sparse corridors may touch many large collision cells. Borrow one block
-      // at a time, and copy selected whole meshes so V8 backing buffers cannot
-      // keep discarded geometry alive. Receipts still bind to the complete mesh.
       const copyBlock = async (request: Request) => {
         const key = cacheKey(request);
-        reserve(2 * groundBytes + 2 * collisionBytes + 3 * request.block.length, new Set([key]));
+        const active = new Set([key]);
+        const growth = cache.has(key) ? 0 : request.charge;
+        reserve(2 * groundBytes + 2 * collisionBytes + growth + request.block.length, active);
         await loadMissing([request], signal);
         try {
           const entry = cache.get(key)!;
@@ -321,11 +336,8 @@ export async function openSceneLoader(
             // Include record/object overhead, in addition to both compact mesh
             // copies alive during final assembly. The resident charge includes
             // the decoded source block; one extra block covers its read buffer.
-            const bytes = shape.positions.byteLength + shape.indices.byteLength + 512;
-            reserve(
-              2 * groundBytes + 2 * (collisionBytes + bytes) + request.block.length,
-              new Set([key]),
-            );
+            const bytes = meshBytes(shape);
+            reserve(2 * groundBytes + 2 * (collisionBytes + bytes) + request.block.length, active);
             shapes.push({
               record: shape.record,
               positions: new Float64Array(shape.positions),
@@ -364,7 +376,8 @@ export async function openSceneLoader(
         (sum, request) => sum + (cache.has(cacheKey(request)) ? 0 : request.charge),
         0,
       );
-      reserve(temporary + growth, new Set(blocks.map(cacheKey)));
+      const active = new Set(blocks.map(cacheKey));
+      reserve(temporary + growth, active);
       await loadMissing(blocks, signal);
       for (const request of blocks) {
         const key = cacheKey(request);
@@ -376,6 +389,12 @@ export async function openSceneLoader(
             if (selected(shape.record.bounds.min, shape.record.bounds.max)) shapes.push(shape);
         } else groundTiles.push(entry.value as GroundTile);
       }
+      if (sparse && layer !== 'ground') {
+        // Retention is charged to the result, independent of unused meshes
+        // sharing a cell with the selected tiles.
+        temporary = shapes.reduce((sum, shape) => sum + meshBytes(shape), groundBytes);
+        reserve(temporary, active);
+      }
     }
     const assemblyStarted = performance.now();
     signal?.throwIfAborted();
@@ -384,9 +403,15 @@ export async function openSceneLoader(
     let vp = 0,
       tp = 0;
     const records = shapes.map((shape) => {
-      const record = { ...shape.record, first: tp / 3 };
+      const { min, max } = shape.record.bounds;
+      const record: Shape['record'] = {
+        ...shape.record,
+        bounds: { min: [...min], max: [...max] },
+        first: tp / 3,
+      };
       positions.set(shape.positions, vp);
-      for (const index of shape.indices) indices[tp++] = index + vp / 3;
+      const base = vp / 3;
+      for (let i = 0; i < shape.indices.length; i++) indices[tp++] = shape.indices[i] + base;
       vp += shape.positions.length;
       return record;
     });
@@ -419,7 +444,7 @@ export async function openSceneLoader(
     windows: readonly Window[],
     signal: AbortSignal | undefined,
     use: (snapshots: readonly Snapshot[]) => T | Promise<T>,
-    groundOnly = false,
+    layer: Layer = 'all',
   ) {
     if (closed) return Promise.reject(new Error('Physical scene loader is closed'));
     const result = tail.then(async () => {
@@ -432,7 +457,7 @@ export async function openSceneLoader(
           describe(window),
           held,
           signal,
-          groundOnly,
+          layer,
           Boolean(window.tiles?.length),
         );
         const collisionBytes = retainedBytes - groundBytes;
@@ -493,15 +518,16 @@ export async function openSceneLoader(
             walls: snapshot.collision.walls,
             retain: snapshot.retain,
           }),
-        true,
+        'ground',
       );
     },
     withWindow<T>(
       window: Window,
       signal: AbortSignal | undefined,
       use: (snapshot: Snapshot) => T | Promise<T>,
+      layer: 'all' | 'collision' = 'all',
     ) {
-      return withWindows([window], signal, ([snapshot]) => use(snapshot));
+      return withWindows([window], signal, ([snapshot]) => use(snapshot), layer);
     },
     stats: () => ({
       reads,

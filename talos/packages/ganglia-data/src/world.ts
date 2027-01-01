@@ -92,78 +92,103 @@ export async function openWorld(map: MapOptions) {
     const contains = (t: Tile) => Object.hasOwn(tiles, tileKey(t));
     const inputs = { scene, source, manifest: loader.digest, facts: fingerprint(facts) };
     const binding = fingerprint(inputs);
-    async function withWindow<T>(
-      window: Window,
-      use: (snapshot: PhysicalInput) => T | Promise<T>,
-      signal?: AbortSignal,
-      empty?: () => T,
-      walls: Wall[] = [],
-    ): Promise<T> {
-      signal?.throwIfAborted();
+    function select(window: Window) {
       if (!window.tiles?.length && [0, 1].some((i) => (window.max[i] - window.min[i]) / span > 512))
         throw new WindowLimit('Window exceeds tile limit');
       const requested = window.tiles?.length ? window.tiles : gridTiles(window, span);
       if (requested.length > 512) throw new WindowLimit('Window exceeds tile limit');
       const loaded = requested.filter(contains);
       if (!loaded.length) throw new MissingBlock('Outside physical coverage');
+      return { requested, loaded };
+    }
+    function capacityError(e: unknown): never {
+      if (e instanceof Error && e.message.startsWith('Physical window exceeds memory budget'))
+        throw new WindowLimit(e.message);
+      throw e;
+    }
+    async function withSurfaces<T>(
+      window: Window,
+      use: (surfaces: PhysicalInput['ground']['surfaces']) => T,
+      signal?: AbortSignal,
+    ) {
+      signal?.throwIfAborted();
+      const { loaded: tiles } = select(window);
+      return loader
+        .withGround({ ...window, tiles }, signal, ({ ground }) => use(ground.surfaces))
+        .catch(capacityError);
+    }
+    /** A consumer that can detect navigation lookups may defer the mesh
+     * and use withSurfaces on the same window before accepting a projection.
+     * Collision coverage and holes always describe the original request. */
+    async function withWindow<T>(
+      window: Window & { deferNavigation?: boolean },
+      use: (snapshot: PhysicalInput) => T | Promise<T>,
+      signal?: AbortSignal,
+      empty?: () => T,
+      walls: Wall[] = [],
+    ): Promise<T> {
+      signal?.throwIfAborted();
+      const { requested, loaded } = select(window);
+      const { deferNavigation } = window;
       const region = loader.describe({ ...window, tiles: loaded });
       return loader
-        .withWindow({ ...region.bounds, tiles: region.tiles }, signal, async (raw) => {
-          if (!raw.collision.indices.length && empty) return empty();
-          const build = { ...settings, bounds: region.bounds, tiles: region.tiles };
-          const identity = { scene, source, selection, coverage: raw.collision.coverage };
-          const constraints = [...raw.collision.walls, ...options.walls, ...walls];
-          // These arrays were freshly assembled for this window. Reverse upward
-          // triangles on non-walkable shapes without modifying resident blocks.
-          const { indices, positions, records } = raw.collision;
-          for (const { first, count, walkable } of records) {
-            if (walkable !== false) continue;
-            for (let i = 3 * first; i < 3 * (first + count); i += 3) {
-              const a = 3 * indices[i],
-                b = 3 * indices[i + 1],
-                c = 3 * indices[i + 2];
-              if (
-                (positions[b + 2] - positions[a + 2]) * (positions[c] - positions[a]) >
-                (positions[b] - positions[a]) * (positions[c + 2] - positions[a + 2])
-              ) {
-                [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+        .withWindow(
+          { ...region.bounds, tiles: region.tiles },
+          signal,
+          async (raw) => {
+            if (!raw.collision.indices.length && empty) return empty();
+            const build = { ...settings, bounds: region.bounds, tiles: region.tiles };
+            const identity = { scene, source, selection, coverage: raw.collision.coverage };
+            const constraints = [...raw.collision.walls, ...options.walls, ...walls];
+            // These arrays were freshly assembled for this window. Reverse upward
+            // triangles on non-walkable shapes without modifying resident blocks.
+            const { indices, positions, records } = raw.collision;
+            for (const { first, count, walkable } of records) {
+              if (walkable !== false) continue;
+              for (let i = 3 * first; i < 3 * (first + count); i += 3) {
+                const a = 3 * indices[i],
+                  b = 3 * indices[i + 1],
+                  c = 3 * indices[i + 2];
+                if (
+                  (positions[b + 2] - positions[a + 2]) * (positions[c] - positions[a]) >
+                  (positions[b] - positions[a]) * (positions[c + 2] - positions[a + 2])
+                ) {
+                  [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+                }
               }
             }
-          }
-          const input = {
-            ground: {
-              ...identity,
-              build,
-              surfaces: raw.ground.surfaces,
-              tiles: raw.ground.tiles,
-              options: {
-                ...options,
-                profile: settings.profile,
-                portals: raw.ground.portals,
-                walls: constraints,
-                locomotion: facts.locomotion,
+            const input = {
+              ground: {
+                ...identity,
+                build,
+                surfaces: raw.ground.surfaces,
+                tiles: deferNavigation ? region.tiles : raw.ground.tiles,
+                options: {
+                  ...options,
+                  profile: settings.profile,
+                  portals: raw.ground.portals,
+                  walls: constraints,
+                  locomotion: facts.locomotion,
+                },
+                missingTiles: requested.filter((t) => !contains(t)),
               },
-              missingTiles: requested.filter((t) => !contains(t)),
-            },
-            collision: {
-              ...raw.collision,
-              ...identity,
-              options: build,
-              exclusions: raw.collision.walls,
-            },
-            movement: facts.motion,
-            locomotion: facts.locomotion,
-            roundedWalls: constraints,
-            devices: facts.devices,
-          };
-          signal?.throwIfAborted();
-          return use(input);
-        })
-        .catch((e: unknown) => {
-          if (e instanceof Error && e.message.startsWith('Physical window exceeds memory budget'))
-            throw new WindowLimit(e.message);
-          throw e;
-        });
+              collision: {
+                ...raw.collision,
+                ...identity,
+                options: build,
+                exclusions: raw.collision.walls,
+              },
+              movement: facts.motion,
+              locomotion: facts.locomotion,
+              roundedWalls: constraints,
+              devices: facts.devices,
+            };
+            signal?.throwIfAborted();
+            return use(input);
+          },
+          deferNavigation ? 'collision' : 'all',
+        )
+        .catch(capacityError);
     }
     return {
       scene,
@@ -182,6 +207,7 @@ export async function openWorld(map: MapOptions) {
       }),
       contains,
       withWindow,
+      withSurfaces,
       async close() {
         try {
           await loader.close();

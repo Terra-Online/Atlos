@@ -2,7 +2,11 @@
 mod contacts;
 use crate::{devices::RopeDrop, geometry::*, types::*, walls::Walls};
 pub use contacts::{Contact, PoseTransition};
-use std::{collections::HashSet, sync::Arc, thread};
+use std::{
+    collections::HashSet,
+    sync::{Arc, OnceLock},
+    thread,
+};
 
 pub(crate) const STANDING_OFFSET: f64 = 0.005;
 const CONTACT_ENVELOPE: f64 = 0.02;
@@ -15,20 +19,15 @@ const WALK_SAMPLE_MIN: f64 = 0.025;
 pub struct World {
     pub physical: Arc<Physical>,
     support_search: f64,
-    contacts: Arc<contacts::Catalog>,
-    rope_drops: Arc<Vec<RopeDrop>>,
+    devices: Arc<DeviceIndex>,
     ground: Arc<Vec<[Point; 3]>>,
-    ground_index: Arc<Index>,
+    ground_index: Arc<OnceLock<Index>>,
     collision: Arc<Vec<[Point; 3]>>,
-    collision_index: Arc<Index>,
+    collision_index: Arc<CollisionIndex>,
     static_support_index: Arc<Index>,
     static_support_normals: Arc<Vec<Option<Point>>>,
     static_boxes: Arc<Vec<[Point; 8]>>,
     static_box_index: Arc<Index>,
-    moving: Arc<Vec<[Point; 3]>>,
-    moving_index: Arc<Index>,
-    circular: Arc<Vec<[Point; 3]>>,
-    circular_index: Arc<Index>,
     coverage: Option<Arc<TileCoverage>>,
     walls: Arc<Walls>,
     boxes: Arc<Vec<[Point; 3]>>,
@@ -120,8 +119,100 @@ fn static_boxes(collision: &Collision) -> Vec<[Point; 8]> {
         .collect()
 }
 
+fn triangulate(surfaces: &[Surface]) -> Vec<[Point; 3]> {
+    surfaces
+        .iter()
+        .flat_map(|s| {
+            (1..s.vertices.len().saturating_sub(1))
+                .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
+        })
+        .collect()
+}
+
+/// Geometry and contacts attached to devices cover the entire scene.
+/// They are independent of sparse terrain selection and the movement clock.
+pub struct DeviceIndex {
+    facts: Option<Arc<DeviceFacts>>,
+    surfaces: Vec<Surface>,
+    contacts: contacts::Catalog,
+    rope_drops: Vec<RopeDrop>,
+    moving: Vec<[Point; 3]>,
+    moving_index: Index,
+    circular: Vec<[Point; 3]>,
+    circular_index: Index,
+}
+impl DeviceIndex {
+    pub fn new(facts: Option<Arc<DeviceFacts>>) -> Result<Self, String> {
+        let mut surfaces = Vec::new();
+        for support in facts.iter().flat_map(|facts| &facts.moving_supports) {
+            if support.assumption != "phase-free-swept-support" {
+                continue;
+            }
+            if let Some(shape) = &support.circular {
+                crate::circular::validate(shape)?;
+                if support.family != "waterwheel" {
+                    return Err("Invalid circular support family".into());
+                }
+                surfaces.extend(support.surfaces.iter().cloned());
+            }
+        }
+        let circular = triangulate(&surfaces);
+        let circular_index = Index::new(
+            &circular
+                .iter()
+                .map(|t| Bounds::points(t))
+                .collect::<Vec<_>>(),
+        );
+
+        let moving_surfaces: Vec<_> = facts
+            .iter()
+            .flat_map(|facts| &facts.moving_supports)
+            .filter(|support| {
+                support.assumption == "phase-free-swept-support" && support.circular.is_none()
+            })
+            .flat_map(|support| support.surfaces.iter().cloned())
+            .collect();
+        // Possible support poses are mutually exclusive. Including every pose
+        // in the collision sweep would block passage under moving platforms.
+        let moving = triangulate(&moving_surfaces);
+        let moving_index =
+            Index::new(&moving.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
+        surfaces.extend(moving_surfaces);
+
+        Ok(Self {
+            contacts: contacts::Catalog::new(facts.as_deref()),
+            rope_drops: RopeDrop::catalog(facts.as_deref()),
+            moving,
+            moving_index,
+            circular,
+            circular_index,
+            surfaces,
+            facts,
+        })
+    }
+
+    pub fn replay(self: &Arc<Self>, mut physical: Physical) -> Result<World, String> {
+        physical.devices = self.facts.clone();
+        let fast_probes = physical.ground.options.profile.radius > 0.;
+        World::build(physical, fast_probes, self.clone())
+    }
+}
+
 impl World {
-    pub fn new(mut physical: Physical) -> Result<Self, String> {
+    pub fn new(physical: Physical) -> Result<Self, String> {
+        let devices = Arc::new(DeviceIndex::new(physical.devices.clone())?);
+        Self::build(physical, false, devices)
+    }
+
+    pub fn for_replay(physical: Physical) -> Result<Self, String> {
+        Arc::new(DeviceIndex::new(physical.devices.clone())?).replay(physical)
+    }
+
+    fn build(
+        mut physical: Physical,
+        fast_probes: bool,
+        devices: Arc<DeviceIndex>,
+    ) -> Result<Self, String> {
         let cell_height = physical
             .ground
             .build
@@ -199,67 +290,11 @@ impl World {
                 .take()
                 .unwrap_or_else(|| std::mem::take(&mut physical.ground.options.walls)),
         )?;
-        let mut circular_surfaces = Vec::new();
-        for support in physical
-            .devices
-            .iter()
-            .flat_map(|facts| &facts.moving_supports)
-        {
-            if support.assumption != "phase-free-swept-support" {
-                continue;
-            }
-            if let Some(shape) = &support.circular {
-                crate::circular::validate(shape)?;
-                if support.family != "waterwheel" {
-                    return Err("Invalid circular support family".into());
-                }
-                circular_surfaces.extend(support.surfaces.iter().cloned());
-            }
-        }
-        let circular: Vec<_> = circular_surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
-        let circular_index = Index::new(
-            &circular
-                .iter()
-                .map(|t| Bounds::points(t))
-                .collect::<Vec<_>>(),
-        );
-        physical.ground.surfaces.extend(circular_surfaces);
-        let moving_surfaces: Vec<_> = physical
-            .devices
-            .iter()
-            .flat_map(|facts| &facts.moving_supports)
-            .filter(|support| {
-                support.assumption == "phase-free-swept-support" && support.circular.is_none()
-            })
-            .flat_map(|support| support.surfaces.iter().cloned())
-            .collect();
-        // These are alternative support contacts, not solids occupying every
-        // pose at once. Keep them out of the collision sweep index.
-        let moving: Vec<_> = moving_surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
-        let moving_index =
-            Index::new(&moving.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
-        physical.ground.surfaces.extend(moving_surfaces);
-        let ground: Vec<_> = physical
+        physical
             .ground
             .surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
+            .extend_from_slice(&devices.surfaces);
+        let ground = triangulate(&physical.ground.surfaces);
         let positions = &physical.collision.positions;
         if positions.len() % 3 != 0
             || physical.collision.indices.len() % 3 != 0
@@ -298,9 +333,9 @@ impl World {
         physical.collision.positions = Vec::new();
         physical.collision.indices = Vec::new();
         let collision_bounds: Arc<[Bounds]> = collision.iter().map(|t| Bounds::points(t)).collect();
-        let build_ground =
-            || Index::new(&ground.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
-        let build_collision = || Index::all(collision_bounds.clone());
+        let ground_index = OnceLock::new();
+        let build_ground = || ground_index.get_or_init(|| Self::navigation(&ground));
+        let build_collision = || CollisionIndex::new(collision_bounds.clone(), fast_probes);
         let build_support = || {
             let minimum_up = physical.movement.max_slope.to_radians().cos();
             let normals: Vec<_> = collision
@@ -315,22 +350,26 @@ impl World {
             let index = Index::with_items(collision_bounds.clone(), items);
             (index, normals)
         };
-        let (ground_index, collision_index, (static_support_index, static_support_normals)) =
+        let (collision_index, (static_support_index, static_support_normals)) =
             if ground.len() + collision.len() >= 20_000 {
                 thread::scope(|scope| {
-                    let ground = scope.spawn(build_ground);
+                    if !fast_probes {
+                        scope.spawn(build_ground);
+                    }
                     let collision = scope.spawn(build_collision);
                     let support = build_support();
-                    (ground.join().unwrap(), collision.join().unwrap(), support)
+                    (collision.join().unwrap(), support)
                 })
             } else {
-                (build_ground(), build_collision(), build_support())
+                if !fast_probes {
+                    build_ground();
+                }
+                (build_collision(), build_support())
             };
-        let contacts = Arc::new(contacts::Catalog::new(&physical));
+
         Ok(Self {
             support_search: (cell_height.unwrap_or(0.1) * 3. + WALK_CLEARANCE).max(0.02),
-            contacts,
-            rope_drops: Arc::new(RopeDrop::catalog(&physical)),
+            devices,
             physical: Arc::new(physical),
             ground: Arc::new(ground),
             ground_index: Arc::new(ground_index),
@@ -340,10 +379,7 @@ impl World {
             static_support_normals: Arc::new(static_support_normals),
             static_boxes: Arc::new(static_boxes),
             static_box_index: Arc::new(static_box_index),
-            moving: Arc::new(moving),
-            moving_index: Arc::new(moving_index),
-            circular: Arc::new(circular),
-            circular_index: Arc::new(circular_index),
+
             coverage: coverage.map(Arc::new),
             boxes: Arc::new(Vec::new()),
             box_index: Arc::new(Index::new(&[])),
@@ -386,7 +422,8 @@ impl World {
         !self.collision.is_empty()
     }
     pub fn drop_source(&self, start: Point, end: Point) -> Option<String> {
-        self.rope_drops
+        self.devices
+            .rope_drops
             .iter()
             .find_map(|rope| rope.source(start, end))
             .map(str::to_owned)
@@ -419,7 +456,7 @@ impl World {
     }
     pub fn static_triangles(&self, bounds: Bounds) -> Vec<[Point; 3]> {
         let mut result = Vec::new();
-        self.collision_index.query(bounds, |i| {
+        self.collision_index.ordered().query(bounds, |i| {
             result.push(self.collision[i]);
             false
         });
@@ -552,10 +589,50 @@ impl World {
         within(feet).then_some(feet).ok_or(MotionError::Support)
     }
 
+    // All access to navigation triangles in replay goes through this
+    // shared index, including joint layouts derived from this world.
+    pub fn used_navigation(&self) -> bool {
+        self.ground_index.get().is_some()
+    }
+
+    /// Restore the omitted static surfaces before the circular and moving
+    /// supports, matching the combined index and projection tie order exactly.
+    pub fn with_navigation(&self, mut surfaces: Vec<Surface>) -> Self {
+        let mut world = self.clone();
+        let physical = Arc::make_mut(&mut world.physical);
+        surfaces.append(&mut physical.ground.surfaces);
+        world.ground = Arc::new(triangulate(&surfaces));
+        physical.ground.surfaces = surfaces;
+        world.ground_index = Arc::default();
+        world
+    }
+
+    /// A failed shortcut may consult the navigation fallback. Do not
+    /// attribute those speculative probes to a later proof of the winner.
+    pub fn for_search(&self) -> Self {
+        let mut world = self.clone();
+        if !self.used_navigation() {
+            world.ground_index = Arc::default();
+        }
+        world
+    }
+
+    fn navigation(ground: &[[Point; 3]]) -> Index {
+        Index::new(&ground.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>())
+    }
+
+    // Capsule motion normally obtains support from collision triangles.
+    // Build the ordered navigation fallback on the first projection that
+    // needs it, preserving the same tie order as district compilation.
+    fn navigation_index(&self) -> &Index {
+        self.ground_index
+            .get_or_init(|| Self::navigation(&self.ground))
+    }
+
     fn nearest_ground(&self, p: Point, min: f64, max: f64) -> Option<Point> {
         let mut best = None;
         let mut delta = f64::INFINITY;
-        self.ground_index.query(
+        self.navigation_index().query(
             Bounds {
                 min: [p[0] - 1e-8, min, p[2] - 1e-8],
                 max: [p[0] + 1e-8, max, p[2] + 1e-8],
@@ -598,8 +675,8 @@ impl World {
     fn navigation_only(&self) -> bool {
         self.coverage.is_none()
             && self.collision.is_empty()
-            && self.moving.is_empty()
-            && self.circular.is_empty()
+            && self.devices.moving.is_empty()
+            && self.devices.circular.is_empty()
             && self.boxes.is_empty()
     }
     // The source band applies to the supporting face, even when we retain
@@ -659,9 +736,10 @@ impl World {
         // A neighbouring higher rim patch must not lift this contact. Circular
         // contacts use their explicit horizontal footprint and authored height.
         let mut circular = None;
-        self.circular_index
+        self.devices
+            .circular_index
             .query(Bounds::points(&[p]).expand(0.02), |i| {
-                if let Some(y) = triangle_height(p, self.circular[i])
+                if let Some(y) = triangle_height(p, self.devices.circular[i])
                     && (-1e-6..=0.02).contains(&(p[1] - y))
                     && circular.is_none_or(|old: f64| (p[1] - y).abs() < (p[1] - old).abs())
                 {
@@ -693,19 +771,29 @@ impl World {
         // A point body chooses nearest height. Preserve the original index's
         // tie order for that degenerate profile; a capsule picks highest.
         let static_index = if radius == 0. {
-            &self.collision_index
+            self.collision_index.ordered()
         } else {
-            &self.static_support_index
+            self.static_support_index.as_ref()
         };
         for (index, triangles, moving, normals) in [
             (
                 static_index,
-                &self.collision,
+                self.collision.as_slice(),
                 false,
                 Some(&self.static_support_normals),
             ),
-            (&self.moving_index, &self.moving, true, None),
-            (&self.box_support_index, &self.box_support, false, None),
+            (
+                &self.devices.moving_index,
+                self.devices.moving.as_slice(),
+                true,
+                None,
+            ),
+            (
+                &self.box_support_index,
+                self.box_support.as_slice(),
+                false,
+                None,
+            ),
         ] {
             index.query(bounds, |i| {
                 let triangle = triangles[i];
@@ -775,8 +863,8 @@ impl World {
         }
         let intersects = swept_band([a, b], bounds, radius);
         let collision = [
-            (&self.collision_index, &self.collision),
-            (&self.box_index, &self.boxes),
+            (&self.collision_index.probes, &self.collision),
+            (self.box_index.as_ref(), &self.boxes),
         ]
         .into_iter()
         .any(|(index, triangles)| {
@@ -809,8 +897,8 @@ impl World {
         self.support_span_with(
             path,
             faces_only,
-            &self.moving_index,
-            &self.moving,
+            &self.devices.moving_index,
+            &self.devices.moving,
             CONTACT_ENVELOPE,
         )
     }
@@ -837,12 +925,7 @@ impl World {
                 Some(self.static_support_normals.as_slice()),
             )
         } else {
-            (
-                self.ground_index.as_ref(),
-                self.ground.as_slice(),
-                false,
-                None,
-            )
+            (self.navigation_index(), self.ground.as_slice(), false, None)
         };
         let minimum_up = self.physical.movement.max_slope.to_radians().cos();
         let mut bounds = Bounds::points(&path).expand(radius + envelope);
@@ -853,8 +936,8 @@ impl World {
             static_source,
             (moving_index, moving, true, None),
             (
-                self.circular_index.as_ref(),
-                self.circular.as_slice(),
+                &self.devices.circular_index,
+                self.devices.circular.as_slice(),
                 true,
                 None,
             ),
@@ -951,8 +1034,8 @@ impl World {
             || !self.support_span_with(
                 [a, b],
                 false,
-                &self.moving_index,
-                &self.moving,
+                &self.devices.moving_index,
+                &self.devices.moving,
                 self.support_search,
             )
             || distance(self.standing(a)?, a) > 1e-5
@@ -1008,8 +1091,8 @@ impl World {
         self.support_span_with(
             [from, to],
             false,
-            &self.moving_index,
-            &self.moving,
+            &self.devices.moving_index,
+            &self.devices.moving,
             self.support_search,
         )
     }
@@ -1188,9 +1271,9 @@ impl World {
         // local collision faces as terminal contacts without adding query nodes
         // to the prepared backbone. Standing and obstruction proofs still apply.
         for (index, triangles, physical) in [
-            (&self.ground_index, &self.ground, false),
-            (&self.box_support_index, &self.box_support, false),
-            (&self.collision_index, &self.collision, true),
+            (self.navigation_index(), &self.ground, false),
+            (self.box_support_index.as_ref(), &self.box_support, false),
+            (self.collision_index.ordered(), &self.collision, true),
         ] {
             index.query(
                 Bounds::points(&[query.goal]).expand(interaction.radius),

@@ -64,6 +64,11 @@ pub struct Action {
 }
 
 impl Action {
+    fn sprint_takeoff(&self) -> bool {
+        self.takeoff
+            .map_or(self.sprint, |gait| matches!(gait, Takeoff::Sprint))
+    }
+
     fn device(&self) -> Result<&str, Failure> {
         if self.control.is_some() || self.boost.is_some() {
             return Err(Failure::Rejected("control"));
@@ -125,24 +130,44 @@ impl Outcome {
     }
 }
 
-// Sweep results, including blocked walks, are immutable for one layout.
-// Goal clipping and resource scheduling never enter this cache.
+// A query fixes the collection volume. A terminal flight may collect
+// before reaching its aim, while an intermediate flight must land.
+#[derive(PartialEq, Eq, Hash)]
+enum Sweep {
+    Walk,
+    Flight {
+        jump: bool,
+        sprint: bool,
+        last: bool,
+    },
+}
+
+type Trace = Result<(Segment, bool), Failure>;
+
 #[derive(Default)]
-struct Walks {
-    traces: HashMap<[[u64; 3]; 2], Result<Segment, MotionError>>,
+struct Sweeps {
+    traces: HashMap<(Sweep, [[u64; 3]; 2]), Trace>,
     samples: usize,
 }
 
-impl Walks {
-    fn walk_to(&mut self, world: &World, from: Point, to: Point) -> Result<Segment, MotionError> {
-        const MAX_TRACES: usize = 512;
-        const MAX_SAMPLES: usize = 8192; // 256 KiB of point and time buffers.
-        let key = [from.map(f64::to_bits), to.map(f64::to_bits)];
+impl Sweeps {
+    fn get(
+        &mut self,
+        kind: Sweep,
+        from: Point,
+        to: Point,
+        compute: impl FnOnce() -> Trace,
+    ) -> Trace {
+        // A cross-map route alone can have a thousand sweeps. Evicting
+        // its prefix every pass defeats reuse on the very next replay.
+        const MAX_TRACES: usize = 4096;
+        const MAX_SAMPLES: usize = 131072; // 4 MiB of point and time buffers.
+        let key = (kind, [from.map(f64::to_bits), to.map(f64::to_bits)]);
         if let Some(segment) = self.traces.get(&key) {
             return segment.clone();
         }
-        let segment = world.walk_to(from, to);
-        let samples = segment.as_ref().map_or(0, |s| s.points.len());
+        let segment = compute();
+        let samples = segment.as_ref().map_or(0, |(s, _)| s.points.len());
         if samples <= MAX_SAMPLES {
             if self.traces.len() == MAX_TRACES || self.samples + samples > MAX_SAMPLES {
                 self.traces.clear();
@@ -207,9 +232,7 @@ impl World {
         } else {
             "drop"
         };
-        let sprint = action
-            .takeoff
-            .map_or(action.sprint, |gait| matches!(gait, Takeoff::Sprint));
+        let sprint = action.sprint_takeoff();
         let mut model = if sprint {
             self.physical.movement.model.clone()
         } else {
@@ -298,7 +321,7 @@ impl World {
         timeline: &mut Timeline<'_>,
         query: &Query,
         last: bool,
-        walks: Option<&mut Walks>,
+        cache: Option<&mut Sweeps>,
     ) -> Result<(Checkpoint, Segment), Failure> {
         use Failure::{Motion, Rejected};
         if let Some(from) = action.from
@@ -341,14 +364,38 @@ impl World {
                 {
                     to = p;
                 }
-                let segment = match walks {
-                    Some(walks) => walks.walk_to(self, position, to),
-                    None => self.walk_to(position, to),
+                let trace = || {
+                    self.walk_to(position, to)
+                        .map(|s| (s, false))
+                        .map_err(Motion)
                 };
-                (segment.map_err(Motion)?, false)
+                match cache {
+                    Some(cache) => cache.get(Sweep::Walk, position, to, trace)?,
+                    None => trace()?,
+                }
             }
             Mode::Jump | Mode::Drop | Mode::RunOff => {
-                self.replay_flight(position, action, timeline, collection, last)?
+                let trace = || self.replay_flight(position, action, timeline, collection, last);
+                // Boost expiry depends on the current resource clock. Leave
+                // steered and run-off trajectories on the full path as well.
+                if let Some(cache) = cache
+                    && action.control.is_none()
+                    && action.boost.is_none()
+                    && !matches!(action.mode, Mode::RunOff)
+                {
+                    cache.get(
+                        Sweep::Flight {
+                            jump: matches!(action.mode, Mode::Jump),
+                            sprint: action.sprint_takeoff(),
+                            last,
+                        },
+                        position,
+                        action.to,
+                        trace,
+                    )?
+                } else {
+                    trace()?
+                }
             }
             Mode::Rope => (
                 devices::replay_rope(self, action.device()?, position, action.to)?,
@@ -401,23 +448,23 @@ impl World {
         self.execute_plan(&request.query, &request.plan, rules, None, false)
     }
 
-    /// Execute alternative plans for one query. Only this immutable world's
-    /// walk geometry can be reused. Each plan starts a fresh resource clock.
+    /// Alternative plans for one query can share immutable sweeps. Each
+    /// plan still clips ground entries and starts a fresh resource clock.
     pub fn replay<'a>(
         &'a self,
         query: &'a Query,
         rules: Rules,
     ) -> impl FnMut(&Plan) -> Outcome + 'a {
-        let mut walks = Walks::default();
+        let mut cache = Sweeps::default();
         let mut placements = Vec::new();
         move |plan| {
             // Keep only the current joint layout, even when search alternates
             // between the same small set of box placements.
             if placements != plan.placements {
                 placements.clone_from(&plan.placements);
-                walks = Walks::default();
+                cache = Sweeps::default();
             }
-            self.execute_plan(query, plan, rules, Some(&mut walks), true)
+            self.execute_plan(query, plan, rules, Some(&mut cache), true)
         }
     }
 
@@ -426,7 +473,7 @@ impl World {
         query: &Query,
         plan: &Plan,
         rules: Rules,
-        walks: Option<&mut Walks>,
+        cache: Option<&mut Sweeps>,
         require_goal: bool,
     ) -> Outcome {
         let placements = &plan.placements;
@@ -437,7 +484,7 @@ impl World {
             };
         };
         if sources.is_empty() && placements.is_empty() {
-            return self.execute_layout(query, plan, rules, walks, require_goal);
+            return self.execute_layout(query, plan, rules, cache, require_goal);
         }
         if placements.iter().any(|p| {
             sources
@@ -456,7 +503,7 @@ impl World {
             };
         }
         self.layout(placements)
-            .execute_layout(query, plan, rules, walks, require_goal)
+            .execute_layout(query, plan, rules, cache, require_goal)
     }
 
     fn execute_layout(
@@ -464,7 +511,7 @@ impl World {
         query: &Query,
         plan: &Plan,
         rules: Rules,
-        mut walks: Option<&mut Walks>,
+        mut cache: Option<&mut Sweeps>,
         require_goal: bool,
     ) -> Outcome {
         if query.interaction.as_ref().is_some_and(|g| !g.valid()) {
@@ -533,7 +580,7 @@ impl World {
                 &mut timeline,
                 query,
                 last && require_goal,
-                walks.as_deref_mut(),
+                cache.as_deref_mut(),
             );
             match step {
                 Ok((checkpoint, sweep)) => {

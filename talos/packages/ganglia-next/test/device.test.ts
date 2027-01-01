@@ -4,7 +4,7 @@ import test from 'node:test';
 import { corners } from '@opendfieldmap/ganglia-data/model/placement';
 
 import { prepareTypeScript, type PhysicalInput, type Vec3 } from '#@/src/kernel/index.ts';
-import { prepareMotion } from '#@/src/kernel/native.ts';
+import { prepareMotion, prepareWindows } from '#@/src/kernel/native.ts';
 import { compare } from '#@/test/conformance.ts';
 import { scenarios } from '#@/test/controls.ts';
 import { lift, wheel, point, trip, device, liftRide, walk } from '#@/test/devices.ts';
@@ -195,4 +195,17 @@ test('a conveyor walk must fit one pose between the two sampled ends', () => {
   );
   assert(one.status === 'valid' && one.supportBoxes.length === 1);
   assert(two.status === 'rejected' && two.reason === 'contact');
+});
+
+test('motion windows honor a replacement device catalog at identical coordinates', () => {
+  const world = lift();
+  const other = structuredClone(world);
+  other.devices!.movingSupports![0].transfers[0].speed = null;
+  const open = prepareWindows(world.devices, 'standard');
+  const first = open(world).motion;
+  assert.deepEqual(open(other).motion.execute([liftRide]), [
+    { status: 'missing', reason: 'ride-speed', index: 0 },
+  ]);
+  const [ride] = first.execute([liftRide]);
+  assert(ride.status === 'valid' && ride.cost === 4);
 });

@@ -17,6 +17,7 @@ interface Report {
   limited: boolean;
   ordinaryPath: boolean | null;
   gaps: unknown[];
+  expanded: number;
   truncated: boolean;
 }
 
@@ -38,15 +39,12 @@ function createNetwork(input: PhysicalInput, rules: Rules = 'standard') {
   );
 }
 
-async function search(
+async function compile(
   input: PhysicalInput,
   query: RouteQuery,
   ports: Vec3[],
-  {
-    count = 4,
-    online = false,
-    rules = 'standard',
-  }: { count?: number; online?: boolean; rules?: Rules } = {},
+  online: boolean,
+  rules: Rules = 'standard',
 ) {
   const { library } = nativeLibrary();
   const network = createNetwork(input, rules);
@@ -57,7 +55,21 @@ async function search(
       marks: online ? [] : [{ position: query.goal, interaction: query.interaction }],
     }),
   );
-  network.install('local', compiled.data);
+  network.install([{ key: 'local', data: compiled.data }]);
+  return network;
+}
+
+async function search(
+  input: PhysicalInput,
+  query: RouteQuery,
+  ports: Vec3[],
+  {
+    count = 4,
+    online = false,
+    rules = 'standard',
+  }: { count?: number; online?: boolean; rules?: Rules } = {},
+) {
+  const network = await compile(input, query, ports, online, rules);
   const model = prepareMotion(input, rules);
   const report = JSON.parse(
     await network.search(
@@ -106,6 +118,41 @@ function course(floors: [number, number, number][], energy: number): PhysicalInp
     },
   };
 }
+test('a retry can transfer at an exact shared contact outside the compiled seam band', async () => {
+  const input = course([[-5, 5, 0]], 2);
+  const network = createNetwork(input);
+  const startHere = start([-4, 0.005, 0]);
+  const query = {
+    starts: [startHere],
+    goal: [4, 0.005, 0] as Vec3,
+    interaction: { radius: 0.1 },
+  };
+  // The two halo windows share this strip but only one attached the
+  // origin and only the other compiled the terminal interaction.
+  const port = start([0, 0.005, 0], 'overlap');
+  const { library } = nativeLibrary();
+  for (const west of [true, false]) {
+    const { data } = await new library.DistrictBuilder().compile(
+      ...nativeInput(input, {
+        core: { min: [west ? -204 : -12, -96], max: [west ? -12 : 180, 96] },
+        arrivals: west ? [startHere, port] : [port],
+        marks: west ? [] : [{ position: query.goal, interaction: query.interaction }],
+      }),
+    );
+    network.install([{ key: west ? 'west' : 'east', data }]);
+  }
+  const proposals = async (overlap: boolean) => {
+    const result: Report = JSON.parse(
+      await network.search(['west', 'east'], encode({ query, overlap, limit: 400, count: 2 })),
+    );
+    return result.plans;
+  };
+  assert.equal((await proposals(false)).length, 0);
+  const plans = await proposals(true);
+  const outcomes = prepareMotion(input).execute(plans.map((plan) => ({ query, plan })));
+  assert.ok(outcomes.some((outcome) => outcome.status === 'valid'));
+});
+
 function device(id: string, position: Vec3, kind = 'accelerate') {
   return {
     id,
@@ -215,7 +262,7 @@ test('two carriers at the same seam retain their own pose and source identity', 
         marks: west ? [] : [{ position: query.goal, interaction: query.interaction }],
       }),
     );
-    network.install(west ? 'west' : 'east', data);
+    network.install([{ key: west ? 'west' : 'east', data }]);
   }
   const report = JSON.parse(
     await network.search(['west', 'east'], encode({ query, count: 1, limit: 500 })),
@@ -248,6 +295,56 @@ for (const online of [false, true])
       assert.equal(report.truncated, false);
     },
   );
+
+test('a retry can repair a sprint-only crossing within the remaining expansion budget', async () => {
+  const input = course(
+    [
+      [-20, 0, 0],
+      [7, 8, 0],
+    ],
+    0,
+  );
+  const query = {
+    starts: [start([-18, 0, 0])],
+    goal: [7.5, 0.005, 0] as Vec3,
+    interaction: { radius: 0.2 },
+  };
+  // The compiled departure is too far back for a tired runner. Moving
+  // the takeoff toward the edge makes the same landing reachable.
+  const network = await compile(
+    input,
+    query,
+    [
+      [-2, 0, 0],
+      [-0.5, 0, 0],
+      [7, 0, 0],
+    ],
+    false,
+  );
+  const motion = prepareMotion(input);
+  const request = { query, overlap: true, count: 2 };
+  const budget = 120;
+  const first: Report = JSON.parse(
+    await network.search(['local'], encode({ ...request, limit: budget, probe: 8 })),
+  );
+  let result = first;
+  if (first.gaps.length) {
+    result = JSON.parse(
+      await network.search(
+        ['local'],
+        encode({
+          ...request,
+          limit: budget - first.expanded,
+          gaps: first.gaps,
+        }),
+        motion.native,
+      ),
+    );
+    assert.ok(first.expanded + result.expanded <= budget);
+  }
+  const replays = motion.execute(result.plans.map((plan) => ({ query, plan })));
+  assert.ok(replays.some((r) => r.status === 'valid'));
+});
 
 test('a later arrival can save its stamina for a sprint-only jump', async () => {
   const input = course(
@@ -313,7 +410,7 @@ test('direct access and indexed starts compete for the same proposal quota', asy
   const { data } = await new library.DistrictBuilder().compile(
     ...nativeInput(physical, { core: { min: [-5, -5], max: [5, 5] }, arrivals: [free], marks: [] }),
   );
-  network.install('local', data);
+  network.install([{ key: 'local', data }]);
   const report = JSON.parse(
     await network.search(
       ['local'],

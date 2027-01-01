@@ -4,8 +4,7 @@ import { prepare, type Request } from '@opendfieldmap/ganglia-data/prepare';
 
 import { openWorld, type MapOptions } from './data/world.ts';
 import { indexDirectory } from './indexed/directory.ts';
-import indexed from './indexed/index.ts';
-import { openIndex } from './indexed/store.ts';
+import indexed, { openPrepared } from './indexed/index.ts';
 import { openMap } from './indexed/world.ts';
 import type { Preparation } from './solver.ts';
 
@@ -64,21 +63,29 @@ export function runsRoot(runs?: string) {
     ? resolve(runs)
     : resolve(import.meta.dirname, '..', process.env.GANGLIA_RUNS ?? '.local/runs');
 }
-export async function indexedDirectory(
-  config: Preparation,
-  options: { existing?: boolean; index?: string } = {},
-) {
+type Selection = { existing?: boolean; index?: string };
+async function select(config: Preparation, options: Selection) {
   const world = await openMap(config);
   try {
     const directory =
       options.index !== undefined
         ? resolve(options.index)
         : await indexDirectory(config.directory, world, config.rules);
-    if (options.existing) await openIndex(directory, world, config.rules);
-    return directory;
+    const chosen = { ...config, directory };
+    if (options.existing) chosen.indexId = (await openPrepared(chosen, world)).id;
+    return chosen;
   } finally {
     await world.close();
   }
+}
+
+export async function indexedDirectory(config: Preparation, options: Selection = {}) {
+  return (await select(config, options)).directory;
+}
+
+/** Keep every load of an explicit preparation on the same set of artifacts. */
+export function pinIndex(config: Preparation) {
+  return select(config, { existing: true, index: config.directory });
 }
 
 export async function openIndexed({
@@ -122,14 +129,14 @@ export async function openIndexed({
       if (!world.catalog) throw Error('Missing gameplay catalog');
       const { catalog } = world.catalog;
       const rules = 'standard';
-      const config: Preparation = {
+      let config: Preparation = {
         map: { ...map, source: world.source },
         catalog: { anchors: catalog.anchors, targets: catalog.targets },
         rules,
         directory: join(runsRoot(runs), 'indexed', scene),
       };
       try {
-        config.directory = await indexedDirectory(config, { index, existing: true });
+        config = await select(config, { index, existing: true });
       } catch (e) {
         throw Error(
           'Cannot open ' +
