@@ -85,6 +85,19 @@ it.each([
     expect(screen.getByRole('button').textContent).toBe(world.failure.send);
 });
 
+it.each(['AbortError', 'TimeoutError'])('stops an interrupted pipeline without opening another backend (%s)', async name => {
+    const reason = `GPU pipeline compilation failed (render: mesh, ${name}). Operation interrupted`;
+    create.mockImplementation((_canvas, stopped, _signal, _profile, _preference, _beforeDevice, report) => {
+        report?.({ stage: 'renderer', preference: 'default' });
+        queueMicrotask(() => stopped(reason));
+        return new Promise(() => {});
+    });
+    render(<App autoRecover fallback={vi.fn()} overlay={() => null}
+        failureView={message => <p role="alert">{message}</p>} />);
+    expect((await screen.findByRole('alert')).textContent).toBe(reason);
+    expect(create).toHaveBeenCalledOnce();
+});
+
 it('stops after memory failures on both lower-load backends', async () => {
     const aborted: AbortSignal[] = [];
     create.mockImplementation((_canvas, stopped, signal, _profile, _preference, beforeDevice, report, _fallback, recovery) => {

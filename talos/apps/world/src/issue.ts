@@ -34,11 +34,11 @@ function vertexStorage(limits?: GPUSupportedLimits) {
 }
 
 function reportBody(reason: string, graphics?: GraphicsInfo, attempts: readonly GraphicsAttempt[] = [], notes = '') {
-    const first = attempts[0]?.graphics;
-    const validation = first?.layoutValidation ?? graphics?.layoutValidation;
-    const earlyWorkload = first?.workload;
+    const layout = attempts.find(({ graphics }) => graphics?.layoutValidation)?.graphics ?? graphics;
+    const validation = layout?.layoutValidation;
+    const earlyWorkload = attempts.find(({ graphics }) => graphics?.workload)?.graphics?.workload;
     const workload = earlyWorkload ?? graphics?.workload;
-    const vertexLimit = vertexStorage(first?.limits ?? graphics?.limits);
+    const vertexLimit = vertexStorage(layout?.limits);
     const toMiB = (bytes: number) => Math.round(bytes / (1024 ** 2));
     const sample = workload && [
         workload.scene, workload.level, workload.output.join('×'),

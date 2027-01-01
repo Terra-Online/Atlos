@@ -242,6 +242,9 @@ it.each([
     ['internal', 'transient compiler error', 2],
     ['validation', 'bad binding', 1],
     ['internal', 'DXGI_ERROR_DEVICE_HUNG (0x887A0006)', 1],
+    ['internal', 'GPU driver reset', 1],
+    ['internal', 'GPU process crashed', 1],
+    ['internal', 'TimeoutError: compilation interrupted', 1],
     ['internal', 'out of memory', 1],
 ] as const)('bounds pipeline recovery and reports the failed pass for %s / %s', async (reason, message, calls) => {
     class Failure extends Error {
@@ -338,7 +341,10 @@ it('limits outstanding GPU frames and releases capacity after completion or loss
     expect(draw).not.toHaveBeenCalled();
 });
 
-it('handles a removal reported via validation and device.lost only once', async () => {
+it.each([
+    ['DXGI_ERROR_DEVICE_REMOVED (0x887A0005)', 'device-removed'],
+    ['DXGI_ERROR_DEVICE_HUNG (0x887A0006)', undefined],
+] as const)('handles %s reported via validation and device.lost only once', async (code, failure) => {
     const done = Promise.withResolvers<{ reason: string; message: string }>();
     const device = Object.assign(new EventTarget(), { lost: done.promise });
     const adapter = { features: new Set(), limits: {}, requestDevice: () => Promise.resolve(device) };
@@ -355,9 +361,10 @@ it('handles a removal reported via validation and device.lost only once', async 
         );
         fail('Ordinary validation error');
         expect(lost).not.toHaveBeenCalled();
-        const message = 'GetDeviceRemovedReason failed with DXGI_ERROR_DEVICE_HUNG (0x887A0006)';
+        const message = 'GetDeviceRemovedReason failed with ' + code;
         fail(message);
-        expect(lost).toHaveBeenCalledWith(message);
+        if (failure) expect(lost).toHaveBeenCalledWith(message, failure);
+        else expect(lost).toHaveBeenCalledWith(message);
         done.resolve({ reason: 'unknown', message });
         await done.promise;
         expect(lost).toHaveBeenCalledTimes(1);
