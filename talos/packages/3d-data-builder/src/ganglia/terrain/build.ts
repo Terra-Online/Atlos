@@ -31,6 +31,7 @@ export type Field = (
   positions: number[],
   bounds: [Vec3, Vec3],
   settings: Settings,
+  areas?: number[],
   contours?: RecastContourSet,
 ) => Surface[] | null;
 interface BoundaryEdge {
@@ -184,11 +185,32 @@ function supportHeightRanges(vertices: number[], settings: Settings) {
     context.destroy();
   }
 }
+function buildLayer(
+  vertices: number[],
+  bounds: [Vec3, Vec3],
+  settings: Settings,
+  field?: Field,
+  areas?: number[],
+): Surface[] {
+  const built = field?.(vertices, bounds, settings, areas);
+  if (built) return built;
+  // A native field can defer hole bridging to WASM and take over again
+  // after contour construction, before the expensive detail refinement.
+  return buildSupportField(
+    vertices,
+    bounds,
+    settings,
+    areas,
+    field ? (contours) => field(vertices, bounds, settings, areas, contours) : undefined,
+  );
+}
+
 function buildHeightLayers(
   vertices: number[],
   min: Vec3,
   max: Vec3,
   settings: Settings,
+  field?: Field,
 ): Surface[] {
   // Headroom and radius erosion need neighboring support even when it belongs to
   // another core. Chamfer-distance diagonals traverse two support connections,
@@ -262,16 +284,17 @@ function buildHeightLayers(
       Math.max(Math.round(paddedLow / settings.ch), Math.floor(bottom / settings.ch)) * settings.ch;
     const nativeHigh =
       Math.min(Math.round(paddedHigh / settings.ch), Math.ceil(top / settings.ch)) * settings.ch;
-    const built = buildSupportField(
+    const built = buildLayer(
       selected,
       [
         [min[0], nativeLow, min[2]],
         [max[0], nativeHigh, max[2]],
       ],
       settings,
+      field,
       selectedAreas,
     );
-    for (const surface of built!) {
+    for (const surface of built) {
       const bottom = Math.min(...surface.vertices.map((point) => point[1]));
       const top = Math.max(...surface.vertices.map((point) => point[1]));
       // Independently simplified detail meshes do not share an exact contour at
@@ -355,22 +378,10 @@ async function buildSurfaces(geometry: CollisionGeometry, options: BuildOptions,
     walkableClimb: climb,
     maxSimplificationError: 0.5,
   };
-  const layers = (max[1] - min[1]) / cellHeight > 8190;
-  if (field && !layers) {
-    const built = field(vertices, [min, max], settings);
-    if (built) return built;
-  }
   await init();
-  if (layers) return buildHeightLayers(vertices, min, max, settings);
-  // A native field can defer hole bridging to WASM and take over again
-  // after contour construction, before the expensive detail refinement.
-  return buildSupportField(
-    vertices,
-    [min, max],
-    settings,
-    undefined,
-    field ? (contours) => field(vertices, [min, max], settings, contours) : undefined,
-  );
+  if ((max[1] - min[1]) / cellHeight > 8190)
+    return buildHeightLayers(vertices, min, max, settings, field);
+  return buildLayer(vertices, [min, max], settings, field);
 }
 function boundaryEdges(surfaces: Surface[], axis: 0 | 2, boundary: number): BoundaryEdge[] {
   const other = axis === 0 ? 2 : 0,

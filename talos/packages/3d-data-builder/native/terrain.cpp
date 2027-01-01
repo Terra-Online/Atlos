@@ -17,26 +17,24 @@ napi_value failure(napi_env env, const char *reason) {
   return nullptr;
 }
 
-float *array(napi_env env, napi_value value, size_t &size) {
+template <typename T>
+T *array(napi_env env, napi_value value, napi_typedarray_type expected, size_t &size) {
   napi_typedarray_type type;
   void *data;
   if (napi_get_typedarray_info(env, value, &type, &size, &data, nullptr, nullptr) != napi_ok ||
-      type != napi_float32_array)
+      type != expected)
     return nullptr;
-  return static_cast<float *>(data);
+  return static_cast<T *>(data);
 }
 
 // Only simplified contours feed rcBuildPolyMesh. Preserve their order and
 // integer flags verbatim when WASM resolved an ambiguous hole connection.
 bool readContours(napi_env env, napi_value value, const rcCompactHeightfield &field, float error,
                   rcContourSet &out) {
-  napi_typedarray_type type;
-  void *data;
   size_t n;
-  if (napi_get_typedarray_info(env, value, &type, &n, &data, nullptr, nullptr) != napi_ok ||
-      type != napi_int32_array || !data || !n)
+  auto p = array<int>(env, value, napi_int32_array, n);
+  if (!p || !n)
     return false;
-  auto p = static_cast<const int *>(data);
   const auto end = p + n;
   const int count = *p++;
   if (count <= 0 || static_cast<size_t>(count) > (n - 1) / 3)
@@ -76,13 +74,13 @@ bool readContours(napi_env env, napi_value value, const rcCompactHeightfield &fi
 }
 
 napi_value bake(napi_env env, napi_callback_info info) {
-  size_t argc = 3;
-  napi_value args[3];
+  size_t argc = 4;
+  napi_value args[4];
   if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok || argc < 2)
     return failure(env, "Expected terrain triangles and parameters");
   size_t length, count;
-  float *positions = array(env, args[0], length);
-  float *params = array(env, args[1], count);
+  float *positions = array<float>(env, args[0], napi_float32_array, length);
+  float *params = array<float>(env, args[1], napi_float32_array, count);
   if (!positions || !params || length == 0 || length % 9 || length > INT_MAX || count != 15)
     return failure(env, "Invalid terrain buffers");
 
@@ -104,7 +102,7 @@ napi_value bake(napi_env env, napi_callback_info info) {
   rcContext ctx(false);
   std::vector<int> indices(vertices);
   std::iota(indices.begin(), indices.end(), 0);
-  std::vector<unsigned char> areas(triangles);
+  std::vector<unsigned char> marked;
   rcHeightfield field;
   rcCompactHeightfield compact;
   rcContourSet contours;
@@ -113,10 +111,23 @@ napi_value bake(napi_env env, napi_callback_info info) {
 
   if (!rcCreateHeightfield(&ctx, field, width, depth, lo, hi, cs, ch))
     return failure(env, "Ground heightfield creation failed");
-  rcMarkWalkableTriangles(&ctx, slope, positions, vertices, indices.data(), triangles,
-                          areas.data());
-  if (!rcRasterizeTriangles(&ctx, positions, vertices, indices.data(), areas.data(), triangles,
-                            field, climb))
+  // A clipped layer inherits the original triangles' walkability. Testing
+  // the slope again after clipping can flip a face at the threshold.
+  const unsigned char *areas;
+  napi_valuetype type;
+  if (argc >= 3 && napi_typeof(env, args[2], &type) == napi_ok && type != napi_undefined) {
+    size_t size;
+    areas = array<unsigned char>(env, args[2], napi_uint8_array, size);
+    if (!areas || size != static_cast<size_t>(triangles))
+      return failure(env, "Invalid terrain triangle areas");
+  } else {
+    marked.resize(triangles);
+    rcMarkWalkableTriangles(&ctx, slope, positions, vertices, indices.data(), triangles,
+                            marked.data());
+    areas = marked.data();
+  }
+  if (!rcRasterizeTriangles(&ctx, positions, vertices, indices.data(), areas, triangles, field,
+                            climb))
     return failure(env, "Ground rasterization failed");
   rcFilterLowHangingWalkableObstacles(&ctx, climb, field);
   rcFilterWalkableLowHeightSpans(&ctx, height, field);
@@ -126,7 +137,7 @@ napi_value bake(napi_env env, napi_callback_info info) {
       !rcBuildRegions(&ctx, compact, 0, 0, 0))
     return failure(env, "Ground support construction failed");
   const bool ready =
-      argc == 3 ? readContours(env, args[2], compact, error, contours)
+      argc == 4 ? readContours(env, args[3], compact, error, contours)
                 : rcBuildContours(&ctx, compact, error, edge, contours, RC_CONTOUR_TESS_WALL_EDGES);
   if (!ready || !rcBuildPolyMesh(&ctx, contours, nvp, mesh) ||
       (mesh.npolys && !rcBuildPolyMeshDetail(&ctx, mesh, compact, cs, ch, detail)))
