@@ -123,7 +123,7 @@ export function pack(install: Install, request: Pack) {
   );
   return artifact({
     name: 'pack',
-    version: 1,
+    version: 2,
     budget: (full ? 24 : 8) * GiB,
     inputs: { client: client.identity, ...selection, full, modelBytes },
     deps: { reader: defer(conversions, client.identity) },
