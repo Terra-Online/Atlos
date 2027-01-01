@@ -39,9 +39,16 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
                     fallback={fallback}
+                    autoRecover
                     graphics={(info) => { graphics = info; }}
-                    failureView={(reason, retry, reduced) => (
-                        <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} stop={stop} />
+                    failureView={(reason, retry, attempts) => (
+                        <Failure
+                            reason={reason}
+                            retry={retry?.mode === 'webgl2' && typeof WebGL2RenderingContext === 'undefined' ? undefined : retry}
+                            graphics={graphics}
+                            attempts={attempts}
+                            stop={stop}
+                        />
                     )}
                     showSidePanels={inspectRoute}
                     filtersUrl={
@@ -49,13 +56,14 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
                             | string
                             | undefined
                     }
-                    overlay={(viewer, panelRoot) => (
+                    overlay={(viewer, panelRoot, attempts) => (
                         <>
                             <Preview
                                 viewer={viewer}
                                 graphics={graphics}
                                 scenes={scenes}
                                 panelRoot={panelRoot}
+                                attempts={attempts}
                                 showCamera={!inspectRoute}
                             />
                             {BenchmarkRoute && (

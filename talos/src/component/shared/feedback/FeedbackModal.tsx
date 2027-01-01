@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent } from 'react';
+import { Fragment, useRef, useState, type ChangeEvent, type ClipboardEvent, type FormEvent, type ReactNode } from 'react';
 import HeadbarToggleIcon from '@/assets/logos/close.svg?react';
 import { AttachmentList, AttachmentRow } from '@/component/shared/ugc/AttachmentRow';
 import FeedbackIcon from '@/assets/images/UI/feedback.svg?react';
@@ -19,7 +19,9 @@ const DISCORD_FORUM = 'https://discord.gg/qRGPbRXTQx';
 type Status = 'sent' | 'queued' | 'unconfirmed' | 'rateLimited' | 'failed';
 type Attachment = { id: number; file: File };
 
-export default function FeedbackModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function FeedbackModal({
+    open, onClose, report,
+}: { open: boolean; onClose: () => void; report?: ReactNode }) {
     const t = useTranslateUI();
     const [value, setValue] = useState('');
     const [pending, setPending] = useState(false);
@@ -117,6 +119,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
                 { faces: ['r', 'h'], text: images.map(({ file }) => file.name).join('') },
             ]}
         >
+            {report}
             <form className={styles.form} onSubmit={(event) => void submit(event)} aria-busy={pending}>
                 <p className={modalStyles.modalCopy}>
                     {t('feedback.disclosure').split(/<br\s*\/?>/i).map((line, index) => (

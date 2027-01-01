@@ -6,7 +6,7 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react';
-import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
+import { useViewerState, type GraphicsAttempt, type Viewer } from '@endfield/noclip-viewer/host';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
@@ -15,6 +15,7 @@ import { CameraShortcuts } from './camera-shortcuts';
 import { useWorld } from './locale';
 import { VirtualJoystick } from './virtual-joystick';
 import { RollingNumber } from './rolling-number';
+import { RecoveredReport } from './failure';
 import styles from './camera-bar.module.scss';
 
 const degrees = (radians: number): string =>
@@ -36,10 +37,12 @@ const Feedback = memo(function Feedback({
     viewer,
     title,
     hidden,
+    attempts,
 }: {
     viewer: Viewer;
     title: string;
     hidden: boolean;
+    attempts?: readonly GraphicsAttempt[];
 }) {
     const [open, setOpen] = useState(false);
     const Modal = useRetryImport(loadFeedback, open && !hidden)?.default;
@@ -68,7 +71,8 @@ const Feedback = memo(function Feedback({
             >
                 {title}
             </button>
-            {Modal && <Modal open={open && !hidden} onClose={() => setOpen(false)} />}
+            {Modal && <Modal open={open && !hidden} onClose={() => setOpen(false)}
+                report={attempts?.length ? <RecoveredReport attempts={attempts} /> : undefined} />}
         </>
     );
 });
@@ -76,10 +80,12 @@ const Feedback = memo(function Feedback({
 export function CameraBar({
     viewer,
     onBar,
+    attempts,
     hidden = false,
 }: {
     viewer: Viewer;
     onBar: (element: HTMLElement | null) => void;
+    attempts?: readonly GraphicsAttempt[];
     hidden?: boolean;
 }) {
     const subscribe = useCallback(
@@ -205,7 +211,7 @@ export function CameraBar({
                         />
                     )}
                 </div>
-                <Feedback viewer={viewer} title={feedback} hidden={hidden} />
+                <Feedback viewer={viewer} title={feedback} hidden={hidden} attempts={attempts} />
             </section>
             {coarse && <VirtualJoystick controls={viewer.controls} label={labels.move} />}
         </>

@@ -100,6 +100,32 @@ $warning: url('@/assets/logos/announce.svg') center / contain no-repeat;
     color: var(--world-error-detail);
 }
 
+.notes {
+    display: grid;
+    gap: 4px;
+    margin-block-start: 12px;
+
+    textarea {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid var(--world-error-border);
+        border-radius: 6px;
+        background: var(--world-error-message);
+        color: var(--world-error-text);
+        font: inherit;
+        resize: vertical;
+    }
+}
+
+.recovered {
+    margin-block-end: 12px;
+
+    > summary {
+        cursor: pointer;
+    }
+}
+
 .actions {
     display: flex;
     flex-wrap: wrap;

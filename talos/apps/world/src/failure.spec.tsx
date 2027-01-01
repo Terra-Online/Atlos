@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Viewer, ViewerApp, type GraphicsInfo, type OpenFallback } from '@endfield/noclip-viewer/host';
 import { prepareAdapter } from '@endfield/noclip-viewer/package-source';
-import { Failure } from './failure';
+import { Failure, RecoveredReport } from './failure';
 import { worldIssue } from './issue';
 import { world } from './locale/data/ui/en-US.json';
+import { open as openWebGL } from './webgl/device';
 
 // The renderer reads these WebGPU constants on import, before opening a device.
 vi.hoisted(() => vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 }));
@@ -13,6 +14,7 @@ const { failure } = world;
 
 afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
 
@@ -21,11 +23,12 @@ function openViewer(fallback?: OpenFallback) {
     render(
         <ViewerApp
             fallback={fallback}
+            autoRecover
             overlay={() => null}
             showSidePanels={false}
             graphics={info => { graphics = info; }}
-            failureView={(reason, retry, reduced) =>
-                <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} />}
+            failureView={(reason, retry) =>
+                <Failure reason={reason} retry={retry} graphics={graphics} />}
         />,
     );
     return () => graphics;
@@ -114,23 +117,68 @@ it('does not open WebGL2 for an aborted adapter lookup or a crashed GPU process'
     expect(fallback).not.toHaveBeenCalled();
 });
 
-it('stops repeating a removed D3D12 queue when explicit recovery fails with the same message', async () => {
+it('automatically switches to lower-load WebGL2 on a fresh canvas after D3D12 queue removal', async () => {
     const message = 'D3D12 create command queue failed with DXGI_ERROR_DEVICE_REMOVED (0x887A0005)';
     const requestDevice = vi.fn().mockRejectedValue(new Error(message));
     const requestAdapter = vi.fn(() => Promise.resolve({
         info: { vendor: 'intel', architecture: 'gen-12lp' }, limits: {}, features: new Set(), requestDevice,
     }));
-    vi.stubGlobal('navigator', { gpu: { requestAdapter }, userAgent: 'Windows NT 10.0 Chrome/158.0' });
-    const fallback = vi.fn<OpenFallback>();
-    openViewer(fallback);
-    const retry = await screen.findByRole('button', { name: failure.retryReduced });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter }, userAgent: 'Windows NT 10.0 Chrome/159.0' });
+    const opening = Promise.withResolvers<Awaited<ReturnType<OpenFallback>>>();
+    const fallback = vi.fn<OpenFallback>().mockReturnValue(opening.promise);
+    const graphics = openViewer(fallback);
+    const oldCanvas = document.querySelector('canvas');
+    await waitFor(() => expect(fallback).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(graphics()).toMatchObject({ backend: 'webgl2', reduced: true, fallbackFrom: 'device-removed' });
+    opening.reject(new DOMException('No floating-point targets', 'NotSupportedError'));
+    expect((await screen.findByRole('alert')).textContent)
+        .toBe(message + '\nWebGL2: No floating-point targets');
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(fallback.mock.calls[0][0]).not.toBe(oldCanvas);
+    expect(requestAdapter).toHaveBeenCalledOnce();
     expect(requestDevice).toHaveBeenCalledOnce();
-    fireEvent.click(retry);
-    expect((await screen.findByRole('button')).textContent).toBe(failure.send);
-    expect(screen.getByRole('alert').textContent).toBe(message);
-    expect(screen.getByRole('heading').textContent).toBe(failure.title);
-    expect(screen.getByText(failure.help.removed)).toBeTruthy();
-    expect(requestDevice).toHaveBeenCalledTimes(2);
-    expect(requestAdapter).toHaveBeenCalledTimes(2);
-    expect(fallback).not.toHaveBeenCalled();
+    expect(screen.getByRole('button').textContent).toBe(failure.send);
+});
+
+it('automatically tries one fresh WebGL2 context when context creation is declined', async () => {
+    const requestAdapter = vi.fn().mockResolvedValue(null);
+    vi.stubGlobal('navigator', {
+        gpu: { requestAdapter },
+        userAgent: 'X11; Linux x86_64 Chrome/135.0 XiaoMi/MiuiBrowser/20.6.1101221',
+    });
+    const contexts = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+        const event = Object.assign(new Event('webglcontextcreationerror'), { statusMessage: 'Too many active contexts' });
+        this.dispatchEvent(event);
+        return null;
+    });
+    const graphics = openViewer(openWebGL);
+    const oldCanvas = document.querySelector('canvas');
+    const reason = (await screen.findByRole('alert')).textContent!;
+    expect(reason).toContain('Too many active contexts');
+    expect(screen.getByRole('button').textContent).toBe(failure.send);
+    expect(screen.queryByRole('button', { name: failure.retryReduced })).toBeNull();
+    expect(contexts).toHaveBeenCalledTimes(2);
+    expect(contexts.mock.instances[1]).not.toBe(oldCanvas);
+    expect(requestAdapter).toHaveBeenCalledTimes(4);
+    expect(worldIssue(reason, 'zh-CN', graphics()).issue?.stage).toContain('reduced / no-context');
+    expect(screen.getByText(failure.help.api)).toBeTruthy();
+});
+
+it('sends notes about a recovered issue only after the user submits the diagnostic form', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ ticket: 'OEMIS-B123', threadId: '1' }));
+    vi.stubGlobal('fetch', fetch);
+    render(<RecoveredReport attempts={[{
+        reason: 'WebGL2 context lost.',
+        graphics: { backend: 'webgl2', stage: 'renderer', preference: 'default', progress: 0 },
+    }]} />);
+    fireEvent.click(screen.getByText(failure.recovered));
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(failure.notes), { target: { value: 'Xiaomi tablet, opened the map from the browser.' } });
+    fireEvent.click(screen.getByRole('button', { name: failure.send }));
+    await screen.findByText(/OEMIS-B123/);
+    expect(fetch).toHaveBeenCalledOnce();
+    const options = fetch.mock.calls[0][1];
+    expect(options?.credentials).toBe('omit');
+    expect(options?.body).toEqual(expect.stringContaining('Xiaomi tablet, opened the map from the browser.'));
 });

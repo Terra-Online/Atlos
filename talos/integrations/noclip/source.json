@@ -135,7 +135,8 @@
     "static-history.patch",
     "shader-bindings.patch",
     "startup-recovery.patch",
-    "render-backend.patch"
+    "render-backend.patch",
+    "host-gpu-recovery.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
