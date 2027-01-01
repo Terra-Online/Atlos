@@ -25,12 +25,12 @@ const maxProof = 8 * 1024 ** 2;
 const checksum = (binding: string, key: string, bytes: Buffer) =>
   sha256(Buffer.concat([Buffer.from(binding + key), bytes]));
 const digest = (value: unknown) => sha256(Buffer.from(JSON.stringify(value)));
-function targetKey({ goal, interaction: rule }: Pick<RouteQuery, 'goal' | 'interaction'>) {
+export function targetKey({ goal, interaction: rule }: Pick<RouteQuery, 'goal' | 'interaction'>) {
   return digest([goal, interaction.parse(rule)]);
 }
 
 // Only public teleports participate in the nominal query. The district binding
-// covers geometry, the native kernel and movement rules, but not anchor kinds.
+// covers geometry and movement semantics. Kinds affect the nominal starts.
 function identity(binding: string, catalog: Catalog) {
   return digest([
     binding,

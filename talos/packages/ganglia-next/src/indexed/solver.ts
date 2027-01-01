@@ -5,6 +5,7 @@ import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 import { WindowLimit, type World } from '#@/src/data/world.ts';
 import { coverage } from '#@/src/indexed/corridor.ts';
 import { districtAt } from '#@/src/indexed/grid.ts';
+import type { Guide } from '#@/src/indexed/guide.ts';
 import type { Refinement } from '#@/src/indexed/native.ts';
 import { accessTo } from '#@/src/indexed/replay.ts';
 import { encode, nativeLibrary } from '#@/src/kernel/binary.ts';
@@ -15,6 +16,7 @@ type Terrain = Pick<World, 'withWindow' | 'span' | 'locomotion'> &
   Catalog;
 interface Index {
   rules: Rules;
+  guide?: Guide;
   manifest: { regions: readonly (Tile & { nodes: number; rawBytes: number; seams: number })[] };
   load(tile: Tile, signal?: AbortSignal): Promise<Buffer>;
 }
@@ -45,6 +47,7 @@ interface Search {
 }
 
 type Offer = { plan: Plan; cost: number };
+class BudgetExpired extends Error {}
 
 // A viewer can use the solver's replay immediately. Benchmark consumers
 // still take only the controls and score them in their own world.
@@ -98,6 +101,49 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
   function clear() {
     for (const key of resident.keys()) release(key);
   }
+  async function extend(
+    keys: string[],
+    regions: readonly (Tile & { rawBytes: number })[],
+    signal: AbortSignal,
+  ) {
+    const pinned = new Set([...keys, ...regions.map(tileKey)]);
+    const cold = regions.filter((r) => !resident.has(tileKey(r)));
+    const need = cold.reduce((n, r) => n + r.rawBytes, 0);
+    for (const key of resident.keys()) {
+      if (bytes + need <= config.cacheBytes) break;
+      if (!pinned.has(key)) release(key);
+    }
+    if (bytes + need > config.cacheBytes) return false;
+
+    // A widening is useful only as a complete graph. Bound transient buffers,
+    // settle all reads on cancellation, then install validated groups atomically.
+    const width = 4;
+    for (let i = 0; i < cold.length; i += width) {
+      const group = cold.slice(i, i + width);
+      const batch = await Promise.allSettled(
+        group.map(async (r) => ({ key: tileKey(r), data: await index.load(r, signal) })),
+      );
+      signal.throwIfAborted();
+      network.install(
+        batch.map((item) => {
+          if (item.status === 'rejected') throw item.reason;
+          return item.value;
+        }),
+      );
+      for (const region of group) {
+        bytes += region.rawBytes;
+        resident.set(tileKey(region), region.rawBytes);
+      }
+    }
+    for (const region of regions) {
+      const key = tileKey(region);
+      resident.delete(key);
+      resident.set(key, region.rawBytes);
+      keys.push(key);
+    }
+    return true;
+  }
+
   async function solve({
     query,
     conditions,
@@ -112,7 +158,19 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       network = create(effective);
       movement = effective;
     }
-    const model = accessTo(world, index.rules, conditions, world.devices?.followingSupports);
+    // Synchronous mesh construction and execution can outlast the timer
+    // without yielding to its abort handler.
+    const checkpoint = () => {
+      signal.throwIfAborted();
+      if (performance.now() >= deadline) throw new BudgetExpired();
+    };
+    const model = accessTo(
+      world,
+      index.rules,
+      conditions,
+      checkpoint,
+      world.devices?.followingSupports,
+    );
     const cancel = () => network.cancel();
     signal.throwIfAborted();
     signal.addEventListener('abort', cancel, { once: true });
@@ -195,7 +253,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         const outcome = await model.execute({ query, plan }, signal);
         stats.replayMs += performance.now() - before;
         stats.attempts++;
-        signal.throwIfAborted();
+        checkpoint();
         if (outcome.status !== 'valid') {
           const shorter = prefix(plan, outcome);
           if (shorter) {
@@ -220,7 +278,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         if (best && outcome.cost >= best.cost) continue;
         best = { plan, cost: outcome.cost };
         publish(plan, outcome);
-        signal.throwIfAborted();
+        checkpoint();
         // Refinement sends strict improvements in discovery order. Once
         // the fastest one reproduces, older proposals cannot improve it.
         if (targetCost !== undefined && outcome.cost <= targetCost) break;
@@ -235,7 +293,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       const before = performance.now();
       const plan = best.plan;
       const access = await model.prepare({ query, plan }, signal);
-      signal.throwIfAborted();
+      checkpoint();
       if (!access) {
         limited = true;
         return best;
@@ -243,7 +301,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       const { plans, ...report } = JSON.parse(
         await network.refine(access.native, encode({ query, plan, shortcuts, joins, gaits })),
       ) as Refinement;
-      signal.throwIfAborted();
+      checkpoint();
       stats.refinement = { ...report, ms: performance.now() - before };
       const { error, verification } = report;
       limited ||=
@@ -302,6 +360,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         index.manifest.regions,
         config.maxRegions,
         config.detourRegions,
+        index.guide?.(query),
       );
       if (!order.length || !config.maxExpanded) {
         truncated = true;
@@ -310,77 +369,54 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       const keys: string[] = [];
       let loaded = 0;
       let stage = 1;
+      let deepen = false;
       while (loaded < order.length && stats.expanded < config.maxExpanded) {
-        signal.throwIfAborted();
+        checkpoint();
         const before = performance.now();
         if (loaded >= direct && best) break;
         const end = loaded < direct ? Math.min(direct, stage) : Math.min(order.length, loaded + 4);
         stage *= 2;
-        while (loaded < end) {
-          const region = order[loaded++];
-          const key = tileKey(region);
+        const next = order.slice(loaded, end).filter((r) => r.nodes);
+        try {
+          if (!(await extend(keys, next, signal))) truncated = cacheLimit = true;
+          else if (loaded >= direct) stats.detours += next.length;
+        } catch (error) {
           signal.throwIfAborted();
-          if (!region.nodes) continue;
-          if (resident.has(key)) resident.delete(key);
-          else {
-            while (bytes + region.rawBytes > config.cacheBytes && resident.size) {
-              const first = resident.keys().next().value!;
-              if (keys.includes(first)) break;
-              release(first);
-            }
-            if (bytes + region.rawBytes > config.cacheBytes) {
-              truncated = cacheLimit = true;
-              break;
-            }
-            try {
-              const payload = await index.load(region, signal);
-              signal.throwIfAborted();
-              network.install(key, payload);
-            } catch (error) {
-              signal.throwIfAborted();
-              const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-              const reason = absent
-                ? 'input-unavailable: missing district '
-                : 'input-invalid: invalid district ';
-              if (!best)
-                return result(
-                  reason + key + ' (' + String(error) + ')',
-                  absent ? 'input-unavailable' : 'error',
-                );
-              truncated = true;
-              stats.failures[reason + key] = 1;
-              break;
-            }
-            bytes += region.rawBytes;
-          }
-          resident.set(key, region.rawBytes);
-          keys.push(key);
-          if (loaded > direct) stats.detours++;
+          const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+          const reason = absent
+            ? 'input-unavailable: missing district '
+            : 'input-invalid: invalid district ';
+          if (!best) return result(reason + String(error), absent ? 'input-unavailable' : 'error');
+          truncated = true;
+          stats.failures[reason + String(error)] = 1;
         }
+        loaded = end;
         stats.loadMs += performance.now() - before;
         stats.regions = keys.length;
         if (truncated) break;
         if (!keys.length) continue;
-        signal.throwIfAborted();
+        checkpoint();
         const started = performance.now();
-        // An overlapping halo may attach a start while hiding its only
-        // viable exit. Reserve expansions for the wider corridors. Unused
-        // work flows forward to the remaining search stages.
+        // Wider corridors restart the same search. Equal slices can hit the
+        // same cutoff every time. After an exhausted, fruitless pass give
+        // the next pass two shares, reserving one per later widening. A
+        // valid incumbent already rules out the fallback detour stages.
         const remainingLoads =
           Math.max(0, Math.ceil(Math.log2(direct / loaded))) +
-          Math.ceil((order.length - Math.max(loaded, direct)) / 4);
+          (best ? 0 : Math.ceil((order.length - Math.max(loaded, direct)) / 4));
+        const share = deepen ? 2 : 1;
         const request = {
           query,
           movable: conditions.movable,
           count: config.proposals,
-          limit: Math.ceil((config.maxExpanded - stats.expanded) / (1 + remainingLoads)),
+          limit: Math.ceil((config.maxExpanded - stats.expanded) / (1 + remainingLoads / share)),
         };
         const probe = loaded === order.length && !best ? config.repairPatches : 0;
         let report = JSON.parse(
           await network.search(keys, encode({ ...request, probe }), access?.native),
         ) as Search;
         stats.searchMs += performance.now() - started;
-        signal.throwIfAborted();
+        checkpoint();
         stats.forwardNodes = report.forwardNodes;
         stats.ordinaryPath = report.ordinaryPath;
         const retry = async (
@@ -459,12 +495,13 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         stats.joins += report.joins;
         stats.conditional += report.conditional;
         stats.resources += report.resources;
+        deepen = report.truncated && !report.plans.length;
         if (report.truncated) {
           stats.limitedStages++;
           limited = true;
           truncated = loaded === order.length || stats.expanded >= config.maxExpanded;
         }
-        signal.throwIfAborted();
+        checkpoint();
         best = await select(report.plans, best);
         if (executionError) break;
         // An early local route is useful immediately. Other unlocked
@@ -497,6 +534,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       return result(truncated ? 'search-limit' : 'resource-or-conditional-edge');
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof BudgetExpired) return result('budget');
       if (error instanceof WindowLimit) {
         limited = true;
         stats.failures['window-capacity'] = 1;

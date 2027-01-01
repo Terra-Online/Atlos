@@ -57,7 +57,7 @@ async function search(
       marks: online ? [] : [{ position: query.goal, interaction: query.interaction }],
     }),
   );
-  network.install('local', compiled.data);
+  network.install([{ key: 'local', data: compiled.data }]);
   const model = prepareMotion(input, rules);
   const report = JSON.parse(
     await network.search(
@@ -215,7 +215,7 @@ test('two carriers at the same seam retain their own pose and source identity', 
         marks: west ? [] : [{ position: query.goal, interaction: query.interaction }],
       }),
     );
-    network.install(west ? 'west' : 'east', data);
+    network.install([{ key: west ? 'west' : 'east', data }]);
   }
   const report = JSON.parse(
     await network.search(['west', 'east'], encode({ query, count: 1, limit: 500 })),
@@ -313,7 +313,7 @@ test('direct access and indexed starts compete for the same proposal quota', asy
   const { data } = await new library.DistrictBuilder().compile(
     ...nativeInput(physical, { core: { min: [-5, -5], max: [5, 5] }, arrivals: [free], marks: [] }),
   );
-  network.install('local', data);
+  network.install([{ key: 'local', data }]);
   const report = JSON.parse(
     await network.search(
       ['local'],

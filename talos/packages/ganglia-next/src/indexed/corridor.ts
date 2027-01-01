@@ -8,10 +8,11 @@ export function coverage<T extends Tile & { nodes: number; seams: number }>(
   regions: readonly T[],
   maxRegions: number,
   detourRegions: number,
+  guide: readonly number[] = [],
 ) {
   const goal = districtAt(query.goal);
   const byId = new Map(regions.map((r) => [tileKey(r), r]));
-  const ordered = new Set<string>();
+  let ordered = new Set<string>();
   const add = (p: Tile) => {
     const key = tileKey(p);
     if (byId.has(key)) ordered.add(key);
@@ -30,6 +31,17 @@ export function coverage<T extends Tile & { nodes: number; seams: number }>(
         x: Math.round(goal.x + ((start.x - goal.x) * i) / steps),
         z: Math.round(goal.z + ((start.z - goal.z) * i) / steps),
       });
+  }
+  // Leave short approaches alone when the ordinary search already covers
+  // the suggested corridor. A required detour can otherwise be far beyond
+  // any of the nearest districts, even for two points in the same one.
+  if (guide.length) {
+    const usual = new Set([...ordered].slice(0, maxRegions));
+    const path = new Set<string>();
+    if (byId.has(tileKey(goal))) path.add(tileKey(goal));
+    for (const i of guide) path.add(tileKey(regions[i]));
+    if (path.size <= maxRegions && [...path].some((k) => !usual.has(k)))
+      ordered = new Set([...path, ...ordered]);
   }
   const direct = [...ordered].slice(0, maxRegions).map((k) => byId.get(k)!);
   const covered = new Set(direct.map(tileKey));

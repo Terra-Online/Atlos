@@ -11,12 +11,13 @@ export function accessTo(
   world: Pick<World, 'span' | 'withWindow'>,
   rules: Rules,
   conditions: Conditions,
+  checkpoint: () => void,
   boxes: NonNullable<PhysicalInput['devices']>['followingSupports'] = [],
 ) {
   type Motion = ReturnType<typeof prepareMotion>;
   let last: { key: string; model: Motion } | undefined;
   async function load(tiles: Tile[], signal: AbortSignal) {
-    signal.throwIfAborted();
+    checkpoint();
     if (!tiles.length || tiles.length > 512) return;
     const window = windowFor(tiles, world.span);
     const key = window.tiles.map(tileKey).join(';');
@@ -24,11 +25,14 @@ export function accessTo(
     last = undefined;
     const model = await world.withWindow(
       window,
-      (input) => prepareMotion(snapshot(input, conditions), rules),
+      (input) => {
+        checkpoint();
+        return prepareMotion(snapshot(input, conditions), rules);
+      },
       signal,
       () => undefined,
     );
-    signal.throwIfAborted();
+    checkpoint();
     if (model) last = { key, model };
     return model;
   }

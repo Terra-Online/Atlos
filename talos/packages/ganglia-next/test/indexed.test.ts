@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { Surface } from '@opendfieldmap/ganglia-data';
 
 import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
+import { buildGuide, readGuide } from '#@/src/indexed/guide.ts';
 import { prepareRegional } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { longActions } from '#@/src/indexed/world.ts';
@@ -95,6 +96,72 @@ test('online prices, resource state and unlocks can change on a single loaded ne
     'valid',
   );
 });
+test('widening a corridor can search deeper without raising the total expansion limit', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'district-depth-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const starts: RouteQuery['starts'] = [
+    { id: 'direct', position: [0.4, 0.005, 0.4], cost: 0, state: 'available' },
+    { id: 'detour', position: [-1, 0.005, 2], cost: 10, state: 'available' },
+  ];
+  const query: RouteQuery = { starts, goal: [4.6, 0.005, 4.6], interaction: { radius: 0.15 } };
+  const terrain = {
+    ...flat,
+    span: 38.4,
+    locomotion: physical.locomotion,
+    tiles: [...flat.tiles, { x: 0, z: -1 }, { x: -1, z: -1 }],
+    anchors: starts.map((s) => ({ ...s, kind: 'teleport', level: 'flat' })),
+    targets: [{ id: 'corner', level: 'flat', goal: query.goal, interaction: query.interaction! }],
+  };
+  await buildIndex(dir, terrain);
+  // The same five-step search frontier is present in three overlapping
+  // district sets. Splitting eleven expansions evenly never reaches it.
+  const maxExpanded = 11;
+  const solver = prepareRegional(terrain, await openIndex(dir, terrain), {
+    maxExpanded,
+    proposals: 1,
+  });
+  t.after(() => solver.clear());
+  const answer = await ask(solver, query);
+  assert.equal(answer.best?.start, 'direct');
+  assert.ok(Number(answer.diagnostics?.expanded) <= maxExpanded);
+  assert.deepEqual(
+    answer.trajectories,
+    prepareMotion(physical).execute(answer.plans.map((plan) => ({ query, plan }))),
+  );
+});
+
+test('synchronous terrain preparation cannot publish past a live deadline', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'district-deadline-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await buildIndex(dir, flat);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const world = {
+    ...flat,
+    span: 38.4,
+    locomotion: physical.locomotion,
+    withWindow: (async (window, use, signal) => {
+      // A timer cannot signal cancellation while the main thread is busy.
+      now = 50;
+      return flat.withWindow(window, use, signal);
+    }) satisfies DistrictSource['withWindow'],
+  };
+  const solver = prepareRegional(world, await openIndex(dir, flat));
+  t.after(() => solver.clear());
+  const result = await solver.solve({
+    query,
+    conditions: {},
+    deadline: 25,
+    budgetMs: 25,
+    signal: new AbortController().signal,
+    publish() {
+      assert.fail('late delivery');
+    },
+    partial() {},
+  });
+  assert.equal(result.reason, 'budget');
+});
+
 test('a one-way ledge remains directional across the seam until a higher jump is proved', async (t) => {
   const path = await mkdtemp(join(tmpdir(), 'ganglia-cliff-'));
   t.after(() => rm(path, { recursive: true, force: true }));
@@ -338,4 +405,69 @@ test('a prepared collection route is scoped to its physics, live starts and inte
   assert(entry);
   await writeFile(join(dir, 'routes', entry), 'damaged');
   await assert.rejects(ask(ready, fromBoth), /corrupt/i);
+});
+
+test('a public corridor can leave the start and goal district to get around a gap', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'district-detour-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const start: Vec3 = [2, 0.005, 2];
+  const goal: Vec3 = [2, 0.005, 26];
+  const query: RouteQuery = {
+    starts: [{ id: 'east', position: start, cost: 0, state: 'available' }],
+    goal,
+    interaction,
+  };
+  // Two parallel paths connect only beyond the western edge of the halo.
+  const floor: Surface[] = [];
+  function strip(x: number, z: number) {
+    floor.push({
+      id: String(floor.length),
+      vertices: [
+        [x, 0, z],
+        [x, 0, z + 4],
+        [x + 4, 0, z + 4],
+        [x + 4, 0, z],
+      ],
+    });
+  }
+  for (let x = -48; x < 8; x += 4) {
+    strip(x, 0);
+    strip(x, 24);
+  }
+  for (let z = 4; z < 24; z += 4) strip(-48, z);
+  const world = {
+    ...flat,
+    span: 38.4,
+    locomotion: physical.locomotion,
+    tiles: [-2, -1, 0].map((x) => ({ x, z: 0 })),
+    anchors: [{ id: 'east', position: start, level: 'flat', kind: 'teleport' }],
+    targets: [{ id: 'finish', level: 'flat', goal, interaction }],
+    withWindow: (async (window, use) => {
+      const surfaces = floor.filter((s) => s.vertices[0][0] >= window.min[0]);
+      const triangles = surfaces.flatMap(({ vertices: [a, b, c, d] }) => [a, b, c, a, c, d]);
+      return use({
+        ...physical,
+        ground: {
+          ...physical.ground,
+          surfaces,
+          tiles: window.tiles?.slice(),
+          build: { bounds: window, tileCells: 256, cellSize: 0.15, cellHeight: 0.01 },
+        },
+        collision: { positions: triangles.flat(), indices: triangles.map((_, i) => i) },
+      });
+    }) satisfies DistrictSource['withWindow'],
+  };
+  await buildIndex(dir, world);
+  const index = await openIndex(dir, world);
+  await buildGuide(dir, index, world);
+  const guide = await readGuide(dir, index, world);
+  const solver = prepareRegional(world, { ...index, guide }, { detourRegions: 0 });
+  t.after(() => solver.clear());
+  const answer = await ask(solver, query);
+  assert.ok(
+    answer.best?.actions.some((a) => a.to[0] < -40),
+    JSON.stringify(answer.diagnostics),
+  );
+  const locked = await ask(solver, { ...query, starts: [{ ...query.starts[0], state: 'locked' }] });
+  assert.equal(locked.best, undefined);
 });

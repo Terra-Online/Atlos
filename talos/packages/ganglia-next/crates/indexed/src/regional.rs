@@ -1,5 +1,6 @@
 //! Search across immutable local graphs. Only controls cross the boundary back
 //! to the caller. Estimated durations never authorize or price a route.
+pub mod corridors;
 mod placement;
 mod repair;
 use crate::{
@@ -361,6 +362,52 @@ type Goals = HashMap<Vertex, Vec<Terminal>>;
 // Reverse costs rank proposals. The first pass includes conditional edges,
 // while the fallback also checks reachability without boosts and sprint.
 // Infinity describes the selected topology only.
+// The reverse guide often visits almost every junction in a district.
+// Store incoming edges together so it can stream the costs without chasing
+// an outgoing adjacency list in a different neighbourhood for each arc.
+#[derive(Clone, Copy, Default)]
+struct IncomingEdge {
+    from: u32,
+    seconds: f32,
+    ordinary: bool,
+}
+
+pub(crate) struct Incoming {
+    offsets: Vec<usize>,
+    edges: Vec<IncomingEdge>,
+}
+
+impl Incoming {
+    fn new(graph: &District) -> Self {
+        let mut offsets = vec![0; graph.nodes.len() + 1];
+        for link in graph.outgoing.iter().flatten() {
+            offsets[link.to as usize] += 1;
+        }
+        let mut count = 0;
+        for end in &mut offsets {
+            count += *end;
+            *end = count;
+        }
+        let mut edges = vec![IncomingEdge::default(); count];
+        // Fill from the back. Each end becomes the start of that row.
+        for (from, row) in graph.outgoing.iter().enumerate().rev() {
+            for link in row.iter().rev() {
+                let offset = &mut offsets[link.to as usize];
+                *offset -= 1;
+                edges[*offset] = IncomingEdge {
+                    from: from as u32,
+                    seconds: link.seconds,
+                    ordinary: repair::ordinary(graph, link.choice),
+                };
+            }
+        }
+        Self { offsets, edges }
+    }
+    fn at(&self, node: usize) -> &[IncomingEdge] {
+        &self.edges[self.offsets[node]..self.offsets[node + 1]]
+    }
+}
+
 fn guide(
     graphs: &[Arc<District>],
     seams: &Seams,
@@ -409,22 +456,13 @@ fn guide(
             continue;
         }
         let graph = &graphs[block];
-        let incoming = graph.reverse.get_or_init(|| {
-            let mut edges = vec![Vec::new(); graph.nodes.len()];
-            for (from, row) in graph.outgoing.iter().enumerate() {
-                for (slot, link) in row.iter().enumerate() {
-                    edges[link.to as usize].push((from as u32, slot as u32));
-                }
-            }
-            edges
-        });
-        for &(from, slot) in &incoming[i] {
-            let link = &graph.outgoing[from as usize][slot as usize];
-            if !plain || repair::ordinary(graph, link.choice) {
+        let incoming = graph.reverse.get_or_init(|| Incoming::new(graph));
+        for link in incoming.at(i) {
+            if !plain || link.ordinary {
                 relax(
                     &mut costs,
                     &mut queue,
-                    (block, from),
+                    (block, link.from),
                     cost + link.seconds as f64,
                 );
             }

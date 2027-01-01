@@ -13,6 +13,7 @@ use ganglia_kernel::{
     world::World,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // Bound each strategy independently, including unsuccessful geometric probes.
@@ -93,6 +94,8 @@ struct Boundary {
     position: Point,
     elapsed: f64,
 }
+
+type Chord = ([u64; 3], [u64; 3], bool);
 
 struct Route {
     plan: Plan,
@@ -220,6 +223,14 @@ impl Search<'_> {
         self.improvements.push(route.plan.clone());
         self.best = route;
         true
+    }
+
+    fn chord(&self, i: usize, j: usize) -> Chord {
+        (
+            self.best.boundaries[i].position.map(f64::to_bits),
+            self.best.boundaries[j].position.map(f64::to_bits),
+            self.best.airborne && j == self.best.plan.actions.len(),
+        )
     }
 
     fn spans(&self, remaining: usize) -> Vec<(usize, usize, f64)> {
@@ -394,18 +405,30 @@ impl Search<'_> {
         stats
     }
 
-    fn shortcuts(&mut self, budget: usize) -> Stats {
+    fn shortcuts(&mut self, budget: usize, blocked: &mut HashSet<Chord>) -> Stats {
         let mut stats = Stats::default();
+        // Keep the original greedy pass bounded even when probes are free.
+        // The unused geometry budget can then polish the adjusted joins.
+        let mut visits = 0;
         'pass: while budget > 0 && !self.stopped() {
             // Include one more span to distinguish a fully explored bend
             // from a pass cut short by the attempt budget.
-            for (i, j, _) in self.spans(budget - stats.attempts + 1) {
-                if self.stopped() || !stats.charge(budget) {
+            for (i, j, _) in self.spans(budget - visits + 1) {
+                if self.stopped() || visits == budget {
+                    stats.limited = visits == budget;
                     break 'pass;
                 }
-                if let Some(plan) = self.shortcut(i, j)
-                    && self.consider(plan, &mut stats)
-                {
+                visits += 1;
+                let chord = self.chord(i, j);
+                if blocked.contains(&chord) {
+                    continue;
+                }
+                stats.attempts += 1;
+                let Some(plan) = self.shortcut(i, j) else {
+                    blocked.insert(chord);
+                    continue;
+                };
+                if self.consider(plan, &mut stats) {
                     continue 'pass;
                 }
             }
@@ -449,9 +472,19 @@ pub fn refine(world: &World, rules: Rules, request: &Request, cancelled: &Atomic
         error: None,
         replays: 1,
     };
-    let shortcuts = search.shortcuts(request.shortcuts.min(MAX_ATTEMPTS));
+    let budget = request.shortcuts.min(MAX_ATTEMPTS);
+    let mut blocked = HashSet::new();
+    let mut shortcuts = search.shortcuts(budget, &mut blocked);
     let joins = search.joins(request.joins.min(MAX_ATTEMPTS));
     let gaits = search.gaits(request.gaits.min(MAX_ATTEMPTS));
+    if shortcuts.attempts < budget
+        && (shortcuts.limited || joins.accepted > 0 || gaits.accepted > 0)
+    {
+        let extra = search.shortcuts(budget - shortcuts.attempts, &mut blocked);
+        shortcuts.attempts += extra.attempts;
+        shortcuts.accepted += extra.accepted;
+        shortcuts.limited = extra.limited;
+    }
     Report {
         verification: Verification::Verified {
             initial_cost,

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -45,23 +44,40 @@ const index = z.strictObject({
 type Block = z.infer<typeof block>;
 const file = (directory: string, key: Tile) => join(directory, tileKey(key) + '.json.zst');
 
+// A district contains geometry-derived actions and contacts. Compatibility
+// follows their interpretation, independent of online search and the binary
+// used to execute them. Change the recipe and retire any incompatible readers
+// together when compilation, motion semantics or the block format changes.
+const recipe = { recipe: 'directed-districts/1' };
+
+// One deployed compiler recorded seven source digests followed by its native
+// build fingerprint. Only this verified producer is interchangeable with the
+// current recipe. Recompute its full binding over the live inputs below.
+const legacy = {
+  compiler: [
+    'd71a4b90e06f971d354f287c475c50224581d9c67149438a1ca17cd6084b5162',
+    '2f171a13b144936b62b4a04507f4f972d7ead61c28fd56b51b94184390facf8f',
+    'b69abb1b7d580169a4599ee2c03f2192e540c5d7f2ec969cc2599816b9b3bfeb',
+    'a87f9cfeefde2dddf8e9a32da5b0d9905d8e39bc78c09e67d2649211d4a32cac',
+    'a21059ac48f9df96705dab56765382dc6ee334955ee0afb98ec96fb457139dbe',
+    'ac107ae65f832d3c433d5d1f06f83372d969e7a22b7af340c7654d40ca918138',
+    '85460d78654d07a4aa3fcb01cda6e91a1162b880ac81ae702b7fa820863392ac',
+  ],
+  implementation: 'c8472070adf818862d095642e7efff62d513a48259edef472ec1327bfee4d531',
+};
+
 export function binding(world: DistrictSource, rules: Rules) {
+  return identify(world, rules, recipe);
+}
+
+function identify(world: DistrictSource, rules: Rules, producer: typeof recipe | typeof legacy) {
   // Bind only immutable world facts. Neither the player's unlocks and arrival
   // prices nor the online request order are inputs to candidate discovery.
   return sha256(
     Buffer.from(
       JSON.stringify({
         inputs: world.binding,
-        compiler: [
-          './grid.ts',
-          './world.ts',
-          './store.ts',
-          import.meta.resolve('@opendfieldmap/ganglia-data/world'),
-          '../data/window.ts',
-          '../kernel/binary.ts',
-          import.meta.resolve('@opendfieldmap/ganglia-data/loader'),
-        ].map((f) => sha256(readFileSync(new URL(f, import.meta.url)))),
-        implementation: nativeLibrary().sha256,
+        ...producer,
         rules,
         side,
         tiles: world.tiles.map(tileKey).sort(),
@@ -89,7 +105,11 @@ async function unpack(directory: string, meta: Block, signal?: AbortSignal) {
 export async function openIndex(root: string, world: DistrictSource, rules: Rules = 'standard') {
   const directory = join(root, 'blocks');
   const manifest = index.parse(JSON.parse(await readFile(join(directory, 'index.json'), 'utf8')));
-  if (manifest.binding !== binding(world, rules)) throw new Error('Region index binding mismatch');
+  if (
+    manifest.binding !== binding(world, rules) &&
+    manifest.binding !== identify(world, rules, legacy)
+  )
+    throw new Error('Region index binding mismatch');
   const keys = districts(world.tiles).map(tileKey);
   if (!keys.length || !isDeepStrictEqual(manifest.regions.map(tileKey), keys))
     throw new Error('Incomplete region index');

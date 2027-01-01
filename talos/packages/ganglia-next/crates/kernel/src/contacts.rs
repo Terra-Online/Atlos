@@ -369,7 +369,7 @@ impl World {
             let bounds = Bounds::points(&[point]).expand(radius + self.support_search);
             let mut supported = false;
             for (index, triangles) in [
-                (self.collision_index.as_ref(), self.collision.as_slice()),
+                (&self.collision_index.probes, self.collision.as_slice()),
                 (self.box_support_index.as_ref(), self.box_support.as_slice()),
                 (self.circular_index.as_ref(), self.circular.as_slice()),
                 (index, triangles),

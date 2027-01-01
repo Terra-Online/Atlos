@@ -180,7 +180,11 @@ export async function openSceneLoader(
             throw new MissingBlock(
               `Physical block digest mismatch: ${paths[kind]}@${block.offset}`,
             );
-          cache.set(cacheKey(request), { value: deserialize(bytes), bytes: charge });
+          // Deserialized typed arrays may alias their input. A surviving small
+          // mesh must not pin its neighbours' entire coalesced read buffer.
+          const owned =
+            kind === 'collision' && length !== block.length ? Buffer.from(bytes) : bytes;
+          cache.set(cacheKey(request), { value: deserialize(owned), bytes: charge });
           resident += charge;
           reads++;
           if (kind === 'collision') collisionReads++;
@@ -303,14 +307,17 @@ export async function openSceneLoader(
     );
     const selected = (min: Vec3, max: Vec3) =>
       sparse ? tileBounds.some((tile) => intersects(min, max, tile)) : intersects(min, max, padded);
-    if (sparse && !groundOnly) {
+    const meshBytes = (shape: Shape) => shape.positions.byteLength + shape.indices.byteLength + 512;
+    // When both the decoded inputs and the assembled window fit, overlapping
+    // corridors can share verified source blocks. Otherwise stream the meshes
+    // one block at a time, keeping only their selected parts.
+    if (sparse && !groundOnly && retained + held + 2 * temporary > budget) {
       let collisionBytes = 0;
-      // Sparse corridors may touch many large collision cells. Borrow one block
-      // at a time, and copy selected whole meshes so V8 backing buffers cannot
-      // keep discarded geometry alive. Receipts still bind to the complete mesh.
       const copyBlock = async (request: Request) => {
         const key = cacheKey(request);
-        reserve(2 * groundBytes + 2 * collisionBytes + 3 * request.block.length, new Set([key]));
+        const active = new Set([key]);
+        const growth = cache.has(key) ? 0 : request.charge;
+        reserve(2 * groundBytes + 2 * collisionBytes + growth + request.block.length, active);
         await loadMissing([request], signal);
         try {
           const entry = cache.get(key)!;
@@ -321,11 +328,8 @@ export async function openSceneLoader(
             // Include record/object overhead, in addition to both compact mesh
             // copies alive during final assembly. The resident charge includes
             // the decoded source block; one extra block covers its read buffer.
-            const bytes = shape.positions.byteLength + shape.indices.byteLength + 512;
-            reserve(
-              2 * groundBytes + 2 * (collisionBytes + bytes) + request.block.length,
-              new Set([key]),
-            );
+            const bytes = meshBytes(shape);
+            reserve(2 * groundBytes + 2 * (collisionBytes + bytes) + request.block.length, active);
             shapes.push({
               record: shape.record,
               positions: new Float64Array(shape.positions),
@@ -364,7 +368,8 @@ export async function openSceneLoader(
         (sum, request) => sum + (cache.has(cacheKey(request)) ? 0 : request.charge),
         0,
       );
-      reserve(temporary + growth, new Set(blocks.map(cacheKey)));
+      const active = new Set(blocks.map(cacheKey));
+      reserve(temporary + growth, active);
       await loadMissing(blocks, signal);
       for (const request of blocks) {
         const key = cacheKey(request);
@@ -376,6 +381,12 @@ export async function openSceneLoader(
             if (selected(shape.record.bounds.min, shape.record.bounds.max)) shapes.push(shape);
         } else groundTiles.push(entry.value as GroundTile);
       }
+      if (sparse && !groundOnly) {
+        // Retention is charged to the result, independent of unused meshes
+        // sharing a cell with the selected tiles.
+        temporary = shapes.reduce((sum, shape) => sum + meshBytes(shape), groundBytes);
+        reserve(temporary, active);
+      }
     }
     const assemblyStarted = performance.now();
     signal?.throwIfAborted();
@@ -386,7 +397,8 @@ export async function openSceneLoader(
     const records = shapes.map((shape) => {
       const record = { ...shape.record, first: tp / 3 };
       positions.set(shape.positions, vp);
-      for (const index of shape.indices) indices[tp++] = index + vp / 3;
+      const base = vp / 3;
+      for (let i = 0; i < shape.indices.length; i++) indices[tp++] = shape.indices[i] + base;
       vp += shape.positions.length;
       return record;
     });

@@ -9,30 +9,29 @@ import { writeScenePack } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { verifyBlocks } from '#@/src/prepare.ts';
 
+const source = { buildGuid: 'client', contentHash: 'content' };
+const header = {
+  scene: 'plain',
+  source,
+  selection: {},
+  settings: {
+    cellSize: 0.15,
+    cellHeight: 0.05,
+    tileCells: 256,
+    stepUp: 0.4,
+    stepDown: 0.6,
+    maxSlope: 46,
+    profile: { radius: 0.35, height: 1.66 },
+  },
+};
+
 test('a missing tile or damaged block is never an empty terrain result', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'ganglia-window-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const source = { buildGuid: 'client', contentHash: 'content' };
-  await writeScenePack(
-    dir,
-    {
-      scene: 'plain',
-      source,
-      selection: {},
-      settings: {
-        cellSize: 0.15,
-        cellHeight: 0.05,
-        tileCells: 256,
-        stepUp: 0.4,
-        stepDown: 0.6,
-        maxSlope: 46,
-        profile: { radius: 0.35, height: 1.66 },
-      },
-    },
-    async (append) =>
-      append({ positions: [], indices: [], records: [], coverage: {}, exclusions: [] }, [
-        { x: 0, z: 0, surfaces: [] },
-      ]),
+  await writeScenePack(dir, header, async (append) =>
+    append({ positions: [], indices: [], records: [], coverage: {}, exclusions: [] }, [
+      { x: 0, z: 0, surfaces: [] },
+    ]),
   );
   await verifyBlocks(dir);
   const window = { min: [0, 0] as [number, number], max: [1, 1] as [number, number] };
@@ -75,4 +74,48 @@ test('a missing tile or damaged block is never an empty terrain result', async (
   } finally {
     await loader.close();
   }
+});
+
+test('overlapping sparse windows reuse a verified block and select independent meshes', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ganglia-corridor-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeScenePack(dir, header, async (append) =>
+    append(
+      {
+        positions: [1, 0, 1, 2, 0, 1, 1, 0, 2, 50, 0, 1, 51, 0, 1, 50, 0, 2],
+        indices: [0, 2, 1, 3, 5, 4],
+        records: [
+          { id: 1, first: 0, count: 1, bounds: { min: [1, 0, 1], max: [2, 0, 2] } },
+          { id: 2, first: 1, count: 1, bounds: { min: [50, 0, 1], max: [51, 0, 2] } },
+        ],
+        coverage: {},
+        exclusions: [],
+      },
+      [0, 1].map((x) => ({ x, z: 0, surfaces: [] })),
+    ),
+  );
+  const loader = await openSceneLoader(dir, header.scene, source, 1024 ** 2);
+  t.after(() => loader.close());
+  const read = (x: number) =>
+    loader.withWindow(
+      { min: [0, 0], max: [76, 38], tiles: [{ x, z: 0 }] },
+      undefined,
+      ({ collision }) => collision,
+    );
+  const west = await read(0);
+  const { collisionReads } = loader.stats();
+  west.indices.fill(0);
+  const east = await read(1);
+  assert.deepEqual(
+    east.records.map((r) => r.id),
+    [2],
+  );
+  assert.deepEqual([...east.indices], [0, 2, 1]);
+  const again = await read(0);
+  assert.deepEqual(
+    again.records.map((r) => r.id),
+    [1],
+  );
+  assert.deepEqual([...again.indices], [0, 2, 1]);
+  assert.equal(loader.stats().collisionReads, collisionReads);
 });

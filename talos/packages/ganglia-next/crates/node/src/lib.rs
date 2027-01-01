@@ -93,7 +93,7 @@ impl NativeMotion {
         ganglia_kernel::locomotion::validate(&physical.locomotion)
             .map_err(napi::Error::from_reason)?;
         Ok(Self {
-            world: World::new(physical).map_err(napi::Error::from_reason)?,
+            world: World::for_replay(physical).map_err(napi::Error::from_reason)?,
             rules,
         })
     }

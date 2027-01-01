@@ -20,7 +20,7 @@ pub struct World {
     ground: Arc<Vec<[Point; 3]>>,
     ground_index: Arc<Index>,
     collision: Arc<Vec<[Point; 3]>>,
-    collision_index: Arc<Index>,
+    collision_index: Arc<CollisionIndex>,
     static_support_index: Arc<Index>,
     static_support_normals: Arc<Vec<Option<Point>>>,
     static_boxes: Arc<Vec<[Point; 8]>>,
@@ -121,7 +121,16 @@ fn static_boxes(collision: &Collision) -> Vec<[Point; 8]> {
 }
 
 impl World {
-    pub fn new(mut physical: Physical) -> Result<Self, String> {
+    pub fn new(physical: Physical) -> Result<Self, String> {
+        Self::build(physical, false)
+    }
+
+    pub fn for_replay(physical: Physical) -> Result<Self, String> {
+        let fast_probes = physical.ground.options.profile.radius > 0.;
+        Self::build(physical, fast_probes)
+    }
+
+    fn build(mut physical: Physical, fast_probes: bool) -> Result<Self, String> {
         let cell_height = physical
             .ground
             .build
@@ -300,7 +309,7 @@ impl World {
         let collision_bounds: Arc<[Bounds]> = collision.iter().map(|t| Bounds::points(t)).collect();
         let build_ground =
             || Index::new(&ground.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
-        let build_collision = || Index::all(collision_bounds.clone());
+        let build_collision = || CollisionIndex::new(collision_bounds.clone(), fast_probes);
         let build_support = || {
             let minimum_up = physical.movement.max_slope.to_radians().cos();
             let normals: Vec<_> = collision
@@ -419,7 +428,7 @@ impl World {
     }
     pub fn static_triangles(&self, bounds: Bounds) -> Vec<[Point; 3]> {
         let mut result = Vec::new();
-        self.collision_index.query(bounds, |i| {
+        self.collision_index.ordered().query(bounds, |i| {
             result.push(self.collision[i]);
             false
         });
@@ -693,9 +702,9 @@ impl World {
         // A point body chooses nearest height. Preserve the original index's
         // tie order for that degenerate profile; a capsule picks highest.
         let static_index = if radius == 0. {
-            &self.collision_index
+            self.collision_index.ordered()
         } else {
-            &self.static_support_index
+            self.static_support_index.as_ref()
         };
         for (index, triangles, moving, normals) in [
             (
@@ -775,8 +784,8 @@ impl World {
         }
         let intersects = swept_band([a, b], bounds, radius);
         let collision = [
-            (&self.collision_index, &self.collision),
-            (&self.box_index, &self.boxes),
+            (&self.collision_index.probes, &self.collision),
+            (self.box_index.as_ref(), &self.boxes),
         ]
         .into_iter()
         .any(|(index, triangles)| {
@@ -1188,9 +1197,9 @@ impl World {
         // local collision faces as terminal contacts without adding query nodes
         // to the prepared backbone. Standing and obstruction proofs still apply.
         for (index, triangles, physical) in [
-            (&self.ground_index, &self.ground, false),
-            (&self.box_support_index, &self.box_support, false),
-            (&self.collision_index, &self.collision, true),
+            (self.ground_index.as_ref(), &self.ground, false),
+            (self.box_support_index.as_ref(), &self.box_support, false),
+            (self.collision_index.ordered(), &self.collision, true),
         ] {
             index.query(
                 Bounds::points(&[query.goal]).expand(interaction.radius),

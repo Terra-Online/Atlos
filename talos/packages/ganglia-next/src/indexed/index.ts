@@ -4,15 +4,17 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
+import { buildGuide, readGuide } from '#@/src/indexed/guide.ts';
 import { prepareRegional, regionalDefaults, type IndexedRequest } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
 import type { Adapter, Preparation } from '#@/src/solver.ts';
 
 function settings(config: Preparation) {
-  const { routes, ...limits } = config.options ?? {};
+  const { routes, corridors, ...limits } = config.options ?? {};
   return {
     routes: z.boolean().optional().parse(routes),
+    corridors: z.boolean().optional().parse(corridors),
     limits: z
       .partialRecord(z.enum(Object.keys(regionalDefaults)), z.int().nonnegative())
       .parse(limits),
@@ -21,10 +23,11 @@ function settings(config: Preparation) {
 
 export default {
   async build(config) {
-    const { routes, limits } = settings(config);
+    const { routes, corridors, limits } = settings(config);
     const world = await openMap(config);
     try {
-      if (!routes || !existsSync(join(config.directory, 'blocks')))
+      const existing = existsSync(join(config.directory, 'blocks'));
+      if (!existing)
         await buildIndex(config.directory, world, {
           rules: config.rules,
           onRegion(region, completed, total) {
@@ -38,9 +41,20 @@ export default {
               );
           },
         });
+      const index = await openIndex(config.directory, world, config.rules);
+      if (corridors !== false && (await buildGuide(config.directory, index, world)))
+        console.error(
+          world.scene,
+          'prepared district corridors for',
+          world.targets.length,
+          'interactions',
+        );
+      else if (existing && !routes)
+        throw Error('Index already prepared. Choose a new --index destination to rebuild.');
       if (routes) {
-        const index = await openIndex(config.directory, world, config.rules);
-        const solver = prepareRegional(world, index, limits);
+        const guide =
+          corridors === false ? undefined : await readGuide(config.directory, index, world);
+        const solver = prepareRegional(world, { ...index, guide }, limits);
         try {
           await buildRoutes(
             config.directory,
@@ -67,11 +81,15 @@ export default {
     }
   },
   async load(config) {
-    const { routes, limits } = settings(config);
+    const { routes, corridors, limits } = settings(config);
     const world = await openMap(config);
     try {
       const index = await openIndex(config.directory, world, config.rules);
-      const regional = prepareRegional(world, index, limits);
+      const guide =
+        corridors === false ? undefined : await readGuide(config.directory, index, world);
+      if (corridors && !guide)
+        throw Error('Missing district corridors. Prepare them with --build.');
+      const regional = prepareRegional(world, { ...index, guide }, limits);
       const useRoutes = routes ?? Object.keys(limits).length === 0;
       const solver = useRoutes
         ? await withRoutes(config.directory, index.manifest.binding, world, regional)

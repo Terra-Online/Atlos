@@ -165,17 +165,31 @@ Use `prepare-world --refresh --dry-run` to estimate the space required by
 the current build recipe. Remove `--dry-run` to prepare changed stages and
 switch after validation. Managed Indexed runs discover existing indexes by
 world, catalog, solver and rules. An explicit `--index` takes precedence.
+District compatibility is a manual recipe in the [index store](src/indexed/store.ts).
+Change it when graph construction, movement semantics or the stored format
+become incompatible. Retire any incompatible producer identities at the same
+time. Experiments separately bind the actual native build and scoring sources.
+Revalidate reference controls when either changes.
 
 ```sh
 pnpm --dir ../ganglia-data prepare-world --game "$GAME" --scene map01 --dry-run
 pnpm benchmark --game "$GAME" --scene map01 --solver local --options '{"backend":"rust"}' --limit 1
 ```
 
+Indexed `--build` prepares districts and a compact guide to crossings between
+them. The guide estimates a corridor for each public anchor and interaction,
+including detours around gaps. It orders district reads using current unlocks
+and prices. Online search still checks movement and resources and verifies
+the route in the requested scene. An existing set of matching districts
+can be extended in place with `--build`. Without the guide, loading uses
+geometric coverage. Set `--options '{"corridors":false}'` to skip the guide
+or `{"corridors":true}` to require it.
+
 Indexed can optionally solve the public collection catalog offline. Add
 `--build --options '{"routes":true}'` to an Indexed benchmark command. This
 uses existing matching districts or builds them first. It stores one verified
 plan and trajectory per solved interaction, using all public teleports at
-zero cost. Include both stages in offline time and storage. Use a new
+zero cost. Count all prepared stages in offline time and storage. Use a new
 `--index` destination to repeat preparation.
 
 With default settings, both the benchmark and the World server use matching
