@@ -53,6 +53,7 @@
     "@recast-navigation/core": "0.44.0",
     "dds-ktx-parser": "^2.0.0",
     "meshoptimizer": "1.3.0",
+    "recastnavigation": "https://codeload.github.com/isaac-mason/recastnavigation/tar.gz/599fd0f023181c0a484df2a18cf1d75a3553852e",
     "zod": "4.3.6"
   },
   "devDependencies": {

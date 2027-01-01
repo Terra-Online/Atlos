@@ -1,0 +1,35 @@
+diff --git a/Recast/Source/RecastContour.cpp b/Recast/Source/RecastContour.cpp
+--- a/Recast/Source/RecastContour.cpp
++++ b/Recast/Source/RecastContour.cpp
+@@ -721,1 +721,3 @@
+-static void mergeRegionHoles(rcContext* ctx, rcContourRegion& region)
++// Modified for Atlos. Defer ambiguous hole connections to the WASM build.
++#include "contour-order.h"
++static void mergeRegionHoles(rcContext* ctx, rcContourRegion& region)
+@@ -729,1 +731,3 @@
+-	int maxVerts = region.outline->nverts;
++	for (int i=1; i<region.nholes; ++i)
++		if (compareHoles(&region.holes[i-1], &region.holes[i]) == 0) throw AmbiguousContour{};
++	int maxVerts = region.outline->nverts;
+@@ -779,1 +783,2 @@
+-				const int* pt = &outline->verts[diags[j].vert*4];
++				checkDiagonalOrder(&diags[0], ndiags, i, j);
++				const int* pt = &outline->verts[diags[j].vert*4];
+diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail.cpp
+--- a/Recast/Source/RecastMeshDetail.cpp
++++ b/Recast/Source/RecastMeshDetail.cpp
+@@ -671,1 +671,3 @@
+-static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
++// Modified for Atlos. Cache sample distances across successive triangulations.
++#include "detail-samples.h"
++static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
+@@ -862,1 +864,2 @@
+-		for (int iter = 0; iter < nsamples; ++iter)
++		DetailSamples distances(samples, sampleDist, cs, chf.ch);
++		for (int iter = 0; iter < nsamples; ++iter)
+@@ -871,1 +874,4 @@
+-			for (int i = 0; i < nsamples; ++i)
++			if (distances.active())
++				besti = distances.best(bestpt, bestd, samples, verts, tris);
++			else
++			for (int i = 0; i < nsamples; ++i)

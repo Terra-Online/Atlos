@@ -26,6 +26,11 @@ interface Settings {
   walkableClimb: number;
   maxSimplificationError: number;
 }
+export type Field = (
+  positions: number[],
+  bounds: [Vec3, Vec3],
+  settings: Settings,
+) => Surface[] | null;
 interface BoundaryEdge {
   id: string;
   a: Vec3;
@@ -295,6 +300,10 @@ export async function buildGroundSurfaces(
   geometry: CollisionGeometry,
   options: BuildOptions,
 ): Promise<Surface[]> {
+  return buildSurfaces(geometry, options);
+}
+
+async function buildSurfaces(geometry: CollisionGeometry, options: BuildOptions, field?: Field) {
   validateGeometry(geometry);
   validateOptions(options);
   const { positions, indices } = geometry;
@@ -333,7 +342,6 @@ export async function buildGroundSurfaces(
   const height = Math.ceil(profile.height / cellHeight),
     radius = Math.ceil(profile.radius / cellSize);
   const climb = Math.max(0, Math.floor(Math.min(stepUp, stepDown) / cellHeight) - 1);
-  await init();
   const settings = {
     cs: cellSize,
     ch: cellHeight,
@@ -345,7 +353,13 @@ export async function buildGroundSurfaces(
     walkableClimb: climb,
     maxSimplificationError: 0.5,
   };
-  if ((max[1] - min[1]) / cellHeight > 8190) return buildHeightLayers(vertices, min, max, settings);
+  const layers = (max[1] - min[1]) / cellHeight > 8190;
+  if (field && !layers) {
+    const built = field(vertices, [min, max], settings);
+    if (built) return built;
+  }
+  await init();
+  if (layers) return buildHeightLayers(vertices, min, max, settings);
   return buildSupportField(vertices, [min, max], settings);
 }
 function boundaryEdges(surfaces: Surface[], axis: 0 | 2, boundary: number): BoundaryEdge[] {
@@ -625,6 +639,7 @@ export interface Patch {
 export async function bakePatch(
   { x, z, core, vertices, settings }: Patch,
   cache?: TileBuildOptions['cache'],
+  field?: Field,
 ) {
   let cached = false;
   const tile: Tile = { x, z, bounds: core, surfaces: [] };
@@ -638,7 +653,7 @@ export async function bakePatch(
       built = await cache?.load(geometry, settings);
       cached = built !== null && built !== undefined;
       if (!cached) {
-        built = await buildGroundSurfaces(geometry, settings);
+        built = await buildSurfaces(geometry, settings, field);
         await cache?.save(geometry, settings, built);
       }
     } catch (cause) {

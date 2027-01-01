@@ -1,0 +1,121 @@
+// The offline scene exporter only needs the ordered detail triangles. Keep all
+// allocations local to the call, including Recast's context, across Node workers.
+#include "contour-order.h"
+#include <node_api.h>
+#include <Recast.h>
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <cstring>
+#include <numeric>
+#include <vector>
+
+namespace {
+napi_value failure(napi_env env, const char *reason) {
+  napi_throw_error(env, nullptr, reason);
+  return nullptr;
+}
+
+float *array(napi_env env, napi_value value, size_t &size) {
+  napi_typedarray_type type;
+  void *data;
+  if (napi_get_typedarray_info(env, value, &type, &size, &data, nullptr, nullptr) != napi_ok ||
+      type != napi_float32_array)
+    return nullptr;
+  return static_cast<float *>(data);
+}
+
+napi_value bake(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok || argc != 2)
+    return failure(env, "Expected terrain triangles and parameters");
+  size_t length, count;
+  float *positions = array(env, args[0], length);
+  float *params = array(env, args[1], count);
+  if (!positions || !params || length == 0 || length % 9 || length > INT_MAX || count != 15)
+    return failure(env, "Invalid terrain buffers");
+
+  // Keep the same float inputs and operations as the WASM build. In particular,
+  // do not contract multiply-adds across a voxel or slope threshold.
+  for (size_t i = 0; i < count; i++)
+    if (!std::isfinite(params[i]))
+      return failure(env, "Invalid terrain parameters");
+  const auto *lo = params, *hi = params + 3;
+  const float cs = params[6], ch = params[7], slope = params[8], error = params[12];
+  if (cs <= 0 || ch <= 0 || params[14] < 3 || params[14] > 6 || (hi[0] - lo[0]) / cs > 4096 ||
+      (hi[2] - lo[2]) / cs > 4096)
+    return failure(env, "Invalid terrain grid");
+  const int height = params[9], radius = params[10], climb = params[11], edge = params[13],
+            nvp = params[14];
+  int width, depth;
+  rcCalcGridSize(lo, hi, cs, &width, &depth);
+  const int vertices = length / 3, triangles = length / 9;
+  rcContext ctx(false);
+  std::vector<int> indices(vertices);
+  std::iota(indices.begin(), indices.end(), 0);
+  std::vector<unsigned char> areas(triangles);
+  rcHeightfield field;
+  rcCompactHeightfield compact;
+  rcContourSet contours;
+  rcPolyMesh mesh;
+  rcPolyMeshDetail detail;
+
+  if (!rcCreateHeightfield(&ctx, field, width, depth, lo, hi, cs, ch))
+    return failure(env, "Ground heightfield creation failed");
+  rcMarkWalkableTriangles(&ctx, slope, positions, vertices, indices.data(), triangles,
+                          areas.data());
+  if (!rcRasterizeTriangles(&ctx, positions, vertices, indices.data(), areas.data(), triangles,
+                            field, climb))
+    return failure(env, "Ground rasterization failed");
+  rcFilterLowHangingWalkableObstacles(&ctx, climb, field);
+  rcFilterWalkableLowHeightSpans(&ctx, height, field);
+  // As in buildSupportField, support connectivity checks each step independently.
+  if (!rcBuildCompactHeightfield(&ctx, height, climb, field, compact) ||
+      !rcErodeWalkableArea(&ctx, radius, compact) || !rcBuildDistanceField(&ctx, compact) ||
+      !rcBuildRegions(&ctx, compact, 0, 0, 0))
+    return failure(env, "Ground support construction failed");
+  if (!rcBuildContours(&ctx, compact, error, edge, contours, RC_CONTOUR_TESS_WALL_EDGES) ||
+      !rcBuildPolyMesh(&ctx, contours, nvp, mesh) ||
+      (mesh.npolys && !rcBuildPolyMeshDetail(&ctx, mesh, compact, cs, ch, detail)))
+    return failure(env, "Ground polygon construction failed");
+
+  const size_t floats = static_cast<size_t>(detail.ntris) * 9;
+  napi_value buffer, result;
+  void *memory;
+  if (napi_create_arraybuffer(env, floats * sizeof(float), &memory, &buffer) != napi_ok ||
+      napi_create_typedarray(env, napi_float32_array, floats, buffer, 0, &result) != napi_ok)
+    return failure(env, "Ground output allocation failed");
+  auto out = static_cast<float *>(memory);
+  for (int i = 0; i < detail.nmeshes; i++) {
+    const auto *region = detail.meshes + i * 4;
+    for (unsigned tri = region[2]; tri < region[2] + region[3]; tri++) {
+      for (int corner = 0; corner < 3; corner++) {
+        const auto vertex = region[0] + detail.tris[tri * 4 + corner];
+        std::memcpy(out, detail.verts + vertex * 3, 3 * sizeof(float));
+        out += 3;
+      }
+    }
+  }
+  return result;
+}
+
+napi_value run(napi_env env, napi_callback_info info) {
+  try {
+    return bake(env, info);
+  } catch (const AmbiguousContour &) {
+    napi_value fallback;
+    napi_get_null(env, &fallback);
+    return fallback;
+  } catch (const std::exception &e) {
+    return failure(env, e.what());
+  }
+}
+} // namespace
+
+NAPI_MODULE_INIT() {
+  napi_value fn;
+  if (napi_create_function(env, "bake", 4, run, nullptr, &fn) != napi_ok)
+    return failure(env, "Ground initialization failed");
+  return fn;
+}

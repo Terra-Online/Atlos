@@ -127,6 +127,7 @@
   "pnpm": {
     "overrides": { "@opendfieldmap/ganglia": "workspace:*" },
     "patchedDependencies": {
+      "599fd0f023181c0a484df2a18cf1d75a3553852e@0.0.0": "packages/3d-data-builder/native/recast.patch",
       "typegpu@0.12.12": "patches/typegpu@0.12.12.patch",
       "liquid-glass-react-positioning@1.1.1": "patches/liquid-glass-react-positioning@1.1.1.patch",
       "rollup@4.35.0": "patches/rollup@4.35.0.patch"
