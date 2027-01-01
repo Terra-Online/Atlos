@@ -39,6 +39,27 @@ const fakePackage = async (dir: string): Promise<void> => {
 };
 
 describe('PackCache', () => {
+	it('does not reuse a prefab when the same pose name binds a different door position', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'pack-cache-test-'));
+		const cache = await PackCache.open(dir);
+		try {
+			const door = (y: number) => cache.keyWith('render', {
+				kind: 'prefabRenderers',
+				pathHash: 73n,
+				pose: {
+					key: 'lift 0',
+					clips: [{ transforms: new Map([[12, [{ kind: 'position', value: [0, y, 0] }]]]) }],
+				},
+			});
+			await cache.rememberValue(door(0), 'closed');
+			assert.equal(await cache.recallValue(door(0.823)), undefined);
+			assert.equal(await cache.recallValue(door(0)), 'closed');
+		} finally {
+			await cache.close();
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('recalls conversions, keeps what live packages hold and sweeps the rest', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'pack-cache-test-'));
 		try {

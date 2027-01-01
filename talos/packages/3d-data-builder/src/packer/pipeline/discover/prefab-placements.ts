@@ -38,7 +38,7 @@ import {
 	saveLocated,
 	sourcesCurrent,
 } from '../../ir/bundle-memo.ts';
-import type { PackCache } from '../cache/pack-cache.ts';
+import { stepMemoKey, type PackCache } from '../cache/pack-cache.ts';
 import type { BundleSource } from '../compile/convert-pool.ts';
 import { chainDistanceOrigin } from '../instances/chains.ts';
 
@@ -189,11 +189,13 @@ export const placePrefabs = async (
 		} else {
 			effectLod = 'camera';
 		}
-		const key = `${model.pathHash}:${pose?.key ?? ''}:${locked}:${effectLod}`;
+		// A pose label can describe multiple placements with different clip bindings.
+		const work = { pathHash: model.pathHash, pose, locked, effectLod };
+		const key = stepMemoKey(renderersFp ?? '', { kind: 'prefabRenderers', ...work });
 		activePlacements.push({ placement, key });
 		uniqueHashes.add(model.pathHash);
 		if (!uniqueWork.has(key)) {
-			uniqueWork.set(key, { key, pathHash: model.pathHash, pose, locked, effectLod });
+			uniqueWork.set(key, { key, ...work });
 		}
 	}
 
@@ -231,18 +233,8 @@ export const placePrefabs = async (
 
 	const workList = [...uniqueWork.values()];
 	const renderersList = await mapPool(workList, PREFAB_CONCURRENCY, async (work) => {
-		const memoKey =
-			cache === null || renderersFp === null
-				? null
-				: cache.keyWith(renderersFp, {
-						kind: 'prefabRenderers',
-						pathHash: work.pathHash,
-						pose: work.pose,
-						locked: work.locked,
-						effectLod: work.effectLod,
-					});
-		if (memoKey !== null) {
-			const recalled = await cache!.recallValue<PrefabRenderersMemo>(memoKey);
+		if (cache !== null) {
+			const recalled = await cache.recallValue<PrefabRenderersMemo>(work.key);
 			if (recalled !== undefined && (await sourcesCurrent(resolver, recalled.sources))) {
 				const relocated = relocateRenderers(resolver.manifest, recalled.renderers);
 				if (relocated !== undefined) {
@@ -273,7 +265,7 @@ export const placePrefabs = async (
 			mesh: renderer.mesh === null ? null : locatedObject(renderer.mesh),
 			materials: renderer.materials.map((material) => (material === null ? null : locatedObject(material))),
 		}));
-		if (memoKey !== null) {
+		if (cache !== null) {
 			const extraBundles = new Set(bundles);
 			if (particleQuad !== null) {
 				extraBundles.add(particleQuad.bundleIndex);
@@ -281,7 +273,7 @@ export const placePrefabs = async (
 			if (decalCube !== null) {
 				extraBundles.add(decalCube.bundleIndex);
 			}
-			await cache!.rememberValue(memoKey, {
+			await cache.rememberValue(work.key, {
 				label: loaded.label,
 				sources: await bundleSources(
 					resolver,

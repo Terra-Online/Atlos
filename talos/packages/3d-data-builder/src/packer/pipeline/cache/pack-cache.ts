@@ -107,6 +107,10 @@ export const openStoredBlobLookup = (dbPath: string): StoredBlobLookup & { close
 	};
 };
 
+/** One identity for in-flight work and persisted results, even without an open database. */
+export const stepMemoKey = (fingerprint: string, parts: object): string =>
+	shortHash(JSON.stringify(['step', fingerprint, parts], keyReplacer));
+
 /** a pack's handle on the cache, holding its lock until {@link PackCache.close} */
 export class PackCache {
 	readonly root: string;
@@ -283,9 +287,7 @@ export class PackCache {
 	 * @param parts what the step's output depends on besides its code; bigints and typed arrays are allowed
 	 * @returns the step's key
 	 */
-	keyWith(fingerprint: string, parts: object): string {
-		return shortHash(JSON.stringify(['step', fingerprint, parts], keyReplacer));
-	}
+	readonly keyWith = stepMemoKey;
 
 	/**
 	 * keys a whole pack step (terrain, irradiance) whose output depends only on its inputs and its code. inputs
@@ -526,10 +528,15 @@ export class PackCache {
 	}
 }
 
-/** JSON replacer for cache keys: stringifies bigints and digests typed arrays */
+/** Keep the contents of maps and binary values in the conversion identity. */
 const keyReplacer = (_key: string, value: unknown): unknown => {
 	if (typeof value === 'bigint') {
 		return value.toString();
+	}
+	// Clip transforms and activation states are nested Maps. JSON alone turns
+	// every one into {}, including different door poses with the same name.
+	if (value instanceof Map) {
+		return { entries: [...value] };
 	}
 	// an animation's frames run to megabytes as JSON; their digest stands in for them
 	if (ArrayBuffer.isView(value)) {
