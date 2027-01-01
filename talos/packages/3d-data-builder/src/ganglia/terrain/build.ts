@@ -17,6 +17,7 @@ import {
 } from '@recast-navigation/core';
 
 type Rect = NonNullable<BuildOptions['bounds']>;
+type Triangles = number[] | Float64Array;
 interface Settings {
   cs: number;
   ch: number;
@@ -27,7 +28,7 @@ interface Settings {
   maxSimplificationError: number;
 }
 export type Field = (
-  positions: number[],
+  positions: Triangles,
   bounds: [Vec3, Vec3],
   settings: Settings,
   areas?: number[],
@@ -138,13 +139,13 @@ function clipHeight(vertices: Vec3[], low: number, high: number): Vec3[] {
     ),
   );
 }
-function supportHeightRanges(vertices: number[], settings: Settings) {
+function supportHeightRanges(vertices: Triangles, settings: Settings) {
   const context = new RecastBuildContext();
   const points = new VerticesArray(),
     indices = new TrianglesArray(),
     areas = new TriangleAreasArray();
   try {
-    points.copy(vertices);
+    points.copy(vertices instanceof Float64Array ? Float32Array.from(vertices) : vertices);
     indices.copy(Array.from({ length: vertices.length / 3 }, (_, index) => index));
     areas.resize(vertices.length / 9);
     markWalkableTriangles(
@@ -185,7 +186,7 @@ function supportHeightRanges(vertices: number[], settings: Settings) {
   }
 }
 function buildLayer(
-  vertices: number[],
+  vertices: Triangles,
   bounds: [Vec3, Vec3],
   settings: Settings,
   field?: Field,
@@ -196,7 +197,7 @@ function buildLayer(
   // A native field can defer hole bridging to WASM and take over again
   // after contour construction, before the expensive detail refinement.
   return buildSupportField(
-    vertices,
+    vertices instanceof Float64Array ? Float32Array.from(vertices) : vertices,
     bounds,
     settings,
     areas,
@@ -205,7 +206,7 @@ function buildLayer(
 }
 
 function buildHeightLayers(
-  vertices: number[],
+  vertices: Triangles,
   min: Vec3,
   max: Vec3,
   settings: Settings,
@@ -324,22 +325,25 @@ export async function buildGroundSurfaces(
   geometry: CollisionGeometry,
   options: BuildOptions,
 ): Promise<Surface[]> {
-  return buildSurfaces(geometry, options);
+  validateGeometry(geometry);
+  const { positions, indices } = geometry;
+  const vertices: number[] = [];
+  for (const i of indices)
+    vertices.push(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+  return buildTriangles(vertices, options);
 }
 
-async function buildSurfaces(geometry: CollisionGeometry, options: BuildOptions, field?: Field) {
-  validateGeometry(geometry);
+// Tile workers already receive unindexed triangles in rasterization order.
+async function buildTriangles(vertices: Triangles, options: BuildOptions, field?: Field) {
   validateOptions(options);
-  const { positions, indices } = geometry;
+  if (vertices.length % 9) throw new Error('Invalid collision geometry');
   const { profile, maxSlope, stepUp, stepDown, cellSize, cellHeight } = options;
   const min: Vec3 = [Infinity, Infinity, Infinity],
     max: Vec3 = [-Infinity, -Infinity, -Infinity];
-  // Expand selected indexed collision to a triangle soup for the native rasterizer.
-  const vertices: number[] = [];
-  for (const i of indices) {
+  for (let i = 0; i < vertices.length; i += 3) {
     for (let axis = 0; axis < 3; axis++) {
-      const v = positions[i * 3 + axis];
-      vertices.push(v);
+      const v = vertices[i + axis];
+      if (!Number.isFinite(v)) throw new Error('Non-finite collision vertex');
       min[axis] = Math.min(min[axis], v);
       max[axis] = Math.max(max[axis], v);
     }
@@ -673,7 +677,7 @@ export interface Patch {
   z: number;
   core: Rect;
   settings: BuildOptions;
-  vertices: number[] | Float64Array;
+  vertices: Triangles;
 }
 
 export async function bakePatch(
@@ -686,15 +690,19 @@ export async function bakePatch(
   if (vertices.length) {
     let built;
     try {
-      const geometry = {
-        positions: vertices,
-        indices: Array.from({ length: vertices.length / 3 }, (_, index) => index),
-      };
-      built = await cache?.load(geometry, settings);
-      cached = built !== null && built !== undefined;
-      if (!cached) {
-        built = await buildSurfaces(geometry, settings, field);
-        await cache?.save(geometry, settings, built);
+      if (cache) {
+        const geometry = {
+          positions: vertices,
+          indices: Array.from({ length: vertices.length / 3 }, (_, index) => index),
+        };
+        built = await cache.load(geometry, settings);
+        if (built) cached = true;
+        else {
+          built = await buildTriangles(vertices, settings, field);
+          await cache.save(geometry, settings, built);
+        }
+      } else {
+        built = await buildTriangles(vertices, settings, field);
       }
     } catch (cause) {
       throw new Error(
@@ -702,7 +710,7 @@ export async function bakePatch(
         { cause },
       );
     }
-    for (const surface of built!) {
+    for (const surface of built) {
       const clipped = clipSurface(surface.vertices, core);
       if (clipped) tile.surfaces.push({ id: `${x},${z}/${surface.id}`, vertices: clipped });
     }
