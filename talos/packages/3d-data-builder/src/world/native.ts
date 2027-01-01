@@ -18,7 +18,7 @@ export const options = z.object({
     .int()
     .min(1)
     .max(32)
-    .default(() => defaultJobs(6, 2)),
+    .default(() => defaultJobs(8, 2)),
 });
 export const packRequest = options.extend({
   target: z.literal('pack'),
