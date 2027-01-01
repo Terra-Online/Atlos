@@ -21,9 +21,9 @@ use std::sync::{
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Gap {
-    // Only the centres cross into the tile selector. Every contact used for
-    // motion is read back from the exact district and vertex.
-    points: [Point; 2],
+    // The tile selector needs the entire chord between the two patches.
+    // Search reads the actual contacts from the named districts.
+    bounds: [Point; 2],
     source: Vec<Vertex>,
     target: Vec<Vertex>,
 }

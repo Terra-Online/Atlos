@@ -11,7 +11,7 @@ import { collectionStart } from '#@/src/catalog.ts';
 import { sameProjection, targetKey } from '#@/src/indexed/collection.ts';
 import type { openIndex } from '#@/src/indexed/store.ts';
 import { encode, nativeLibrary } from '#@/src/kernel/binary.ts';
-import type { RouteQuery } from '#@/src/kernel/types.ts';
+import type { GroundArrival, RouteQuery } from '#@/src/kernel/types.ts';
 import type { Catalog } from '#@/src/solver.ts';
 
 type Index = Awaited<ReturnType<typeof openIndex>>;
@@ -52,9 +52,14 @@ export async function buildGuide(root: string, index: Index, catalog: Catalog) {
   return true;
 }
 
+export interface Approach {
+  origin: GroundArrival;
+  regions: readonly number[];
+}
+
 export interface Guide {
   digest: string;
-  approach(query: RouteQuery): readonly number[];
+  approach(query: RouteQuery): Approach | undefined;
 }
 
 export async function readGuide(
@@ -86,28 +91,30 @@ export async function readGuide(
   return {
     digest: sha256(packed),
     approach(query) {
-      if (!query.interaction) return [];
+      if (!query.interaction) return;
       const line = targets.get(targetKey(query));
-      if (line === undefined) return [];
+      if (line === undefined) return;
       const hints = row.parse(JSON.parse(line));
-      const costs = new Map<string, number>();
+      const available = new Map<string, GroundArrival>();
       for (const start of query.starts) {
         if (start.state !== 'available') continue;
         const known = anchors.get(start.id);
-        if (known && sameProjection(known, start)) costs.set(start.id, start.cost);
+        if (known && sameProjection(known, start)) available.set(start.id, start);
       }
       // These estimates ignore conditional moves and the resource clock. They
-      // can prioritize I/O, never authorize a step or rule out another origin.
+      // guide I/O and refinement. Only replay can authorize a delivery.
       let best = Infinity;
-      let regions: number[] = [];
+      let selected: Approach | undefined;
       for (const candidate of hints) {
-        const total = (costs.get(candidate.start) ?? Infinity) + candidate.seconds;
+        const origin = available.get(candidate.start);
+        if (!origin) continue;
+        const total = origin.cost + candidate.seconds;
         if (total < best) {
           best = total;
-          regions = candidate.regions;
+          selected = { origin, regions: candidate.regions };
         }
       }
-      return regions;
+      return selected;
     },
   };
 }

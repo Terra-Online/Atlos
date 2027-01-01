@@ -423,11 +423,89 @@ test('a prepared collection route is scoped to its physics, live starts and inte
   assert.equal(missing.plans.length, 0);
 });
 
+test('retry around an isolated landing that has no supporting platform pose', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'district-landing-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const feet = (x: number, z: number): Vec3 => [x, 0.005, z];
+  const slab = (x: number, z: number, width = 1, depth = 1): Surface => ({
+    id: x + ',' + z,
+    vertices: [
+      [x, 0, z],
+      [x, 0, z + depth],
+      [x + width, 0, z + depth],
+      [x + width, 0, z],
+    ],
+  });
+  // Both districts propose the same two jumps through a swept surface.
+  // The bridge around it is outside the first district's halo.
+  const banks = [slab(0.5, -50, 1, 52), slab(10.5, -50, 1, 52)];
+  const devices = {
+    devices: [],
+    ropes: [],
+    movingSupports: [
+      {
+        id: 'lift',
+        level: 'flat',
+        family: 'platform' as const,
+        model: 'platform',
+        assumption: 'phase-free-swept-support' as const,
+        poses: [],
+        transfers: [],
+        surfaces: [slab(5.5, 0.5)],
+        surfacePoses: [[]],
+      },
+    ],
+  };
+  const terrain = (surfaces: Surface[]) => {
+    const triangles = surfaces.flatMap(({ vertices: [a, b, c, d] }) => [a, b, c, a, c, d]);
+    return {
+      ...physical,
+      ground: { ...physical.ground, surfaces },
+      collision: { positions: triangles.flat(), indices: triangles.map((_, i) => i) },
+      devices,
+    };
+  };
+  const input = terrain([...banks, slab(0.5, -50, 11, 1.4)]);
+  const goal = feet(11, 1);
+  const origin = feet(1, 1);
+  const query: RouteQuery = {
+    starts: [{ id: 'p0', position: origin, cost: 0, state: 'available' }],
+    goal,
+    interaction,
+  };
+  const world = {
+    ...flat,
+    span: 38.4,
+    locomotion: input.locomotion,
+    devices: input.devices,
+    tiles: [0, -1, -2].map((z) => ({ x: 0, z })),
+    anchors: [origin, feet(6, 1), feet(1, -25), feet(11, -25), feet(1, -49), feet(11, -49)].map(
+      (position, i) => ({
+        id: 'p' + i,
+        position,
+        level: 'flat',
+        kind: 'teleport',
+      }),
+    ),
+    targets: [{ id: 'finish', goal, level: 'flat', interaction }],
+    withWindow: (async (window, use) =>
+      use(window.min[1] <= -50 ? input : terrain(banks))) satisfies DistrictSource['withWindow'],
+  };
+  await buildIndex(dir, world);
+  const solver = prepareRegional(world, await openIndex(dir, world), { proposals: 1 });
+  t.after(() => solver.clear());
+  const answer = await ask(solver, query);
+  assert.ok(answer.best, answer.reason);
+  assert.equal(prepareMotion(input).execute([{ query, plan: answer.best }])[0].status, 'valid');
+});
+
 test('a public corridor can leave the start and goal district to get around a gap', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'district-detour-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const start: Vec3 = [2, 0.005, 2];
   const goal: Vec3 = [2, 0.005, 26];
+  const west: Vec3 = [-44, 0.005, 26];
+  const near: Vec3 = [4, 0.005, 26];
   const query: RouteQuery = {
     starts: [{ id: 'east', position: start, cost: 0, state: 'available' }],
     goal,
@@ -456,7 +534,11 @@ test('a public corridor can leave the start and goal district to get around a ga
     span: 38.4,
     locomotion: physical.locomotion,
     tiles: [-2, -1, 0].map((x) => ({ x, z: 0 })),
-    anchors: [{ id: 'east', position: start, level: 'flat', kind: 'teleport' }],
+    anchors: [
+      { id: 'east', position: start, level: 'flat', kind: 'teleport' },
+      { id: 'west', position: west, level: 'flat', kind: 'teleport' },
+      { id: 'near', position: near, level: 'flat', kind: 'teleport' },
+    ],
     targets: [{ id: 'finish', level: 'flat', goal, interaction }],
     withWindow: (async (window, use) => {
       const surfaces = floor.filter((s) => s.vertices[0][0] >= window.min[0]);
@@ -494,6 +576,23 @@ test('a public corridor can leave the start and goal district to get around a ga
   );
   const locked = await ask(solver, { ...query, starts: [{ ...query.starts[0], state: 'locked' }] });
   assert.equal(locked.best, undefined);
+
+  const priced: RouteQuery = {
+    ...query,
+    starts: [
+      { id: 'near', position: near, state: 'available', cost: 100 },
+      { id: 'west', position: west, state: 'available', cost: 0 },
+    ],
+  };
+  assert.equal((await ask(solver, priced)).best?.start, 'west');
+  // The preferred start is beyond the eastern window. A full opening
+  // does not fit, but the more expensive nearby arrival is still legal.
+  const cacheBytes = index.manifest.regions.find((r) => r.x === 0)!.rawBytes;
+  const small = prepareRegional(world, { ...index, guide }, { cacheBytes });
+  t.after(() => small.clear());
+  const fallback = await ask(small, priced);
+  assert.equal(fallback.best?.start, 'near', fallback.reason);
+  assert.ok(Number(fallback.diagnostics?.cacheBytes) <= cacheBytes);
 });
 
 test('collision replay gets the floor when an arrival needs navigation settling', async (t) => {

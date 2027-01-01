@@ -116,17 +116,37 @@ impl Index {
     }
 
     fn construct(bounds: Arc<[Bounds]>, mut items: Vec<usize>, partition: bool) -> Self {
-        let mut result = Self {
+        // A window can construct three independent trees at once. Share
+        // the available cores and avoid spawning threads for short branches.
+        let lanes = if items.len() < 60_000 {
+            1
+        } else {
+            (std::thread::available_parallelism().map_or(1, usize::from) / 3)
+                .clamp(1, 4)
+                .min(items.len() / 30_000)
+        };
+        Self::subtree(&mut items, &bounds, partition, lanes)
+    }
+
+    fn subtree(items: &mut [usize], bounds: &Arc<[Bounds]>, partition: bool, lanes: usize) -> Self {
+        let mut tree = Self {
             nodes: Vec::new(),
             item_bounds: bounds.clone(),
             items: Vec::with_capacity(items.len()),
         };
         if !items.is_empty() {
-            result.build(&mut items, &bounds, partition);
+            tree.build(items, bounds, partition, lanes);
         }
-        result
+        tree
     }
-    fn build(&mut self, items: &mut [usize], bounds: &[Bounds], partition: bool) {
+
+    fn build(
+        &mut self,
+        items: &mut [usize],
+        bounds: &Arc<[Bounds]>,
+        partition: bool,
+        lanes: usize,
+    ) {
         let envelope = items
             .iter()
             .fold(bounds[items[0]], |a, &i| a.union(bounds[i]));
@@ -160,8 +180,26 @@ impl Index {
             let (left, right) = items.split_at_mut(mid);
             // Keep the established right-first query order, including ties in
             // support projection. Write a subtree in the order it is visited.
-            self.build(right, bounds, partition);
-            self.build(left, bounds, partition);
+            if lanes == 1 {
+                self.build(right, bounds, partition, 1);
+                self.build(left, bounds, partition, 1);
+            } else {
+                let other = std::thread::scope(|scope| {
+                    let job = scope.spawn(|| Self::subtree(left, bounds, partition, lanes / 2));
+                    self.build(right, bounds, partition, lanes - lanes / 2);
+                    job.join().unwrap()
+                });
+                // Subtree offsets are local. Relocate them at the same
+                // point in traversal order as the serial builder.
+                let next = self.nodes.len();
+                let start = self.items.len();
+                self.items.extend(other.items);
+                self.nodes.extend(other.nodes.into_iter().map(|node| Node {
+                    next: next + node.next,
+                    item_start: start + node.item_start,
+                    ..node
+                }));
+            }
         }
         self.nodes[id].next = self.nodes.len();
     }

@@ -5,6 +5,16 @@ import { chordTiles, windowFor } from '#@/src/data/window.ts';
 import type { Vec3 } from '#@/src/kernel/types.ts';
 
 export const side = 5;
+const halo = 1;
+
+// A contact can exist in a neighbouring district's copy of a boundary
+// tile. Authored long actions may extend this window further.
+export function inHalo({ x, z }: Tile, [px, , pz]: Vec3) {
+  const within = (i: number, p: number) =>
+    p >= (i * side - halo) * physicalTileSpan && p < ((i + 1) * side + halo) * physicalTileSpan;
+  return within(x, px) && within(z, pz);
+}
+
 export function districtAt([x, , z]: Vec3): Tile {
   const span = side * physicalTileSpan;
   return { x: Math.floor(x / span), z: Math.floor(z / span) };
@@ -35,8 +45,8 @@ export function districts(
       const west = x * side,
         north = z * side;
       const tiles: Tile[] = [];
-      for (let j = north - 1; j <= north + side; j++)
-        for (let i = west - 1; i <= west + side; i++) {
+      for (let j = north - halo; j < north + side + halo; j++)
+        for (let i = west - halo; i < west + side + halo; i++) {
           const tile = { x: i, z: j };
           if (available.has(tileKey(tile))) tiles.push(tile);
         }

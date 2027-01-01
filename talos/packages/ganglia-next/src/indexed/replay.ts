@@ -16,12 +16,13 @@ export function accessTo(
 ) {
   type Motion = ReturnType<typeof makeMotion>['motion'];
   const projected = new Set<string>();
-  let last: { key: string; model: Motion; complete?: () => Promise<Motion> } | undefined;
-  async function complete() {
-    if (!last?.complete) return last?.model;
-    const model = await last.complete();
+  type WindowAccess = { key: string; model: Motion; complete?: () => Promise<Motion> };
+  let last: WindowAccess | undefined;
+  async function complete(entry: WindowAccess) {
+    if (!entry.complete) return entry.model;
+    const model = await entry.complete();
     checkpoint();
-    last = { key: last.key, model };
+    last = { key: entry.key, model };
     return model;
   }
   async function load(tiles: Tile[], signal: AbortSignal, deferNavigation = false) {
@@ -29,7 +30,7 @@ export function accessTo(
     if (!tiles.length || tiles.length > 512) return;
     const window = windowFor(tiles, world.span);
     const key = window.tiles.map(tileKey).join(';');
-    if (last?.key === key) return deferNavigation ? last.model : complete();
+    if (last?.key === key) return deferNavigation ? last.model : complete(last);
     const { withSurfaces } = world;
     deferNavigation &&= !!withSurfaces;
     last = undefined;
@@ -76,8 +77,7 @@ export function accessTo(
     // between two contacts. Discard the provisional replay in both cases.
     if (!last?.complete || !model.native.usedNavigation()) return result;
     projected.add(request.plan.start);
-    const full = await complete();
-    if (!full) return { status: 'missing', reason: 'no physical coverage', index: 0 };
+    const full = await complete(last);
     return full.execute([request])[0];
   }
   const margin = 14;
@@ -91,10 +91,18 @@ export function accessTo(
       )
       .map((b) => b.spawn);
   }
-  async function local(points: readonly Vec3[], signal: AbortSignal) {
+  async function local(
+    points: readonly Vec3[],
+    signal: AbortSignal,
+    gaps: readonly [Vec3, Vec3][] = [],
+  ) {
     const tiles = new Map<string, Tile>();
     for (const p of points)
       for (const t of chordTiles(p, p, margin, world.span)) tiles.set(tileKey(t), t);
+    // Gap bounds cover both contact patches. Include the same sweep
+    // allowance as replay, including the interior of a diagonal jump.
+    for (const [a, b] of gaps)
+      for (const t of chordTiles(a, b, 2, world.span)) tiles.set(tileKey(t), t);
     if (tiles.size > 512) throw new WindowLimit('Attachment tile limit');
     return load([...tiles.values()], signal);
   }

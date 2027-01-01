@@ -44,6 +44,10 @@ pub struct Search {
     #[serde(default)]
     probe: usize,
     #[serde(default)]
+    overlap: bool,
+    #[serde(default)]
+    avoid: Vec<Point>,
+    #[serde(default)]
     gaps: Vec<repair::Gap>,
     #[serde(default)]
     layouts: usize,
@@ -350,6 +354,37 @@ fn schedule(action: &Action) -> Controls {
 }
 
 type Seams = HashMap<Key, Vec<Vertex>>;
+
+// If a narrow approach exhausts its budget, a detour can hand off at an
+// identical foot outside the seam band. Reuse the normal seam transition
+// so pose, velocity, stamina and pickups stay on the same clock.
+fn join_overlaps(
+    graphs: &[Arc<District>],
+    seams: &mut Seams,
+    cancelled: &AtomicBool,
+) -> Result<(), String> {
+    let mut last_seen = HashMap::with_capacity(graphs.iter().map(|g| g.nodes.len()).sum());
+    for (block, g) in graphs.iter().enumerate() {
+        for (i, &point) in g.nodes.iter().enumerate() {
+            if i % 4096 == 0 && cancelled.load(Ordering::Relaxed) {
+                return Err("Regional query cancelled".into());
+            }
+            let vertex = (block, i as u32);
+            let key = identity(point);
+            if let Some(previous) = last_seen.insert(key, vertex) {
+                let peers = seams.entry(key).or_default();
+                if !peers.contains(&previous) {
+                    peers.push(previous);
+                }
+                if !peers.contains(&vertex) {
+                    peers.push(vertex);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Terminal {
     actions: Vec<Action>,
@@ -412,6 +447,7 @@ fn guide(
     graphs: &[Arc<District>],
     seams: &Seams,
     goals: &Goals,
+    avoid: &[Point],
     plain: bool,
     cancelled: &AtomicBool,
 ) -> Result<Vec<Vec<f64>>, String> {
@@ -429,7 +465,7 @@ fn guide(
     let relax =
         |costs: &mut [Vec<f64>], queue: &mut BinaryHeap<Label>, (block, i): Vertex, cost: f64| {
             let best = &mut costs[block][i as usize];
-            if cost < *best {
+            if cost < *best && !avoid.contains(&graphs[block].nodes[i as usize]) {
                 *best = cost;
                 queue.push(Label {
                     cost,
@@ -750,6 +786,9 @@ fn explore<'a>(
             }
         }
     }
+    if request.overlap && graphs.len() > 1 {
+        join_overlaps(graphs, &mut seams, cancelled)?;
+    }
     // Arbitrary coordinates are revealed online. Attach them with the same
     // standing and directed action checks used to build local graph edges.
     if let Some(world) = access {
@@ -871,7 +910,7 @@ fn explore<'a>(
         report.limited = true;
         return Ok(report);
     }
-    let reverse = guide(graphs, &seams, &goals, false, cancelled)?;
+    let reverse = guide(graphs, &seams, &goals, &request.avoid, false, cancelled)?;
     let remaining = |(block, i): Vertex| reverse[block][i as usize];
     report.reaching_goal = reverse.iter().flatten().filter(|c| c.is_finite()).count();
     let mut connected = HashSet::new();
@@ -901,6 +940,42 @@ fn explore<'a>(
             &mut report,
         )?;
         return Ok(report);
+    }
+    let probe = |frontier: &Frontier<'_>, report: &mut Report| -> Result<(), String> {
+        // An optimistic connection may depend entirely on a pickup,
+        // a sprint approach or a remaining reserve that no label can supply.
+        let plain = guide(graphs, &seams, &goals, &request.avoid, true, cancelled)?;
+        let starts = frontier
+            .paths
+            .iter()
+            .filter(|p| p.parent.is_none())
+            .map(|p| p.vertex);
+        let ordinary = starts
+            .clone()
+            .any(|(b, i)| plain[b][i as usize].is_finite());
+        report.ordinary_path = Some(ordinary);
+        if !ordinary && plain.iter().flatten().any(|c| c.is_finite()) {
+            report.gaps = repair::nominate(
+                graphs,
+                &seams,
+                &plain,
+                starts,
+                request.probe,
+                cancelled,
+                report,
+            )?;
+        }
+        Ok(())
+    };
+    // A narrower search already exhausted its share. When all paths
+    // depend on conditional motion, try to bridge the gap before
+    // spending the last expansions on the same approach.
+    let early_probe = request.probe > 0 && request.overlap && direct.is_empty();
+    if early_probe {
+        probe(&frontier, &mut report)?;
+        if !report.gaps.is_empty() {
+            return Ok(report);
+        }
     }
     // Direct connectors have no graph vertex. Merge them by estimated
     // arrival time so input order cannot consume the proposal quota.
@@ -1060,30 +1135,8 @@ fn explore<'a>(
             }
         }
     }
-    if request.probe > 0 && report.plans.is_empty() && !report.truncated {
-        // An optimistic connection may depend entirely on a pickup,
-        // a sprint approach or a remaining reserve that no label can supply.
-        let plain = guide(graphs, &seams, &goals, true, cancelled)?;
-        let starts = frontier
-            .paths
-            .iter()
-            .filter(|p| p.parent.is_none())
-            .map(|p| p.vertex);
-        let ordinary = starts
-            .clone()
-            .any(|(b, i)| plain[b][i as usize].is_finite());
-        report.ordinary_path = Some(ordinary);
-        if !ordinary && plain.iter().flatten().any(|c| c.is_finite()) {
-            report.gaps = repair::nominate(
-                graphs,
-                &seams,
-                &plain,
-                starts,
-                request.probe,
-                cancelled,
-                &mut report,
-            )?;
-        }
+    if request.probe > 0 && !early_probe && report.plans.is_empty() && !report.truncated {
+        probe(&frontier, &mut report)?;
     }
     Ok(report)
 }

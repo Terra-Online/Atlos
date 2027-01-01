@@ -170,8 +170,15 @@ pub(in crate::regional) fn nominate(
             report.limited = true;
             break;
         }
+        let points: Vec<_> = from[i]
+            .samples
+            .iter()
+            .chain(&to[j].samples)
+            .map(|&(b, k)| graphs[b].nodes[k as usize])
+            .collect();
+        let extent = Bounds::points(&points);
         gaps.push(Gap {
-            points: [from[i].centre, to[j].centre],
+            bounds: [super::patch(extent.min).min, super::patch(extent.max).max],
             source: from[i].samples.clone(),
             target: to[j].samples.clone(),
         });

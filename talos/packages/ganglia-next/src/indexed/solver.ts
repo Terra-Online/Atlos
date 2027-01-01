@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
-import { sameProjection } from '#@/src/indexed/collection.ts';
+import { catalogRequest, sameProjection } from '#@/src/indexed/collection.ts';
 import { coverage } from '#@/src/indexed/corridor.ts';
 import { districtAt } from '#@/src/indexed/grid.ts';
 import type { Guide } from '#@/src/indexed/guide.ts';
@@ -27,7 +27,7 @@ interface Index {
 
 interface Search {
   plans: Plan[];
-  gaps: { points: [Vec3, Vec3] }[];
+  gaps: { bounds: [Vec3, Vec3] }[];
   bridges: number;
   layouts: number;
   validLayouts: number;
@@ -65,7 +65,7 @@ export const regionalDefaults = {
   repairPatches: 24,
   layoutTrials: 24,
   shortcuts: 256,
-  joins: 128,
+  joins: 256,
   gaits: 24,
   maxExpanded: 60000,
   proposals: 4,
@@ -118,10 +118,8 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       if (bytes + need <= config.cacheBytes) break;
       if (!pinned.has(key)) release(key);
     }
-    if (bytes + need > config.cacheBytes) return false;
-
-    // A widening is useful only as a complete graph. Bound transient buffers,
-    // settle all reads on cancellation, then install validated groups atomically.
+    // Bound transient buffers, settle all reads on cancellation and install
+    // the validated districts as a group.
     const width = Math.min(8, availableParallelism());
     for (let i = 0; i < cold.length; i += width) {
       const group = cold.slice(i, i + width);
@@ -146,7 +144,6 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       resident.set(key, region.rawBytes);
       keys.push(key);
     }
-    return true;
   }
 
   async function solve({
@@ -246,12 +243,37 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
     };
     let best: Offer | undefined;
     const tried = new Set<string>();
+    // Long alternatives can cost as much to replay as the first route.
+    // Leave time for improving the incumbent and verifying its new window.
+    const canRefine = (offer: Offer) =>
+      offer.plan.actions.length > 0 &&
+      (config.shortcuts > 0 || config.joins > 0 || config.gaits > 0);
+    const refineSoon = (offer: Offer) =>
+      canRefine(offer) && deadline - performance.now() < 3 * stats.replayMs;
+    // A landing between flights can lie on a swept surface without a
+    // supporting pose. Avoid it only on retries of this request. A walk
+    // or a different layout may still allow the same point.
+    const failedLandings: Vec3[] = [];
     // Native refinement proves shortcuts against the incumbent's window.
     // Rebuild coverage from each proposed control sequence at delivery, just
     // as for the initial search. A chord can cross tiles absent from a bend.
     const select = async (plans: Plan[], best?: Offer, targetCost?: number) => {
+      // Neighbouring proposals often differ only at the goal. A suffix
+      // beyond the next takeoff cannot rescue the same isolated landing.
+      let rejected: Pick<Plan, 'start' | 'actions'> | undefined;
       for (let i = 0; i < plans.length; i++) {
+        if (best && targetCost === undefined && refineSoon(best)) {
+          limited = true;
+          break;
+        }
         const plan = plans[i];
+        if (
+          rejected &&
+          !plan.placements?.length &&
+          plan.start === rejected.start &&
+          isDeepStrictEqual(plan.actions.slice(0, rejected.actions.length), rejected.actions)
+        )
+          continue;
         const key = JSON.stringify(plan);
         if (tried.has(key)) continue;
         tried.add(key);
@@ -267,6 +289,24 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
             // Recheck that prefix before paying for another long alternative.
             plans.splice(i + 1, 0, shorter);
             continue;
+          }
+          if (
+            !best &&
+            outcome.status === 'rejected' &&
+            outcome.reason === 'contact' &&
+            !plan.placements?.length &&
+            failedLandings.length < config.repairPatches
+          ) {
+            const step = plan.actions[outcome.index];
+            const next = plan.actions[outcome.index + 1];
+            if (
+              (step?.mode === 'jump' || step?.mode === 'drop') &&
+              (next?.mode === 'jump' || next?.mode === 'drop')
+            ) {
+              rejected = { start: plan.start, actions: plan.actions.slice(0, outcome.index + 2) };
+              if (!failedLandings.some((p) => isDeepStrictEqual(p, step.to)))
+                failedLandings.push(step.to);
+            }
           }
           motionFailure = outcome;
           if (outcome.status === 'error') {
@@ -296,7 +336,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
 
     async function refine(best: Offer) {
       const { shortcuts, joins, gaits } = config;
-      if (!(shortcuts || joins || gaits) || !best.plan.actions.length) return best;
+      if (!canRefine(best)) return best;
       signal.throwIfAborted();
       const before = performance.now();
       const plan = best.plan;
@@ -359,12 +399,14 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       )
         points.push(query.goal);
       const access = points.length ? await model.local(points, signal) : undefined;
-      const { order, direct, incomplete, omittedStart, opening } = coverage(
+      const nominal = !points.length && catalogRequest(query, conditions);
+      const approach = index.guide?.approach(query);
+      const { order, direct, incomplete, omittedStart, opening, coveredRoute } = coverage(
         query,
         index.manifest.regions,
         config.maxRegions,
         config.detourRegions,
-        index.guide?.approach(query),
+        approach,
       );
       if (!order.length || !config.maxExpanded) {
         truncated = true;
@@ -373,17 +415,45 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       const keys: string[] = [];
       let loaded = 0;
       let stage = opening;
+      let space = config.cacheBytes;
       let deepen = false;
       while (loaded < order.length && stats.expanded < config.maxExpanded) {
         checkpoint();
         const before = performance.now();
         if (loaded >= direct && best) break;
-        const end = loaded < direct ? Math.min(direct, stage) : Math.min(order.length, loaded + 4);
+        // When the public graph has no approach, try the repair area
+        // together. After a cutoff, allow an overlapping retry before
+        // skipping repeated searches of the same conditional crossing.
+        const loadRemaining =
+          nominal && index.guide && (!approach || (deepen && !best && stats.limitedStages > 1));
+        const target = loadRemaining
+          ? order.length
+          : loaded < direct
+            ? Math.min(direct, stage)
+            : Math.min(order.length, loaded + 4);
         stage *= 2;
-        const next = order.slice(loaded, end).filter((r) => r.nodes);
+        // Every loaded district stays pinned for this query. Admit the
+        // longest prefix that fits, including a goal-only first search.
+        let end = loaded;
+        const next = [];
+        let detours = 0;
+        while (end < target) {
+          const region = order[end];
+          if (region.nodes) {
+            if (region.rawBytes > space) break;
+            space -= region.rawBytes;
+            next.push(region);
+            if (end >= direct) detours++;
+          }
+          end++;
+        }
+        if (end === loaded) {
+          truncated = cacheLimit = true;
+          break;
+        }
         try {
-          if (!(await extend(keys, next, signal))) truncated = cacheLimit = true;
-          else if (loaded >= direct) stats.detours += next.length;
+          await extend(keys, next, signal);
+          stats.detours += detours;
         } catch (error) {
           signal.throwIfAborted();
           const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
@@ -400,7 +470,6 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         if (truncated) break;
         if (!keys.length) continue;
         checkpoint();
-        const started = performance.now();
         // Wider corridors restart the same search. Equal slices can hit the
         // same cutoff every time. After an exhausted, fruitless pass give
         // the next pass two shares, reserving one per later widening. A
@@ -412,53 +481,69 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         const request = {
           query,
           movable: conditions.movable,
+          overlap: deepen && !best,
           count: config.proposals,
-          limit: Math.ceil((config.maxExpanded - stats.expanded) / (1 + remainingLoads / share)),
         };
-        const probe = loaded === order.length && !best ? config.repairPatches : 0;
-        let report = JSON.parse(
-          await network.search(keys, encode({ ...request, probe }), access?.native),
-        ) as Search;
-        stats.searchMs += performance.now() - started;
-        checkpoint();
-        stats.forwardNodes = report.forwardNodes;
-        stats.ordinaryPath = report.ordinaryPath;
-        const retry = async (
-          extra: { gaps: Search['gaps'] } | { layouts: number },
-          local: NonNullable<Awaited<ReturnType<typeof model.local>>>,
+        let remaining = Math.ceil(
+          (config.maxExpanded - stats.expanded) / (1 + remainingLoads / share),
+        );
+        const search = async (
+          extra:
+            | { probe: number }
+            | { gaps: Search['gaps'] }
+            | { layouts: number }
+            | { avoid: Vec3[] },
+          local = access,
         ) => {
-          signal.throwIfAborted();
+          checkpoint();
+          const started = performance.now();
           const next = JSON.parse(
             await network.search(
               keys,
-              encode({
-                ...request,
-                ...extra,
-                limit: request.limit - report.expanded,
-              }),
-              local.native,
+              encode({ ...request, ...extra, limit: remaining }),
+              local?.native,
             ),
           ) as Search;
-          limited ||= report.limited || next.limited;
-          next.expanded += report.expanded;
-          next.resources += report.resources;
-          next.conditional += report.conditional;
-          next.joins += report.joins;
+          if ('probe' in extra || 'avoid' in extra) stats.searchMs += performance.now() - started;
+          remaining -= next.expanded;
+          stats.expanded += next.expanded;
+          stats.resources += next.resources;
+          stats.conditional += next.conditional;
+          stats.joins += next.joins;
+          limited ||= next.limited;
+          checkpoint();
           return next;
         };
-        if (report.gaps.length && report.expanded < request.limit) {
+        const probe = loaded === order.length && !best ? config.repairPatches : 0;
+        let report = await search({ probe });
+        stats.forwardNodes = report.forwardNodes;
+        stats.ordinaryPath = report.ordinaryPath;
+        if (report.gaps.length && remaining > 0) {
           // Only a disconnection in the final topology triggers more physics.
           // Reuse neither overlay edges nor contact IDs in a later request.
           const before = performance.now();
           const gaps = report.gaps;
           stats.patches = gaps.length;
-          const local = await model.local([...points, ...gaps.flatMap((g) => g.points)], signal);
+          const pending = report.connectedStarts > 0 && report.expanded === 0;
+          const local = await model
+            .local(
+              points,
+              signal,
+              gaps.map((gap) => gap.bounds),
+            )
+            .catch((error) => {
+              if (!pending || !(error instanceof WindowLimit)) throw error;
+              return undefined;
+            });
           if (local) {
-            const repaired = await retry({ gaps }, local);
+            const repaired = await search({ gaps }, local);
             stats.bridges = repaired.bridges;
             if (repaired.bridges) report = repaired;
           } else limited = true;
           stats.repairMs += performance.now() - before;
+          // A conditional connection is still worth trying if the early
+          // probe could not supply a bridge. It has spent no expansions.
+          if (pending && !stats.bridges) report = await search({ probe: 0 });
         }
         if (
           loaded === order.length &&
@@ -466,7 +551,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
           config.layoutTrials &&
           report.attached &&
           !report.truncated &&
-          report.expanded < request.limit &&
+          remaining > 0 &&
           !report.plans.length &&
           query.interaction?.airborne
         ) {
@@ -476,13 +561,12 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
             const local = await model.local([...points, query.goal, ...spawns], signal);
             signal.throwIfAborted();
             if (local) {
-              const placed = await retry({ layouts: config.layoutTrials }, local);
+              const placed = await search({ layouts: config.layoutTrials }, local);
               stats.layouts = placed.layouts;
               stats.validLayouts = placed.validLayouts;
               stats.roofLaunches = placed.roofLaunches;
               stats.roofGoals = placed.roofGoals;
-              if (placed.roofGoals || placed.plans.length || placed.expanded > report.expanded)
-                report = placed;
+              if (placed.roofGoals || placed.plans.length || placed.expanded > 0) report = placed;
             } else limited = true;
           }
           stats.layoutMs += performance.now() - before;
@@ -491,26 +575,34 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         stats.rejectedStarts = report.rejectedStarts;
         stats.missingStarts = report.missingStarts;
         stats.unattachedStarts = report.unattachedStarts;
-        limited ||= report.limited;
         stats.terminals = report.terminals;
         stats.reachingGoal = report.reachingGoal;
         stats.connectedStarts = report.connectedStarts;
-        stats.expanded += report.expanded;
-        stats.joins += report.joins;
-        stats.conditional += report.conditional;
-        stats.resources += report.resources;
+        // Each wider graph gets an unrestricted search, then a detour
+        // around known bad landings. The original blocked route may be
+        // a duplicate even when a new district opens a way around it.
+        let prior = 0;
+        best = await select(report.plans, best);
+        while (!best && !executionError && failedLandings.length > prior && remaining > 0) {
+          prior = failedLandings.length;
+          report = await search({ avoid: failedLandings });
+          best = await select(report.plans);
+        }
         deepen = report.truncated && !report.plans.length;
         if (report.truncated) {
           stats.limitedStages++;
           limited = true;
           truncated = loaded === order.length || stats.expanded >= config.maxExpanded;
         }
-        checkpoint();
-        best = await select(report.plans, best);
-        if (executionError) break;
+        if (executionError || (best && refineSoon(best))) break;
         // An early local route is useful immediately. Other unlocked
         // origins may still beat it, including through one-way transfers.
-        if (truncated || (best && stats.attached === stats.available)) break;
+        if (
+          truncated ||
+          (best &&
+            (stats.attached === stats.available || (nominal && coveredRoute(best.plan, loaded))))
+        )
+          break;
       }
       truncated ||=
         loaded < direct ||

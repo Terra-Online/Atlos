@@ -72,14 +72,17 @@ fn parse<T: serde::de::DeserializeOwned>(input: &str) -> Result<T> {
 // are identical for all windows opened through a single scene.
 #[napi]
 pub struct NativeDevices {
-    facts: std::sync::Arc<ganglia_kernel::types::DeviceFacts>,
+    index: std::sync::Arc<ganglia_kernel::world::DeviceIndex>,
 }
 #[napi]
 impl NativeDevices {
     #[napi(constructor)]
     pub fn new(input: String) -> Result<Self> {
         Ok(Self {
-            facts: parse(&input)?,
+            index: std::sync::Arc::new(
+                ganglia_kernel::world::DeviceIndex::new(Some(parse(&input)?))
+                    .map_err(napi::Error::from_reason)?,
+            ),
         })
     }
 }
@@ -109,9 +112,6 @@ impl NativeMotion {
             mut physical,
             rules,
         } = parse(&input)?;
-        if let Some(devices) = shared {
-            physical.devices = Some(devices.facts.clone());
-        }
         geometry(
             &mut physical,
             surface_vertices,
@@ -122,7 +122,11 @@ impl NativeMotion {
         ganglia_kernel::locomotion::validate(&physical.locomotion)
             .map_err(napi::Error::from_reason)?;
         Ok(Self {
-            world: World::for_replay(physical).map_err(napi::Error::from_reason)?,
+            world: match shared {
+                Some(shared) => shared.index.replay(physical),
+                None => World::for_replay(physical),
+            }
+            .map_err(napi::Error::from_reason)?,
             rules,
         })
     }

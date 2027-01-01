@@ -25,6 +25,19 @@ const maxProof = 8 * 1024 ** 2;
 const checksum = (binding: string, key: string, bytes: Buffer) =>
   sha256(Buffer.concat([Buffer.from(binding + key), bytes]));
 const digest = (value: unknown) => sha256(Buffer.from(JSON.stringify(value)));
+// Offline approaches assume catalog contacts and the map's default rules.
+// Actual unlocks and arrival prices are always supplied by the live query.
+export function catalogRequest(query: RouteQuery, conditions: IndexedRequest['conditions']) {
+  return (
+    !!query.interaction &&
+    !query.initial &&
+    !query.waypoints?.length &&
+    !conditions.bounds &&
+    !conditions.locomotion &&
+    !conditions.movable
+  );
+}
+
 type Origin = Pick<RouteQuery['starts'][number], 'position' | 'groundRange'>;
 export function sameProjection(a: Origin, b: Origin) {
   return (
@@ -121,15 +134,7 @@ export function withRoutes(
       .map((a) => [a.id, a]),
   );
   function find({ query, conditions }: IndexedRequest) {
-    if (
-      !query.interaction ||
-      query.initial ||
-      query.waypoints?.length ||
-      conditions.bounds ||
-      conditions.locomotion ||
-      conditions.movable
-    )
-      return;
+    if (!catalogRequest(query, conditions)) return;
     const key = targetKey(query);
     const record = entries[key];
     if (!record) return;
