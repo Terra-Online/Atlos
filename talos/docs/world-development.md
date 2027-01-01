@@ -444,13 +444,12 @@ World prefers WebGPU. If discovery or device creation fails before rendering,
 World can load the WebGL2 backend on the same canvas. Browser versions,
 vendor strings (including empty values on Firefox) and software fallback
 flags do not request confirmation or override the selected graphics options.
-After device removal, an explicit lower-load retry enables the queue watchdog
-and reduces canvas and residency limits. See the [GPU recovery guide](../apps/world/docs/gpu-recovery.md)
-for adapter discovery, platform requirements and device failures.
+Recoverable device and canvas failures can start a lower-load viewer on a
+fresh canvas. This enables the queue watchdog and reduces canvas and residency
+limits. See the [GPU recovery guide](../apps/world/docs/gpu-recovery.md)
+for the retry sequence and the conditions that stop automatic recovery.
 The drawing buffer respects the adapter's texture limit. The normal
 two-frame queue and shared shader compilation queue pace GPU submissions.
-Losing an active device or context stops the current viewer and requires a
-deliberate retry.
 
 WebGL2 draws ordinary opaque geometry front to back with depth writes
 enabled. It keeps the separate depth pass for fades, stencil masks and

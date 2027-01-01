@@ -65,8 +65,17 @@ it('starts a mixed partition from its bundled edition without fetching an index'
     expect(seen.some((url) => url.endsWith('index.json'))).toBe(false);
     expect(seen.some((url) => url.includes('/map02/'))).toBe(true);
     expect(seen.some((url) => url.includes('/map01/'))).toBe(false);
-    expect((await scenes.start({ point: '1' }).ready)?.target.id).toBe('1');
+    expect(scenes.canResumeView).toBe(true);
+    const jump = scenes.start({ point: '1' });
+    expect((await jump.ready)?.target.id).toBe('1');
+    // The old camera still belongs to point 2 until the jump commits its URL.
+    scenes.stop();
     expect(scenes.destination).toEqual({ point: '1' });
+    expect(scenes.canResumeView).toBe(false);
+    const recovery = scenes.start(scenes.destination);
+    expect((await recovery.ready)?.target.id).toBe('1');
+    scenes.markDisplayed(recovery.request);
+    expect(scenes.canResumeView).toBe(true);
 });
 
 it('warms an indexed overview in a mixed partition without giving point visits its focus', async () => {

@@ -84,7 +84,7 @@ export const Preview = ({
     const [bar, setBar] = useState<HTMLElement | null>(null);
     const { uiVisible, toggleUI, showUI } = useUIVisibility();
     const visible = !showCamera || uiVisible;
-    const initial = useRef(attempts?.length ? scenes.destination : scenes.initial).current;
+    const initial = useRef(scenes.destination).current;
     const { element: mapRoot, present, phase, enabled, change, setReveal, setRoute, update } =
         useMinimap('point' in initial, visible);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
@@ -158,7 +158,8 @@ export const Preview = ({
         };
         let speedKey: keyof typeof speeds = 'speed';
         let resume =
-            saved && savedPath(saved.route) === savedPath(location.pathname + location.search)
+            saved && scenes.canResumeView &&
+            savedPath(saved.route) === savedPath(location.pathname + location.search)
                 ? saved
                 : null;
         if (saved) {
@@ -469,6 +470,7 @@ export const Preview = ({
                             url.searchParams.set('planRoute', 'nearest');
                         url.hash = '';
                         history.replaceState(null, '', url);
+                        scenes.markDisplayed(request);
                         setStatus('');
                         setArea(
                             singleArea
@@ -738,6 +740,7 @@ export const Preview = ({
             {status && <output className='panel oem-status'>{status}</output>}
             {failure && (
                 <Failure scene reason={failure.reason} graphics={graphics}
+                    attempts={attempts}
                     retry={{ mode: 'normal', run: () => navigate.current(failure.request) }} />
             )}
             {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} attempts={attempts} />}

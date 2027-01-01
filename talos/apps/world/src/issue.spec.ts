@@ -65,6 +65,29 @@ it('keeps the wire format bounded and uses fresh submission IDs for distinct fai
     expect(first.submissionId).not.toBe(next.submissionId);
 });
 
+it('keeps validation and limits from the WebGPU attempt that actually failed layout negotiation', () => {
+    const report = worldIssue('WebGL2 context lost.', 'en-US',
+        { backend: 'webgl2', stage: 'renderer', preference: 'default', reduced: true }, false, {
+            attempts: [
+                { reason: 'Out of Memory', graphics: {
+                    stage: 'device', preference: 'default',
+                    limits: { maxStorageBuffersInVertexStage: 16 } as GPUSupportedLimits,
+                } },
+                { reason: 'Pipeline failure', graphics: {
+                    stage: 'renderer', preference: 'low-power', reduced: true,
+                    layoutValidation: 'storageBufferCount(9) > maxStorageBuffers(8)',
+                    limits: { maxStorageBuffersInVertexStage: 8 } as GPUSupportedLimits,
+                    workload: { scene: 'map01', level: 'map01_lv001', output: [960, 540],
+                        residentBytes: 1024 ** 2, textureBytes: 0, poolBytes: 0, budgetMiB: 384 },
+                } },
+            ],
+        });
+    expect(report.body).toContain('storageBufferCount(9) > maxStorageBuffers(8)');
+    expect(report.body).toContain('Vertex storage limit: 8');
+    expect(report.body).toContain('Before recovery: map01, map01_lv001, 960×540');
+    expect(report.body.length).toBeLessThanOrEqual(1200);
+});
+
 it('reports the pre-recovery graphics evidence and sanitizes user notes within the existing wire format', () => {
     const graphics: GraphicsInfo = {
         stage: 'renderer', preference: 'default', failure: 'pipeline-layout',

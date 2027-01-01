@@ -117,6 +117,27 @@ it('does not open WebGL2 for an aborted adapter lookup or a crashed GPU process'
     expect(fallback).not.toHaveBeenCalled();
 });
 
+it('releases an unusable WebGPU canvas before trying WebGL2 on a new one', async () => {
+    const device = {
+        limits: { maxColorAttachmentBytesPerSample: 64 }, lost: new Promise(() => {}),
+        addEventListener: vi.fn(), destroy: vi.fn(),
+    };
+    const requestDevice = vi.fn().mockResolvedValue(device);
+    const requestAdapter = vi.fn().mockResolvedValue({ limits: {}, features: new Set(), requestDevice });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const fallback = vi.fn<OpenFallback>().mockRejectedValue(new DOMException('No floating-point targets', 'NotSupportedError'));
+    const graphics = openViewer(fallback);
+    const message = (await screen.findByRole('alert')).textContent;
+    expect(message).toContain("couldn't get a WebGPU canvas context");
+    expect(context).toHaveBeenCalledWith('webgpu');
+    expect(device.destroy).toHaveBeenCalledOnce();
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(fallback.mock.calls[0][0]).not.toBe(context.mock.instances[0]);
+    expect(graphics()).toMatchObject({ backend: 'webgl2', reduced: true, fallbackFrom: 'no-context' });
+    expect(requestDevice).toHaveBeenCalledOnce();
+});
+
 it('automatically switches to lower-load WebGL2 on a fresh canvas after D3D12 queue removal', async () => {
     const message = 'D3D12 create command queue failed with DXGI_ERROR_DEVICE_REMOVED (0x887A0005)';
     const requestDevice = vi.fn().mockRejectedValue(new Error(message));
@@ -139,6 +160,22 @@ it('automatically switches to lower-load WebGL2 on a fresh canvas after D3D12 qu
     expect(requestAdapter).toHaveBeenCalledOnce();
     expect(requestDevice).toHaveBeenCalledOnce();
     expect(screen.getByRole('button').textContent).toBe(failure.send);
+});
+
+it('allows a manual WebGL2 download retry without reopening a removed WebGPU device', async () => {
+    const requestDevice = vi.fn().mockRejectedValue(new Error('DXGI_ERROR_DEVICE_REMOVED'));
+    const requestAdapter = vi.fn().mockResolvedValue({ limits: {}, features: new Set(), requestDevice });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter }, userAgent: 'Trial browser' });
+    const fallback = vi.fn<OpenFallback>().mockRejectedValue(new TypeError('Module fetch failed'));
+    const graphics = openViewer(fallback);
+    expect((await screen.findByRole('alert')).textContent).toContain('Module fetch failed');
+    expect(fallback).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: failure.retryReduced }));
+    expect((await screen.findByRole('alert')).textContent).toBe('DXGI_ERROR_DEVICE_REMOVED\nWebGL2: Module fetch failed');
+    expect(graphics()).toMatchObject({ backend: 'webgl2', reduced: true });
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(requestDevice).toHaveBeenCalledOnce();
+    expect(requestAdapter).toHaveBeenCalledOnce();
 });
 
 it('automatically tries one fresh WebGL2 context when context creation is declined', async () => {

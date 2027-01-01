@@ -95,6 +95,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
         ? { point: launch.point }
         : { region: launch.region, subregion: launch.subregion };
     let destination = initial;
+    let displayed = initial;
     const index = currentAsset<Catalog>();
     const navigation = currentAsset<Navigation>();
     const partitionFile = currentAsset<Companion>();
@@ -273,6 +274,12 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
     return {
         initial,
         get destination() { return destination; },
+        // The URL and its saved camera still describe the previous destination
+        // until the viewer finishes framing the newly requested point or area.
+        get canResumeView() { return destination === displayed; },
+        markDisplayed(request: SceneRequest) {
+            if (request === destination) displayed = destination;
+        },
         subregions: subregions.size ? [...subregions.keys()] : undefined,
         start(request: SceneRequest) {
             if (!('stream' in request)) destination = request;
