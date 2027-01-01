@@ -43,8 +43,7 @@
     "benchmark:prepare-mechanisms": "node --max-old-space-size=${GANGLIA_BENCHMARK_HEAP_MB:-6144} bench/prepare-mechanisms.ts"
   },
   "dependencies": {
-    "3d-data-builder": "workspace:*",
-    "@recast-navigation/core": "0.44.0"
+    "3d-data-builder": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
