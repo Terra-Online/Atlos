@@ -52,6 +52,48 @@ const remember = (pkg: ViewerPackage, blob: number, value: Decoded): void => {
 	}
 };
 
+type Part = { positions: Float64Array; indices: Uint32Array };
+type Parts = WeakMap<DecodedGeometry, Part[]>;
+const offlineParts: Parts = new WeakMap();
+
+// A draw often uses only one submesh. Compact just its referenced vertices
+// in first-use order. Keep the dequantized coordinates in double precision
+// until each instance applies its own transform.
+const readPart = (parts: Parts, geometry: DecodedGeometry, id: number): Part | undefined => {
+	const submesh = geometry.submeshes[id];
+	if (!submesh) return;
+	let list = parts.get(geometry);
+	if (!list) {
+		list = [];
+		parts.set(geometry, list);
+	}
+	const cached = list[id];
+	if (cached) return cached;
+
+	const float = geometry.positionFormat === 'float32x4';
+	const vertices = float ? new Float32Array(geometry.positions) : new Uint16Array(geometry.positions);
+	const divisor = float ? 1 : 65535;
+	const source = geometry.indexSize === 2 ? new Uint16Array(geometry.indices) : new Uint32Array(geometry.indices);
+	const { positionOffset: offset, positionScale: scale } = geometry;
+	const indices = new Uint32Array(submesh.indexCount);
+	const positions: number[] = [];
+	const remap = new Uint32Array(vertices.length / 4);
+	for (let i = 0; i < indices.length; i++) {
+		const original = source[submesh.firstIndex + i] + submesh.baseVertex;
+		if (!remap[original]) {
+			for (let axis = 0; axis < 3; axis++) {
+				positions.push(offset[axis] + (vertices[original * 4 + axis] / divisor) * scale[axis]);
+			}
+			// Reserve zero for unseen indices.
+			remap[original] = positions.length / 3;
+		}
+		indices[i] = remap[original] - 1;
+	}
+	const part = { positions: Float64Array.from(positions), indices };
+	list[id] = part;
+	return part;
+};
+
 /** origin of a visible face or a small object at the point, used only for first-view scheduling */
 export interface PointDraw {
 	/** blob containing the instance rows */
@@ -451,6 +493,13 @@ export const pointTriangles = async (
 	const blocks = new Map<number, Promise<DecodedInstances>>(),
 		meshes = new Map<number, Promise<DecodedGeometry>>();
 	const scratch = options?.scratch;
+	// Browser queries release their local coordinates with the request.
+	// Offline workers reuse parts only while the decoded geometry is live.
+	const parts: Parts = scratch ? offlineParts : new WeakMap();
+	let sides = new Uint8Array(0);
+	const minX = target[0] - radius, maxX = target[0] + radius;
+	const minY = target[1] - radius, maxY = target[1] + radius;
+	const minZ = target[2] - radius, maxZ = target[2] + radius;
 	let vertexCount = 0, count = 0;
 	const triangles: Triangle[] = scratch?.triangles ?? [];
 	for (const ref of refs) {
@@ -559,57 +608,35 @@ export const pointTriangles = async (
 					}
 					const geometry = await mesh;
 					remember(pkg, blob, geometry);
-					const floatPositions = geometry.positionFormat === 'float32x4';
-					const vertices = floatPositions
-						? new Float32Array(geometry.positions)
-						: new Uint16Array(geometry.positions);
-					const positionDivisor = floatPositions ? 1 : 65535;
-					const
-						indices =
-							geometry.indexSize === 2
-								? new Uint16Array(geometry.indices)
-								: new Uint32Array(geometry.indices);
-					const submesh = geometry.submeshes[draw.submesh];
-					if (!submesh) {
-						continue;
-					}
-					// Indexed geometry shares most vertices. Transform each once
-					// per draw, preserving the exact dequantization and row order.
-					// A submesh may use only a small fraction of a large vertex buffer.
-					const transformed = new Array<Vec3 | undefined>(vertices.length / 4);
-					const { positionOffset: offset, positionScale: scale } = geometry;
-					const vertex = (index: number): Vec3 => {
-						const cached = transformed[index];
-						if (cached) {
-							return cached;
-						}
-						const x = offset[0] + (vertices[index * 4] / positionDivisor) * scale[0];
-						const y = offset[1] + (vertices[index * 4 + 1] / positionDivisor) * scale[1];
-						const z = offset[2] + (vertices[index * 4 + 2] / positionDivisor) * scale[2];
-						const position: Vec3 = scratch ? (scratch.vertices[vertexCount++] ??= [0, 0, 0]) : [0, 0, 0];
+					const part = readPart(parts, geometry, draw.submesh);
+					if (!part) continue;
+					const { positions, indices } = part;
+					const transformed = scratch?.vertices ?? [];
+					const base = scratch ? vertexCount : 0;
+					const length = positions.length / 3;
+					if (sides.length < length) sides = new Uint8Array(length);
+					for (let i = 0; i < length; i++) {
+						const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+						const position: Vec3 = (transformed[base + i] ??= [0, 0, 0]);
 						position[0] = block.origin[0] + (rows[at] * x + rows[at + 1] * y + rows[at + 2] * z) + rows[at + 3];
 						position[1] = block.origin[1] + (rows[at + 4] * x + rows[at + 5] * y + rows[at + 6] * z) + rows[at + 7];
 						position[2] = block.origin[2] + (rows[at + 8] * x + rows[at + 9] * y + rows[at + 10] * z) + rows[at + 11];
-						transformed[index] = position;
-						return position;
-					};
+						sides[i] =
+							(position[0] > maxX ? 1 : 0) | (position[0] < minX ? 2 : 0) |
+							(position[1] > maxY ? 4 : 0) | (position[1] < minY ? 8 : 0) |
+							(position[2] > maxZ ? 16 : 0) | (position[2] < minZ ? 32 : 0);
+					}
+					if (scratch) vertexCount += length;
 					const source = options?.sources
 						? { instances: ref.blob, geometry: blob, material: draw.material }
 						: undefined;
-					for (let i = submesh.firstIndex; i < submesh.firstIndex + submesh.indexCount; i += 3) {
-						const a = vertex(indices[i] + submesh.baseVertex);
-						const b = vertex(indices[i + 1] + submesh.baseVertex);
-						const c = vertex(indices[i + 2] + submesh.baseVertex);
-						if (
-							Math.min(a[0], b[0], c[0]) > target[0] + radius ||
-							Math.max(a[0], b[0], c[0]) < target[0] - radius ||
-							Math.min(a[1], b[1], c[1]) > target[1] + radius ||
-							Math.max(a[1], b[1], c[1]) < target[1] - radius ||
-							Math.min(a[2], b[2], c[2]) > target[2] + radius ||
-							Math.max(a[2], b[2], c[2]) < target[2] - radius
-						) {
-							continue;
-						}
+					for (let i = 0; i < indices.length; i += 3) {
+						const ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
+						// A common bit puts all three vertices outside the same plane.
+						if ((sides[ia] & sides[ib] & sides[ic]) !== 0) continue;
+						const a = transformed[base + ia];
+						const b = transformed[base + ib];
+						const c = transformed[base + ic];
 						let tri = triangles[count];
 						if (tri) {
 							tri[0] = a;
