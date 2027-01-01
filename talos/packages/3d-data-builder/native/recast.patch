@@ -33,3 +33,17 @@ diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail
 +				besti = distances.best(bestpt, bestd, samples, verts, tris);
 +			else
 +			for (int i = 0; i < nsamples; ++i)
+diff --git a/Recast/Source/RecastMesh.cpp b/Recast/Source/RecastMesh.cpp
+--- a/Recast/Source/RecastMesh.cpp
++++ b/Recast/Source/RecastMesh.cpp
+@@ -990,1 +990,3 @@
+-bool rcBuildPolyMesh(rcContext* ctx, const rcContourSet& cset, const int nvp, rcPolyMesh& mesh)
++// Modified for Atlos. Preserve merge scores of unchanged polygon pairs.
++#include "merge-faces.h"
++bool rcBuildPolyMesh(rcContext* ctx, const rcContourSet& cset, const int nvp, rcPolyMesh& mesh)
+@@ -1161,1 +1163,4 @@
+-		// Merge polygons.
++		if (nvp > 3 && npolys > 8)
++			npolys = mergeFaces(polys, npolys, nvp, mesh.verts, tmpPoly);
++		else
++		// Merge polygons.
