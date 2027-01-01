@@ -10,6 +10,7 @@ import { buildSupportField } from '3d-data-builder/ganglia/terrain/support-field
 import {
   init,
   RecastBuildContext,
+  type RecastContourSet,
   VerticesArray,
   TrianglesArray,
   TriangleAreasArray,
@@ -30,6 +31,7 @@ export type Field = (
   positions: number[],
   bounds: [Vec3, Vec3],
   settings: Settings,
+  contours?: RecastContourSet,
 ) => Surface[] | null;
 interface BoundaryEdge {
   id: string;
@@ -311,7 +313,7 @@ async function buildSurfaces(geometry: CollisionGeometry, options: BuildOptions,
   const min: Vec3 = [Infinity, Infinity, Infinity],
     max: Vec3 = [-Infinity, -Infinity, -Infinity];
   // Expand selected indexed collision to a triangle soup for the native rasterizer.
-  const vertices = [];
+  const vertices: number[] = [];
   for (const i of indices) {
     for (let axis = 0; axis < 3; axis++) {
       const v = positions[i * 3 + axis];
@@ -360,7 +362,15 @@ async function buildSurfaces(geometry: CollisionGeometry, options: BuildOptions,
   }
   await init();
   if (layers) return buildHeightLayers(vertices, min, max, settings);
-  return buildSupportField(vertices, [min, max], settings);
+  // A native field can defer hole bridging to WASM and take over again
+  // after contour construction, before the expensive detail refinement.
+  return buildSupportField(
+    vertices,
+    [min, max],
+    settings,
+    undefined,
+    field ? (contours) => field(vertices, [min, max], settings, contours) : undefined,
+  );
 }
 function boundaryEdges(surfaces: Surface[], axis: 0 | 2, boundary: number): BoundaryEdge[] {
   const other = axis === 0 ? 2 : 0,

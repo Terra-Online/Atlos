@@ -1,6 +1,7 @@
 import type { Vec3, Surface } from '3d-data-builder/ganglia/geometry';
 import {
   Recast,
+  type RecastContourSet,
   Raw,
   RecastBuildContext,
   VerticesArray,
@@ -42,6 +43,7 @@ export function buildSupportField(
   bounds: [Vec3, Vec3],
   options: Parameters<typeof createRcConfig>[0],
   triangleAreas?: number[],
+  finish?: (contours: RecastContourSet) => Surface[] | null,
 ): Surface[] {
   const context = new RecastBuildContext();
   const vertices = new VerticesArray(),
@@ -123,6 +125,8 @@ export function buildSupportField(
       ),
       'contours',
     );
+    const result = finish?.(contours);
+    if (result) return result;
     mesh = allocPolyMesh();
     check(buildPolyMesh(context, contours, config.maxVertsPerPoly, mesh), 'navigation polygons');
     if (mesh.npolys() === 0) return [];

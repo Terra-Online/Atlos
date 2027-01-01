@@ -3,6 +3,7 @@
 #include "contour-order.h"
 #include <node_api.h>
 #include <Recast.h>
+#include <RecastAlloc.h>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -25,10 +26,59 @@ float *array(napi_env env, napi_value value, size_t &size) {
   return static_cast<float *>(data);
 }
 
+// Only simplified contours feed rcBuildPolyMesh. Preserve their order and
+// integer flags verbatim when WASM resolved an ambiguous hole connection.
+bool readContours(napi_env env, napi_value value, const rcCompactHeightfield &field, float error,
+                  rcContourSet &out) {
+  napi_typedarray_type type;
+  void *data;
+  size_t n;
+  if (napi_get_typedarray_info(env, value, &type, &n, &data, nullptr, nullptr) != napi_ok ||
+      type != napi_int32_array || !data || !n)
+    return false;
+  auto p = static_cast<const int *>(data);
+  const auto end = p + n;
+  const int count = *p++;
+  if (count <= 0 || static_cast<size_t>(count) > (n - 1) / 3)
+    return false;
+  rcVcopy(out.bmin, field.bmin);
+  rcVcopy(out.bmax, field.bmax);
+  out.cs = field.cs;
+  out.ch = field.ch;
+  out.width = field.width;
+  out.height = field.height;
+  out.borderSize = field.borderSize;
+  out.maxError = error;
+  out.conts = static_cast<rcContour *>(rcAlloc(sizeof(rcContour) * count, RC_ALLOC_PERM));
+  if (!out.conts)
+    return false;
+  std::memset(out.conts, 0, sizeof(rcContour) * count);
+  out.nconts = count;
+  for (int i = 0; i < count; ++i) {
+    if (end - p < 3)
+      return false;
+    auto &c = out.conts[i];
+    c.reg = *p++;
+    c.area = *p++;
+    c.nverts = *p++;
+    if (c.nverts < 0 || c.nverts > (end - p) / 4)
+      return false;
+    if (!c.nverts)
+      continue;
+    const size_t bytes = c.nverts * 4 * sizeof(int);
+    c.verts = static_cast<int *>(rcAlloc(bytes, RC_ALLOC_PERM));
+    if (!c.verts)
+      return false;
+    std::memcpy(c.verts, p, bytes);
+    p += 4 * c.nverts;
+  }
+  return p == end;
+}
+
 napi_value bake(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value args[2];
-  if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok || argc != 2)
+  size_t argc = 3;
+  napi_value args[3];
+  if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok || argc < 2)
     return failure(env, "Expected terrain triangles and parameters");
   size_t length, count;
   float *positions = array(env, args[0], length);
@@ -75,8 +125,10 @@ napi_value bake(napi_env env, napi_callback_info info) {
       !rcErodeWalkableArea(&ctx, radius, compact) || !rcBuildDistanceField(&ctx, compact) ||
       !rcBuildRegions(&ctx, compact, 0, 0, 0))
     return failure(env, "Ground support construction failed");
-  if (!rcBuildContours(&ctx, compact, error, edge, contours, RC_CONTOUR_TESS_WALL_EDGES) ||
-      !rcBuildPolyMesh(&ctx, contours, nvp, mesh) ||
+  const bool ready =
+      argc == 3 ? readContours(env, args[2], compact, error, contours)
+                : rcBuildContours(&ctx, compact, error, edge, contours, RC_CONTOUR_TESS_WALL_EDGES);
+  if (!ready || !rcBuildPolyMesh(&ctx, contours, nvp, mesh) ||
       (mesh.npolys && !rcBuildPolyMeshDetail(&ctx, mesh, compact, cs, ch, detail)))
     return failure(env, "Ground polygon construction failed");
 
