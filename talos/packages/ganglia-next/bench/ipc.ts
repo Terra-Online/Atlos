@@ -6,8 +6,13 @@ export interface Usage {
   peak: number;
   cpuMs: number;
 }
+export interface Participant {
+  module: string;
+  config: Preparation;
+  native?: string;
+}
 export type Command =
-  | { type: 'build' | 'load'; module: string; config: Preparation }
+  | ({ type: 'build' | 'load' } & Participant)
   | {
       type: 'query';
       id: number;

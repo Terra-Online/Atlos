@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { run, dispatched, type Environment, type Series } from '#@/bench/experiment.ts';
+import { run, dispatched, pin, type Environment, type Series } from '#@/bench/experiment.ts';
 import { digest, save, read } from '#@/bench/io.ts';
 import type { Participant } from '#@/bench/runner.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
@@ -158,6 +158,8 @@ export async function generate(
   const tasks = stratify(groups, env.key, policy.seed, policy.maxTasks);
   if (!tasks.length) throw new Error('No eligible reference tasks');
   const names = Object.keys(participants);
+  const sources: Record<string, Participant> = {};
+  for (const name of names) sources[name] = await pin(participants[name]);
   const identity = {
     policy,
     revision: env.revision,
@@ -166,9 +168,10 @@ export async function generate(
     catalog: env.catalog,
     sources: names.map((name) => ({
       name,
-      module: participants[name].module,
-      options: participants[name].config.options,
-      index: participants[name].config.directory,
+      module: sources[name].module,
+      options: sources[name].config.options,
+      index: sources[name].config.directory,
+      indexId: sources[name].config.indexId,
     })),
     order: tasks.map((t) => [t.id, env.key(t)]),
   };
@@ -202,7 +205,7 @@ export async function generate(
       };
       await run(
         env,
-        participants[source],
+        sources[source],
         { kind: 'reference', budgetMs: policy.perTaskMs, seed: policy.seed },
         pending,
         {

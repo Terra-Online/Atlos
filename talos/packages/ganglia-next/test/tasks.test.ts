@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exercises } from '#@/bench/tasks/mechanisms.ts';
+import { buildNavigation } from '#@/bench/tasks/navigation.ts';
 import { gameplayWorkload, selection } from '#@/bench/tasks/workload.ts';
 import type { Catalog } from '#@/src/catalog.ts';
+import { prepareMotion } from '#@/src/kernel/native.ts';
+import type { PhysicalInput } from '#@/src/kernel/types.ts';
+import { physical } from '#@/test/scene.ts';
 
 const map: Catalog = {
   scene: 'm',
@@ -58,6 +62,43 @@ test('an independent goal hit can miss an exercise or use the wrong device', () 
   assert.equal(exercises(task).rope, null);
   assert.equal(exercises(task, proof).rope, false);
   assert.equal(exercises(task, { ...proof, connections: ['rope/a/u'] }).rope, true);
+});
+
+test('navigation sampling skips a statically clear contact inside an active wall', async () => {
+  const input: PhysicalInput = {
+    ...physical,
+    ground: {
+      ...physical.ground,
+      surfaces: [1, 2, 4].map((x) => ({
+        id: String(x),
+        vertices: [
+          [x - 0.25, 0, 1],
+          [x, 0, 1.75],
+          [x + 0.25, 0, 1],
+        ],
+      })),
+    },
+    roundedWalls: [{ state: 'active', min: [0.9, 0, 1], max: [1.1, 2, 1.5] }],
+  };
+  const { cases } = await buildNavigation({
+    scene: map.scene,
+    source: map.source,
+    tiles: [{ x: 0, z: 0 }],
+    settings: { profile: input.ground.options.profile, maxSlope: 46, cellHeight: 0.1 },
+    withWindow: async (_window, use) => use(input),
+  });
+  assert.equal(cases.length, 2);
+  const motion = prepareMotion(input);
+  for (const { query } of cases) {
+    const [start] = query.starts;
+    const [standing] = motion.execute([
+      {
+        query: { ...query, goal: start.position },
+        plan: { start: start.id, actions: [] },
+      },
+    ]);
+    assert.equal(standing.status, 'valid');
+  }
 });
 
 test('a new scene with one public target is a valid development sample', () => {

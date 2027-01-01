@@ -1,10 +1,10 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 
-import type { Command, Event, Usage } from '#@/bench/ipc.ts';
+import type { Command, Event, Participant, Usage } from '#@/bench/ipc.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import type { Plan } from '#@/src/kernel/index.ts';
-import type { Outcome, Preparation } from '#@/src/solver.ts';
+import type { Outcome } from '#@/src/solver.ts';
 
 export type Delivery = { ms: number; plan: Plan };
 export type Trial = {
@@ -19,7 +19,7 @@ export type Trial = {
   forced?: boolean;
 };
 export type Session = Awaited<ReturnType<typeof start>>;
-export type Participant = { module: string; config: Preparation };
+export type { Participant };
 const elapsed = (start: bigint) => Number(process.hrtime.bigint() - start) / 1e6;
 
 export async function start(

@@ -5,13 +5,15 @@ import { z } from 'zod';
 
 import { build, experimentInputs, run, dispatched, type Experiment } from '#@/bench/experiment.ts';
 import { digest, read, save } from '#@/bench/io.ts';
+import { message } from '#@/bench/ipc.ts';
 import { revalidate, freeze, type Candidate, type Library } from '#@/bench/reference.ts';
 import { cacheStudy } from '#@/bench/research/cache.ts';
 import { expand } from '#@/bench/research/connectivity.ts';
 import { sampling } from '#@/bench/research/discovery.ts';
 import { inspect } from '#@/bench/research/inspect.ts';
 import { generateWitnesses } from '#@/bench/research/witness.ts';
-import { score, compare } from '#@/bench/score.ts';
+import { score, compare, failed } from '#@/bench/score.ts';
+import { navigationSeed } from '#@/bench/tasks/navigation.ts';
 import { validate } from '#@/bench/tasks/suite.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { selection } from '#@/bench/tasks/workload.ts';
@@ -72,7 +74,7 @@ if (v.help) {
   --workload NAME     collection (default), navigation, generated, unseen-region or unseen-state
   --sample NAME       development (default) or census
   --variant NAME      all (default), bases, partial, few, single or nearest-disabled
-  --seed TEXT         unlock seed (default gameplay)
+  --seed TEXT         unlock or navigation sampling seed (default gameplay or navigation)
   --budget-ms N       per-query budget, default 1000
   --case ID           a single query, with no future queries in the solver process
   --limit N           first N cases
@@ -98,7 +100,7 @@ const kind = z
   .parse(v.workload ?? 'collection');
 const settings: Experiment = {
   kind,
-  seed: v.seed ?? 'gameplay',
+  seed: v.seed ?? (kind === 'navigation' ? navigationSeed : 'gameplay'),
   budgetMs: positive.parse(v['budget-ms'] ?? 1000),
 };
 if (kind === 'collection')
@@ -149,11 +151,12 @@ try {
     await emit({ ...(await build(participant, 2 * 60 * 60 * 1000)), preparation: env.preparation });
   else if (study === 'witnesses') {
     if (!output) throw new Error('Specify a witness file with --output');
+    const seed = v.seed ?? 'witnesses';
     const result = await generateWitnesses(
       env,
-      await env.tasks('navigation'),
-      await env.tasks('collection', { group: 'census' }),
-      v.seed ?? 'witnesses',
+      await env.tasks('navigation', { seed }),
+      await env.tasks('collection', { group: 'census', seed }),
+      seed,
       positive.parse(v.limit ?? 8),
     );
     await emit(result, {
@@ -162,20 +165,22 @@ try {
       ),
       excluded: result.excluded,
     });
-  } else if (study === 'discovery')
-    await emit(await sampling(env, await env.tasks('navigation'), v.seed ?? 'discovery'));
-  else if (study === 'cache') {
-    const [warmup, ...tasks] = await env.tasks('collection');
-    await emit(
-      await cacheStudy(
-        env,
-        participant,
-        tasks.slice(0, positive.parse(v.limit ?? 4)),
-        warmup,
-        positive.parse(v['budget-ms'] ?? 1000),
-        v.seed ?? 'cache',
-      ),
+  } else if (study === 'discovery') {
+    const seed = v.seed ?? 'discovery';
+    await emit(await sampling(env, await env.tasks('navigation', { seed }), seed));
+  } else if (study === 'cache') {
+    const seed = v.seed ?? 'cache';
+    const [warmup, ...tasks] = await env.tasks('collection', { seed });
+    const results = await cacheStudy(
+      env,
+      participant,
+      tasks.slice(0, positive.parse(v.limit ?? 4)),
+      warmup,
+      positive.parse(v['budget-ms'] ?? 1000),
+      seed,
     );
+    await emit(results);
+    if (results.some(failed)) process.exitCode = 1;
   } else {
     let tasks: Task[];
     if (kind === 'generated' || kind === 'unseen-region' || kind === 'unseen-state') {
@@ -185,7 +190,7 @@ try {
         throw new Error('Incompatible witness data');
       settings.seed = generated.seed;
       tasks = validate(generated.groups[kind]);
-    } else tasks = await env.tasks(kind, settings.selection);
+    } else tasks = await env.tasks(kind, settings.selection ?? { seed: settings.seed });
     if (v.case) tasks = tasks.filter((t) => t.id === v.case);
     if (v.limit) tasks = tasks.slice(0, positive.parse(v.limit));
     if (!tasks.length) throw new Error('No matching cases on ' + scene);
@@ -209,6 +214,7 @@ try {
       const summary = {
         scene,
         kind,
+        seed: settings.seed,
         inputs: env.data.summary,
         preparation: env.preparation,
         count: tasks.length,
@@ -240,27 +246,47 @@ try {
         },
       });
       if (v.evidence) await save(v.evidence, plans);
-      const { curve, controls } = score(report, library);
+      const summary = score(report, library);
+      const { curve, controls, rulings, late } = summary;
       const trials = report.rows.filter(dispatched);
+      const errors = report.rows.flatMap((t) => {
+        if (t.status === 'error' || t.status === 'preparation-failed')
+          return [{ id: t.id, reason: t.reason ?? t.status }];
+        if (!dispatched(t)) return [];
+        const problem = t.deliveries.find((d) => d.status === 'error');
+        return problem && 'reason' in problem ? [{ id: t.id, reason: problem.reason }] : [];
+      });
+      // A bad baseline must not discard the completed measurement.
+      let comparison: ReturnType<typeof compare> | undefined;
+      if (failed(summary)) process.exitCode = 1;
+      else if (v.compare) {
+        try {
+          comparison = compare(await read(v.compare), report, library);
+        } catch (error) {
+          console.error('Comparison failed. ' + message(error));
+          process.exitCode = 1;
+        }
+      }
       await emit(report, {
         scene,
         kind,
         requests: tasks.length,
+        seed: settings.seed,
+        rulings,
+        late,
         curve,
         controls,
-        comparison: v.compare ? compare(await read(v.compare), report, library) : undefined,
+        comparison,
         dispatched: trials.length,
         unavailable: report.rows.filter(
           (t) => t.status === 'unavailable' || t.status === 'input-unavailable',
         ).length,
         unsupported: trials.filter((t) => t.status === 'unsupported').length,
         valid: trials.filter((t) => t.best).length,
-        errors: report.rows.filter((t) => t.status === 'error' || t.status === 'preparation-failed')
-          .length,
+        errors: errors.length,
+        examples: errors.slice(0, 3),
         wallMs: report.wallMs,
       });
-      if (report.rows.some((t) => t.status === 'preparation-failed' || t.status === 'error'))
-        process.exitCode = 1;
     }
   }
 } finally {

@@ -52,7 +52,7 @@ export async function tasksFor(
     case 'collection':
       return validate(populationData.collection(options).cases);
     case 'navigation': {
-      const navigation = await buildNavigation(world);
+      const navigation = await buildNavigation(world, options.seed);
       if (!isDeepStrictEqual(world.source, navigation.source))
         throw new Error('Navigation source mismatch');
       return validate(navigation.cases);

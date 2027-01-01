@@ -47,19 +47,22 @@ function research(text: string) {
     case 'cache': {
       const rows: Awaited<ReturnType<typeof cacheStudy>> = JSON.parse(text);
       return table(
-        ['Cache', 'Solved', 'First p50', 'Cost p50', 'Wall'],
+        ['Cache', 'Solved', 'First p50', 'Cost p50', 'Wall', 'Status', 'Replays', 'Late'],
         rows.map((r) => [
           r.settings.cache,
           r.final ? `${r.final.solved}/${r.final.total}` : 'n/a',
           ms(r.final?.firstMs?.median),
           seconds(r.final?.cost?.median),
           ms(r.resources.wallMs),
+          counts(r.terminal),
+          counts(r.rulings),
+          r.late,
         ]),
       );
     }
     case 'discovery': {
       const rows: Awaited<ReturnType<typeof sampling>> = JSON.parse(text);
-      return rows
+      const details = rows
         .map((r) =>
           'rejected' in r
             ? `${r.id}   rejected   ${r.rejected}`
@@ -72,6 +75,7 @@ function research(text: string) {
               ].join('\n'),
         )
         .join('\n');
+      return rows.length ? `Seed   ${rows[0].seed}\n${details}` : 'No discovery windows';
     }
     case 'expand': {
       const r: Awaited<ReturnType<typeof expand>> = JSON.parse(text);

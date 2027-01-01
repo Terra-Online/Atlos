@@ -1,4 +1,4 @@
-import { run, dispatched, type Environment, type TrialRow } from '#@/bench/experiment.ts';
+import { run, dispatched, pin, type Environment, type TrialRow } from '#@/bench/experiment.ts';
 import { near } from '#@/bench/research/sample.ts';
 import type { Participant } from '#@/bench/runner.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
@@ -111,6 +111,7 @@ export async function expand(
   budgetMs: number,
 ) {
   if (!task.conditions?.bounds) throw new Error('Need a bounded scenario');
+  participant = await pin(participant);
   const { bounds, ...rest } = task.conditions;
   const runs = [];
   for (const variant of [task, { ...task, conditions: rest }]) {
@@ -141,5 +142,5 @@ export async function expand(
       diagnosis: diagnose(report.rows[0]),
     });
   }
-  return { id: task.id, binding: env.binding, budgetMs, runs };
+  return { id: task.id, binding: env.binding, indexId: participant.config.indexId, budgetMs, runs };
 }

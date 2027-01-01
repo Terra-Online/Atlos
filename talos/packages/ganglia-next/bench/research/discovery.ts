@@ -166,5 +166,5 @@ export async function sampling(env: Environment, navigation: Task[], seed: strin
       }
     });
   }
-  return results;
+  return results.map((result) => ({ seed, ...result }));
 }

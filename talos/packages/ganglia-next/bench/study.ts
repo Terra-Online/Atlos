@@ -6,8 +6,9 @@ import { z } from 'zod';
 
 import {
   experimentInputs,
+  pin,
   run,
-  settingsFor,
+  sameRun,
   type Experiment,
   type Series,
 } from '#@/bench/experiment.ts';
@@ -23,7 +24,7 @@ import {
 import { cacheStudy } from '#@/bench/research/cache.ts';
 import { sampling } from '#@/bench/research/discovery.ts';
 import { generateWitnesses } from '#@/bench/research/witness.ts';
-import { score, compare } from '#@/bench/score.ts';
+import { failed, score, compare } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 
 const quantity = z.int().positive();
@@ -83,13 +84,6 @@ const env = await experimentInputs(
 const log = (item: unknown) => console.log(JSON.stringify(item));
 try {
   const { seed } = config;
-  const registry = {
-    config,
-    protocol: env.protocol,
-    binding: env.binding,
-    catalog: env.catalog,
-    revision: env.revision,
-  };
   const registryFile = join(dir, 'registration.json'),
     witnessFile = join(dir, 'witnesses.json'),
     pool = join(dir, 'library.json');
@@ -101,13 +95,27 @@ try {
   );
   if (!Object.keys(participants).length || (v.solver && !Object.hasOwn(participants, v.solver)))
     throw new Error('Missing solver');
+  const indexes: Record<string, string> = {};
+  for (const [name, participant] of Object.entries(participants)) {
+    const solver = await pin(participant);
+    participants[name] = solver;
+    if (solver.config.indexId) indexes[name] = solver.config.indexId;
+  }
+  const registry = {
+    config,
+    indexes,
+    protocol: env.protocol,
+    binding: env.binding,
+    catalog: env.catalog,
+    revision: env.revision,
+  };
   if (existsSync(registryFile)) {
     if (digest(await read(registryFile)) !== digest(registry))
       throw new Error('Different registration in this directory');
   } else if (stage === 'prepare') await save(registryFile, registry);
   else throw new Error('Prepare the study first');
   const census = await env.tasks('collection', { group: 'census', seed });
-  const nav = await env.tasks('navigation');
+  const nav = await env.tasks('navigation', { seed });
   if (stage === 'prepare' && !existsSync(witnessFile)) {
     await save(witnessFile, await generateWitnesses(env, nav, census, seed, config.witnesses));
   }
@@ -215,8 +223,12 @@ try {
     for (const [name, solver] of Object.entries(participants)) {
       if (v.solver && name !== v.solver) continue;
       const file = join(dir, name, 'cache.json');
-      if (!existsSync(file))
-        await save(file, await cacheStudy(env, solver, sample, warmup, 1000, seed, library));
+      const existing = existsSync(file)
+        ? await read<Awaited<ReturnType<typeof cacheStudy>>>(file)
+        : undefined;
+      const results = await cacheStudy(env, solver, sample, warmup, 1000, seed, library, existing);
+      if (!existing) await save(file, results);
+      if (results.some(failed)) throw new Error('Review experiment failures for ' + file);
     }
   } else {
     const library = await read<Library>(pool);
@@ -227,13 +239,21 @@ try {
         library,
       );
     for (const s of selected) {
+      const completed = async (name: string) => {
+        const solver = participants[name];
+        const file = join(dir, name, s.name + '.json');
+        const report = await read<Series>(file);
+        if (report.frozen !== library.id || !sameRun(report, env, solver, s.settings, s.tasks))
+          throw new Error('Different completed run in ' + file);
+        // compare validates both reports together. A resumed measurement
+        // must check its own report before skipping the set.
+        if (stage === 'measure' && failed(score(report, library)))
+          throw new Error('Review experiment failures for ' + file);
+        return report;
+      };
       if (stage === 'compare') {
         const [a, b] = Object.keys(participants);
-        const paired = compare(
-          await read(join(dir, a, s.name + '.json')),
-          await read(join(dir, b, s.name + '.json')),
-          library,
-        );
+        const paired = compare(await completed(a), await completed(b), library);
         await save(join(dir, 'pairs', s.name + '.json'), paired);
         log({
           name: s.name,
@@ -248,15 +268,7 @@ try {
         const file = join(dir, name, s.name + '.json');
         let report: Series;
         if (existsSync(file)) {
-          report = await read(file);
-          if (
-            report.frozen !== library.id ||
-            report.solver !== solver.module ||
-            report.revision !== env.revision ||
-            digest(report.options ?? {}) !== digest(solver.config.options ?? {}) ||
-            digest(report.settings) !== digest(settingsFor(env, solver, s.settings, s.tasks))
-          )
-            throw new Error('Different completed run');
+          await completed(name);
           log({ name, set: s.name, skipped: 'already measured', file });
           continue;
         } else {
@@ -295,13 +307,7 @@ try {
           invalid: summary.rulings,
           ms: report.wallMs,
         });
-        if (
-          summary.terminal.error ||
-          summary.terminal['preparation-failed'] ||
-          Object.keys(summary.rulings).some((key) => key.startsWith('error/')) ||
-          summary.controls.some((c) => c.status === 'false-accept')
-        )
-          throw new Error('Review experiment failures for ' + file);
+        if (failed(summary)) throw new Error('Review experiment failures for ' + file);
       }
     }
   }

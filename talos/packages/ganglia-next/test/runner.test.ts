@@ -57,6 +57,10 @@ test('receiver retains the early legal plan, discards late improvements and chan
 });
 test('failed preparation and uncooperative query remain distinct', async () => {
   await assert.rejects(
+    start({ ...participant, native: 'different-build' }),
+    /native solver implementation changed/i,
+  );
+  await assert.rejects(
     start({ ...participant, config: { ...participant.config, options: { broken: true } } }),
     /index unavailable/,
   );
