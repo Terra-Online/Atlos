@@ -35,6 +35,7 @@ export const groundGeneratorIdentity = async (
       '../ground.ts',
       '../window.ts',
       '../physical-scene.ts',
+      '../tile-worker.ts',
       '../../levels/facilities.ts',
       '../../levels/scene.ts',
       '../../levels/source.ts',

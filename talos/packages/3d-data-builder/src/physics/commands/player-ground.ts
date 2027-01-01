@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serialize } from 'node:v8';
 
@@ -9,11 +10,12 @@ import {
   stringField,
   numberField,
 } from '3d-data-builder/formats/unity/values';
+import { buildGroundTiles } from '3d-data-builder/ganglia/build';
 import { loadConfig } from '3d-data-builder/install/config';
 import { withContext } from '3d-data-builder/install/context';
 import { modelStride } from '3d-data-builder/install/layout';
 
-import { groundGeneratorIdentity } from '../game/ground-tile-cache.ts';
+import { groundGeneratorIdentity, groundTileCache } from '../game/ground-tile-cache.ts';
 import { openGround } from '../ground.ts';
 import { selectWindow, type SupportCatalog } from '../window.ts';
 export const summary =
@@ -144,8 +146,15 @@ export async function run(args: string[], log = console.log) {
       inputCache: values['input-cache'],
       modelBytes: values['model-bytes'],
     });
-    const { geometry, options, absent, ground, profile, settings, locomotion, selection } =
-      await build(window, false, log, values['tile-cache']);
+    const { profile, settings, locomotion, selection, modelBytes, source } = build;
+    const { geometry, options, absent, input } = await build.window(window, false, log);
+    const ground = await buildGroundTiles(input, {
+      ...options,
+      cache: values['tile-cache']
+        ? await groundTileCache(resolve(values['tile-cache']), source, modelBytes)
+        : undefined,
+      onTile: (progress) => log?.(JSON.stringify({ phase: 'ground-tile', ...progress })),
+    });
     const generator = await groundGeneratorIdentity();
     await writeFile(
       values['collision-output']!,

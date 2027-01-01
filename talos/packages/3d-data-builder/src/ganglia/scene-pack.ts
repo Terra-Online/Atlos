@@ -90,6 +90,24 @@ export async function writeScenePack(
     append: (collision: CollisionExport, tiles: GroundTile[]) => Promise<void>,
   ) => Promise<void>,
 ) {
+  return writeSceneBlocks(root, header, async (appendCollision, appendGround) => {
+    await produce(async (geometry, tiles) => {
+      await appendCollision(geometry);
+      for (const tile of tiles) await appendGround(tile, serialize(tile));
+    });
+  });
+}
+
+// Collision cells and ground tiles have independent block orders. Their writers
+// can progress separately as long as each stream preserves its own order.
+export async function writeSceneBlocks(
+  root: string,
+  header: Header,
+  produce: (
+    appendCollision: (geometry: CollisionExport) => Promise<void>,
+    appendGround: (tile: Tile, bytes: Uint8Array) => Promise<void>,
+  ) => Promise<void>,
+) {
   const manifest: Manifest = {
     ...header,
     collisionBlocks: [],
@@ -107,12 +125,16 @@ export async function writeScenePack(
     try {
       let collisionOffset = 0;
       let groundOffset = 0;
-      const write = async (file: typeof ground, bytes: Buffer, offset: number): Promise<Block> => {
+      const write = async (
+        file: typeof ground,
+        bytes: Uint8Array,
+        offset: number,
+      ): Promise<Block> => {
         const { bytesWritten } = await file.write(bytes, 0, bytes.length, offset);
         if (bytesWritten !== bytes.length) throw new Error('Incomplete physical pack write');
         return { offset, length: bytes.length, sha256: sha256(bytes) };
       };
-      await produce(async (geometry, tiles) => {
+      const appendCollision = async (geometry: CollisionExport) => {
         const buckets = new Map<string, Shape[]>();
         for (const record of geometry.records) {
           if (!record.count) continue;
@@ -166,17 +188,17 @@ export async function writeScenePack(
           }
           await flush();
         }
-        for (const tile of tiles) {
-          const key = tileKey(tile);
-          if (Object.hasOwn(manifest.tiles, key)) throw new Error(`Duplicate ground tile ${key}`);
-          const block = await write(ground, serialize(tile), groundOffset);
-          groundOffset += block.length;
-          manifest.tiles[key] = block;
-        }
         for (const wall of geometry.exclusions) exclusions.set(JSON.stringify(wall), wall);
         for (const support of geometry.coverage.staticSupports ?? [])
           supports.set(support.id, support);
-      });
+      };
+      const appendGround = async (tile: Tile, bytes: Uint8Array) => {
+        const key = tileKey(tile);
+        if (Object.hasOwn(manifest.tiles, key)) throw new Error('Duplicate ground tile ' + key);
+        manifest.tiles[key] = await write(ground, bytes, groundOffset);
+        groundOffset += bytes.length;
+      };
+      await produce(appendCollision, appendGround);
       manifest.exclusions = [...exclusions.values()];
       manifest.staticSupports = [...supports.values()];
     } finally {
