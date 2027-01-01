@@ -1,5 +1,5 @@
-import { findGoalHit } from '@opendfieldmap/ganglia-data/model';
-import { distance } from '@opendfieldmap/ganglia-data/model/placement';
+import { findGoalHit } from '3d-data-builder/ganglia/model';
+import { distance } from '3d-data-builder/ganglia/model/placement';
 
 import { carriers, rideEndpoints } from '#@/src/kernel/carriers.ts';
 import { Failure, reject } from '#@/src/kernel/failure.ts';

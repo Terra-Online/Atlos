@@ -1,6 +1,6 @@
 import { availableParallelism } from 'node:os';
 
-import { bounds, configOption } from '@endfield/cli/parsers';
+import { bounds, configOption } from '3d-data-builder/cli/parsers';
 
 import { merge, object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';

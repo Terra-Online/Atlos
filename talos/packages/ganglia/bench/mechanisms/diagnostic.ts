@@ -5,7 +5,7 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+import { sourceRoot } from '3d-data-builder/ganglia/unmanaged';
 
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { matchesExpectation, expectation, type Result } from '#@/bench/mechanisms/assessment.ts';

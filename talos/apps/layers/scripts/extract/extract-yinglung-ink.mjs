@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { withContext } from '@endfield/install/context';
-import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
-import { loadMesh } from '@endfield/install/assets/asset-decode';
-import { walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
+import { withContext } from '3d-data-builder/install/context';
+import { resolveObjectArg } from '3d-data-builder/cli/commands/inspect/shared';
+import { loadMesh } from '3d-data-builder/install/assets/asset-decode';
+import { walkPrefab } from '3d-data-builder/game/prefabs/prefab-walk';
 import { inkSidecar, openInkPackage, readInkSidecar, sameInkSource } from '../region/ink-surfaces.mjs';
 import { requireLayersPath } from '../config/local-sources.mjs';
 
@@ -20,9 +20,9 @@ if (positional.some((arg) => arg.startsWith('-')) || positional.length > 2) {
 const config = requireLayersPath('gameConfig', { cli: positional[0] });
 const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
 
-import { readCollisionMesh } from '@endfield/formats/unity/collision-mesh';
-import { UnityClass } from '@endfield/formats/unity/serialized-file';
-import { asPPtr, objectsField, pptrField } from '@endfield/formats/unity/values';
+import { readCollisionMesh } from '3d-data-builder/formats/unity/collision-mesh';
+import { UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import { asPPtr, objectsField, pptrField } from '3d-data-builder/formats/unity/values';
 import { DrawRole } from '@endfield/noclip-format/instances';
 const meshColliderClass = 64;
 

@@ -1,17 +1,12 @@
-import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
-import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
-import { coinMotion } from '@endfield/game-data/game/coin-motion';
-import { interactionPoint, interactionRules } from '@endfield/game-data/game/interaction-rules';
+import type { MemoryPackValue } from '3d-data-builder/formats/endfield/memory-pack';
+import { coinMotion } from '3d-data-builder/game/coin-motion';
+import { interactionPoint, interactionRules } from '3d-data-builder/game/interaction-rules';
 
 import type { Source } from './source.ts';
 
-async function templateTable({ read, reader, strings, identity: source }: Source) {
-  const pool = await strings();
-  const table = readInteractiveTable(
-    await read('Data/Json/Interactive/InteractiveTable.json'),
-    (id) => pool.get(id),
-  );
-
+async function templateTable(input: Source) {
+  const table = await input.templates(),
+    source = input.identity;
   type Template = {
     value: MemoryPackValue;
     rules: ReturnType<typeof interactionRules>;
@@ -22,9 +17,7 @@ async function templateTable({ read, reader, strings, identity: source }: Source
   return {
     count: () => templates.size,
     async lookup(key: string) {
-      const templateId = table.templates.get(key);
-      const templatePath =
-        templateId === undefined ? undefined : table.templatePaths.get(templateId);
+      const templatePath = table.path(key);
       let template: Template = { value: null, rules: null, error: 'missing template reference' };
       if (templatePath) {
         const cached = templates.get(templatePath);
@@ -32,10 +25,7 @@ async function templateTable({ read, reader, strings, identity: source }: Source
           template = cached;
         } else {
           try {
-            const value = reader.decode(
-              await read(templatePath),
-              'Beyond_Gameplay_InteractiveTemplateDataForMemoryPack',
-            );
+            const value = await table.load(templatePath);
             template = {
               value,
               rules: interactionRules(value, { ...source, path: templatePath }),

@@ -1,4 +1,4 @@
-import { physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
+import { physicalTileSpan } from '3d-data-builder/ganglia/model/coverage';
 import { z } from 'zod';
 
 import { deviceFacts } from '#@/src/data/window.ts';

@@ -31,7 +31,7 @@
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
     "noclip": "node ./integrations/noclip/source/apps/noclip/packer/src/cli.ts",
-    "ef": "node ./integrations/noclip/source/packages/cli/src/cli.ts",
+    "ef": "node ./packages/3d-data-builder/src/cli/cli.ts",
     "bench:world": "node scripts/bench-world.mjs",
     "dev:layers": "node ./scripts/dev-layers.mjs"
   },
@@ -39,6 +39,7 @@
     "defaults"
   ],
   "dependencies": {
+    "3d-data-builder": "workspace:*",
     "@lexical/link": "^0.51.0",
     "@lexical/react": "^0.51.0",
     "@orama/orama": "^3.1.18",
@@ -72,7 +73,6 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
-    "@endfield/formats": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
     "@endfield/noclip-packer": "workspace:*",
     "@mary-ext/czar": "0.1.2",

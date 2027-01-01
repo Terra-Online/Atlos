@@ -1,8 +1,8 @@
 import { parseArgs } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
 
-import { ensureGameNode } from '@atlos/game-client/runtime';
-import { tileKey } from '@opendfieldmap/ganglia-data/scene-pack';
+import { ensureGameNode } from '3d-data-builder/client/runtime';
+import { tileKey } from '3d-data-builder/ganglia/scene-pack';
 
 import { experimentInputs } from '#@/bench/experiment.ts';
 import { districtAt, districts } from '#@/src/indexed/grid.ts';

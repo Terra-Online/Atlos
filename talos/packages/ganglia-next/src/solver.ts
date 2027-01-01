@@ -1,4 +1,4 @@
-import type { Bounds } from '@opendfieldmap/ganglia-data/scene-pack';
+import type { Bounds } from '3d-data-builder/ganglia/scene-pack';
 
 import type { MapOptions } from '#@/src/data/world.ts';
 import type {

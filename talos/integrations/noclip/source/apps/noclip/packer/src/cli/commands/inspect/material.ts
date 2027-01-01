@@ -1,17 +1,17 @@
-import { resolveMaterialTargets } from '@endfield/cli/commands/inspect/shared';
-import { collectTargets, jsonReplacer } from '@endfield/cli/helpers';
-import { pickFields } from '@endfield/cli/query';
-import { ShaderPropertyFlags, ShaderPropertyType } from '@endfield/formats/unity/material';
-import { loadTexture } from '@endfield/install/assets/asset-decode';
-import { type AssetResolver, objectKey, type ObjectRef } from '@endfield/install/assets/assets';
-import { withContext } from '@endfield/install/context';
-import { errorText } from '@endfield/install/util/errors';
+import { resolveMaterialTargets } from '3d-data-builder/cli/commands/inspect/shared';
+import { collectTargets, jsonReplacer } from '3d-data-builder/cli/helpers';
+import { pickFields } from '3d-data-builder/cli/query';
+import { ShaderPropertyFlags, ShaderPropertyType } from '3d-data-builder/formats/unity/material';
+import { loadTexture } from '3d-data-builder/install/assets/asset-decode';
+import { type AssetResolver, objectKey, type ObjectRef } from '3d-data-builder/install/assets/assets';
+import { withContext } from '3d-data-builder/install/context';
+import { errorText } from '3d-data-builder/install/util/errors';
 
 import { definite, mapDefined } from '@mary-ext/array-fns';
 
-import { describeMaterial } from '../../../game/materials/material-describe.ts';
-import { loadMaterial, type LoadedMaterial } from '../../../game/materials/material-load.ts';
-import { convertMaterial, ShaderTable } from '../../../pipeline/compile/materials.ts';
+import { describeMaterial } from '3d-data-builder/packer/game/materials/material-describe';
+import { loadMaterial, type LoadedMaterial } from '3d-data-builder/packer/game/materials/material-load';
+import { convertMaterial, ShaderTable } from '3d-data-builder/packer/pipeline/compile/materials';
 
 import type { InspectSubArgs } from './parser.ts';
 

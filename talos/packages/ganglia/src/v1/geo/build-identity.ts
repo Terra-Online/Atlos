@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/terrain/build-identity';
+export * from '3d-data-builder/ganglia/terrain/build-identity';

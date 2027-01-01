@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createWallChecker } from "@opendfieldmap/ganglia/solver/host";
 import { type Wall } from "@opendfieldmap/ganglia";
 
-import { roundExclusions } from '@opendfieldmap/ganglia-data/extractor/game/round-exclusions';
+import { roundExclusions } from '3d-data-builder/physics/game/round-exclusions';
 
 test('restores round occupancy from retained envelopes without opening their interior', () => {
 	const wall: Wall & { id: string } = {

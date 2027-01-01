@@ -1,4 +1,4 @@
-import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
+import { MissingBlock } from '3d-data-builder/ganglia/loader';
 
 import { usage, message, type Command, type Event } from '#@/bench/ipc.ts';
 import { nativeLibrary } from '#@/src/kernel/binary.ts';

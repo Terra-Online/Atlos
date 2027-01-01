@@ -1,7 +1,7 @@
-import { jsonReplacer } from '@endfield/cli/helpers';
+import { jsonReplacer } from '3d-data-builder/cli/helpers';
 import { CORE_PATHS } from '@endfield/noclip-format/manifest';
 
-import { PackedPackage, resolveCorePath } from '../../../pipeline/read-package.ts';
+import { PackedPackage, resolveCorePath } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { AuditSubArgs } from './parser.ts';
 import { packageDirsOf } from './shared.ts';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bridgeLinks } from '../scripts/region/bridge-links.mjs';
-import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
+import { transformPoint, trsMatrix, unityEulerQuaternion } from '3d-data-builder/formats/unity/transform';
 
 const level = 'map02_lv011';
 const model = { position: [10, 20, 30], rotation: [0, 0, 0], scale: [1, 1, 1] };

@@ -9,7 +9,7 @@ import { localFile } from './world-cdn.mjs';
 import { selectScene } from './world-scene.mjs';
 
 const scenes = 'map02,indie_dg005,indie_dg007,indie_dg016';
-const command = (name) => import('@endfield/noclip-packer/commands/' + name);
+const command = (name) => import('3d-data-builder/packer/commands/' + name);
 const [input, output] = process.argv.slice(2);
 if (!input || !output || process.argv.length !== 4)
     throw new Error('Usage: world-wuling.mjs <v7 preview> <output directory>');

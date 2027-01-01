@@ -1,5 +1,5 @@
-import { createLocomotionRules, findGoalHit } from '@opendfieldmap/ganglia-data/model';
-import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import { createLocomotionRules, findGoalHit } from '3d-data-builder/ganglia/model';
+import { distance, vector } from '3d-data-builder/ganglia/model/placement';
 
 import { reject } from '#@/src/kernel/failure.ts';
 import type {

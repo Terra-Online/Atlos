@@ -84,6 +84,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
             packageName ? '.' : project,
         ]);
         if (name === 'extractor') {
+            await runner.run('pnpm', ['--filter', '3d-data-builder', 'typecheck']);
             for (const config of ['tsconfig.app.json', 'tsconfig.node.json'])
                 await runner.run('pnpm', ['--filter', '@endfield/noclip-viewer', 'exec', 'tsc', '--noEmit', '--project', config]);
         }
@@ -114,7 +115,7 @@ export const test = async (runner, app = 'all') => {
         await runner.run('pnpm', ['--filter', '@opendfieldmap/ganglia', 'test']);
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
-        await runner.run('node', ['--test', '--test-concurrency=4', 'integrations/noclip/source/**/*.test.ts']);
+        await runner.run('node', ['--test', '--test-concurrency=4', 'integrations/noclip/source/**/*.test.ts', 'packages/3d-data-builder/src/**/*.test.ts']);
         await runner.run('node', ['--test', 'apps/world/dev-route-server.test.mjs', 'apps/world/route-worker.test.mjs', 'apps/world/bench/network.test.mjs']);
     }
     if (app === 'all' || app === 'layers')

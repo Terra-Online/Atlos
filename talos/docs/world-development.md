@@ -34,7 +34,7 @@ For adapter or renderer edits, read the
 
 ## Select a local World build
 
-Use `packages/world-data` from the same workspace as Ganglia Data. Both use
+World and Ganglia use the same `3d-data-builder` workspace. The command directories forward to its World and Ganglia entry points. Both use
 `GANGLIA_HOME` or the checkout's `.local/ganglia` directory. Register a given
 PC installation once. Use the exact build ID if a version is ambiguous.
 
@@ -199,7 +199,7 @@ export COLOURS="$LOCAL/colour-layers/$RELEASE_ID/$PROFILE"
 python3.12 -m venv "$LOCAL/colour-env"
 "$LOCAL/colour-env/bin/python3" -m pip install numpy==2.5.5 Pillow==11.3.0 pillow-avif-plugin==1.6.0
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node "$TALOS"/packages/3d-data-builder/src/packer/prepare-colours.ts \
     "$NATIVE/packages/$scene" "$COLOURS/$scene" "$PROFILE" || break
 done
 node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview --colours "$COLOURS" \
@@ -250,9 +250,9 @@ export PROFILE=planes
 export SURFACES="$LOCAL/surfaces/$RELEASE_ID/$PROFILE"
 export PROBES="$LOCAL/probes/$RELEASE_ID"
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node "$TALOS"/packages/3d-data-builder/src/packer/prepare-colours.ts \
     "$NATIVE/packages/$scene" "$SURFACES/$scene" "$PROFILE" || break
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-probes.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node "$TALOS"/packages/3d-data-builder/src/packer/prepare-probes.ts \
     "$NATIVE/packages/$scene" "$PROBES/$scene" || break
 done
 node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview \

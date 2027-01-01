@@ -5,7 +5,7 @@ import {
 	repeatableCsvOption,
 	vec3,
 	whereOption,
-} from '@endfield/cli/parsers';
+} from '3d-data-builder/cli/parsers';
 
 import { merge, object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
@@ -14,7 +14,7 @@ import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
 import { choice, float, integer, string } from '@optique/core/valueparser';
 
-import { PLACEMENT_KINDS } from '../../../game/placements.ts';
+import { PLACEMENT_KINDS } from '3d-data-builder/packer/game/placements';
 
 const sceneListParser = merge(
 	object({

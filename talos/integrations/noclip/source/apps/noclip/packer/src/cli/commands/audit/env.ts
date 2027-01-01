@@ -1,6 +1,6 @@
 import { resolveEnvironment, type EnvironmentSections } from '@endfield/noclip-format/environment';
 
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { AuditSubArgs } from './parser.ts';
 import { packageDirsOf, readDebugJson } from './shared.ts';

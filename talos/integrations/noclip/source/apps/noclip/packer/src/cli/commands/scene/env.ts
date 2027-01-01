@@ -1,10 +1,10 @@
-import { hashText } from '@endfield/cli/helpers';
-import type { EnvironmentVolume } from '@endfield/formats/endfield/environment-volume';
-import { cellKey } from '@endfield/formats/endfield/level-partition';
-import { CELL_SIZE } from '@endfield/formats/endfield/map-config';
-import { type Context, withContext } from '@endfield/install/context';
-import { errorText } from '@endfield/install/util/errors';
-import type { ChunkFile } from '@endfield/install/world-index';
+import { hashText } from '3d-data-builder/cli/helpers';
+import type { EnvironmentVolume } from '3d-data-builder/formats/endfield/environment-volume';
+import { cellKey } from '3d-data-builder/formats/endfield/level-partition';
+import { CELL_SIZE } from '3d-data-builder/formats/endfield/map-config';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { errorText } from '3d-data-builder/install/util/errors';
+import type { ChunkFile } from '3d-data-builder/install/world-index';
 import { ruleText } from '@endfield/noclip-format/conditions';
 import { compareVolumes, distanceInsideVolume } from '@endfield/noclip-format/environment-volumes';
 
@@ -19,9 +19,9 @@ import {
 	resolveLevelPost,
 	scenePhaseLoader,
 	type SceneEnvironmentVolume,
-} from '@endfield/game-data/game/environment';
-import { defaultSceneStates, sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
-import { surveyPlacedVolumes, surveyPlacements } from '../../../pipeline/survey.ts';
+} from '3d-data-builder/game/environment';
+import { defaultSceneStates, sceneStateControl } from '3d-data-builder/game/state/scene-conditions';
+import { surveyPlacedVolumes, surveyPlacements } from '3d-data-builder/packer/pipeline/survey';
 
 import type { SceneSubArgs } from './parser.ts';
 import { findLevel, levelsNear, nearCellFilter } from './shared.ts';

@@ -1,7 +1,7 @@
-import type { CollisionGeometry } from '@opendfieldmap/ganglia-data/geometry';
-import { createCollisionWorld, projectPoint } from '@opendfieldmap/ganglia-data/model';
-import { distance, trianglesOf, vector } from '@opendfieldmap/ganglia-data/model/placement';
-import { supportIntervals } from '@opendfieldmap/ganglia-data/model/support-coverage';
+import type { CollisionGeometry } from '3d-data-builder/ganglia/geometry';
+import { createCollisionWorld, projectPoint } from '3d-data-builder/ganglia/model';
+import { distance, trianglesOf, vector } from '3d-data-builder/ganglia/model/placement';
+import { supportIntervals } from '3d-data-builder/ganglia/model/support-coverage';
 
 import type { PhysicalInput, Vec3 } from '#@/src/kernel/types.ts';
 

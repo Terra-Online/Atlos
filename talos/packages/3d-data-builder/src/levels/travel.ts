@@ -1,4 +1,4 @@
-import { isObject } from '@endfield/formats/unity/values';
+import { isObject } from '3d-data-builder/formats/unity/values';
 
 import { isVector } from './facts.ts';
 import type { Source } from './source.ts';

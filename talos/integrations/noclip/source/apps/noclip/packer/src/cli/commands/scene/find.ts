@@ -1,34 +1,34 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path/posix';
 
-import { hashText, jsonReplacer } from '@endfield/cli/helpers';
-import { LightType, readChunkLights, type ChunkLight } from '@endfield/formats/endfield/chunk-lights';
-import { parseInitChunk, StreamingLayer, type ChunkEntity } from '@endfield/formats/endfield/init-chunk-data';
-import { levelOfTag, type LevelPartition } from '@endfield/formats/endfield/level-partition';
-import type { Aabb } from '@endfield/formats/unity/values';
-import { type Context, withContext } from '@endfield/install/context';
-import { errorText, ignoreMissing } from '@endfield/install/util/errors';
-import { mapPool } from '@endfield/install/util/pool';
-import { pivotOf, type WorldIndex } from '@endfield/install/world-index';
+import { hashText, jsonReplacer } from '3d-data-builder/cli/helpers';
+import { LightType, readChunkLights, type ChunkLight } from '3d-data-builder/formats/endfield/chunk-lights';
+import { parseInitChunk, StreamingLayer, type ChunkEntity } from '3d-data-builder/formats/endfield/init-chunk-data';
+import { levelOfTag, type LevelPartition } from '3d-data-builder/formats/endfield/level-partition';
+import type { Aabb } from '3d-data-builder/formats/unity/values';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { errorText, ignoreMissing } from '3d-data-builder/install/util/errors';
+import { mapPool } from '3d-data-builder/install/util/pool';
+import { pivotOf, type WorldIndex } from '3d-data-builder/install/world-index';
 import { distanceInsideVolume } from '@endfield/noclip-format/environment-volumes';
 
 import { definite, mapDefined } from '@mary-ext/array-fns';
 
-import type { StructureModel } from '@endfield/game-data/game/dynamic/dynamic-structures';
-import { environmentVolumeShape, loadSceneVolumes } from '@endfield/game-data/game/environment';
+import type { StructureModel } from '3d-data-builder/game/dynamic/dynamic-structures';
+import { environmentVolumeShape, loadSceneVolumes } from '3d-data-builder/game/environment';
 import {
 	boxDistance,
 	describeAlternatives,
 	PLACEMENT_KINDS,
 	type PlacementKind,
-} from '../../../game/placements.ts';
-import { sourceVisibility } from '../../../game/state/chunk-sources.ts';
-import { sceneStateControl } from '@endfield/game-data/game/state/scene-conditions';
-import { readSceneWater } from '../../../game/water/water-source.ts';
-import { readWaterVolumes } from '@endfield/game-data/game/water/water-volumes';
-import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '../../../pipeline/debug.ts';
-import { DEFAULT_OUT } from '../../../pipeline/output-dir.ts';
-import { type ScenePlacementSurvey, surveyPlacements } from '../../../pipeline/survey.ts';
+} from '3d-data-builder/packer/game/placements';
+import { sourceVisibility } from '3d-data-builder/packer/game/state/chunk-sources';
+import { sceneStateControl } from '3d-data-builder/game/state/scene-conditions';
+import { readSceneWater } from '3d-data-builder/packer/game/water/water-source';
+import { readWaterVolumes } from '3d-data-builder/game/water/water-volumes';
+import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '3d-data-builder/packer/pipeline/debug';
+import { DEFAULT_OUT } from '3d-data-builder/packer/pipeline/output-dir';
+import { type ScenePlacementSurvey, surveyPlacements } from '3d-data-builder/packer/pipeline/survey';
 
 import type { SceneSubArgs } from './parser.ts';
 import {

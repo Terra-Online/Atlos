@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { readCollisionHeightfield } from '@endfield/formats/endfield/collision-heightfield';
-import type { ColliderShape, EcsCollider } from '@endfield/formats/endfield/ecs-collider';
-import type { CollisionMesh } from '@endfield/formats/unity/collision-mesh';
+import { readCollisionHeightfield } from '3d-data-builder/formats/endfield/collision-heightfield';
+import type { ColliderShape, EcsCollider } from '3d-data-builder/formats/endfield/ecs-collider';
+import type { CollisionMesh } from '3d-data-builder/formats/unity/collision-mesh';
 
 import { createWallChecker } from "@opendfieldmap/ganglia/solver/host";
 import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
 
-import { collisionGeometry, walkableCollisionIndices, type CollisionInputs } from '@endfield/game-data/game/collision-ground';
-import { readColliderGeometry } from '@endfield/game-data/game/collision-inputs';
+import { collisionGeometry, walkableCollisionIndices, type CollisionInputs } from '3d-data-builder/game/collision-ground';
+import { readColliderGeometry } from '3d-data-builder/game/collision-inputs';
 
 const filter = { options: 0, tag: 0, flags: 1, enabled: true, trigger: false, surface: 0, extra: 0 };
 const identity = {

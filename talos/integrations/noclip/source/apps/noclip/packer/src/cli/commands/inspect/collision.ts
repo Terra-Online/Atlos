@@ -1,14 +1,14 @@
-import { readCollisionMesh } from '@endfield/formats/unity/collision-mesh';
-import { readConvexMesh } from '@endfield/formats/unity/convex-mesh';
-import { UnityClass } from '@endfield/formats/unity/serialized-file';
-import { booleanField, bytesField } from '@endfield/formats/unity/values';
+import { readCollisionMesh } from '3d-data-builder/formats/unity/collision-mesh';
+import { readConvexMesh } from '3d-data-builder/formats/unity/convex-mesh';
+import { UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import { booleanField, bytesField } from '3d-data-builder/formats/unity/values';
 
-import { withContext } from '@endfield/install/context';
-import { locateObject } from '@endfield/install/assets/assets';
-import { jsonReplacer, save } from '@endfield/cli/helpers';
+import { withContext } from '3d-data-builder/install/context';
+import { locateObject } from '3d-data-builder/install/assets/assets';
+import { jsonReplacer, save } from '3d-data-builder/cli/helpers';
 
 import type { InspectSubArgs } from './parser.ts';
-import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
+import { resolveObjectArg } from '3d-data-builder/cli/commands/inspect/shared';
 
 /** @param args collision mesh selector and optional JSON output */
 export const runInspectCollision = async (args: InspectSubArgs<'collision'>): Promise<void> => {

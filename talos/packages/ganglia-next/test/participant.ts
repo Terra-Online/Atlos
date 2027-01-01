@@ -1,4 +1,4 @@
-import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
+import { MissingBlock } from '3d-data-builder/ganglia/loader';
 
 import type { Adapter } from '#@/src/solver.ts';
 

@@ -2,7 +2,7 @@
 
 Maintain the solvers used by World and the data utilities shared with Ganglia Next.
 Use one game snapshot for geometry, device facts and movement data.
-Maintain the source adapters and renderer in `talos/integrations/noclip/source`.
+Maintain offline conversions in `talos/packages/3d-data-builder` and the renderer and legacy route commands in `talos/integrations/noclip/source`.
 
 ## Code changes
 

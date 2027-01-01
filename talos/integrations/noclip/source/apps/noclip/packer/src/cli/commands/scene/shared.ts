@@ -1,8 +1,8 @@
-import { type ChunkEntity, StreamingLayer } from '@endfield/formats/endfield/init-chunk-data';
-import { cellKey, levelOfTag, type LevelPartition } from '@endfield/formats/endfield/level-partition';
-import { CELL_SIZE } from '@endfield/formats/endfield/map-config';
-import type { HlodLink } from '@endfield/formats/endfield/streaming-chunk-data';
-import type { ChunkFile, IndexedEntity, WorldIndex } from '@endfield/install/world-index';
+import { type ChunkEntity, StreamingLayer } from '3d-data-builder/formats/endfield/init-chunk-data';
+import { cellKey, levelOfTag, type LevelPartition } from '3d-data-builder/formats/endfield/level-partition';
+import { CELL_SIZE } from '3d-data-builder/formats/endfield/map-config';
+import type { HlodLink } from '3d-data-builder/formats/endfield/streaming-chunk-data';
+import type { ChunkFile, IndexedEntity, WorldIndex } from '3d-data-builder/install/world-index';
 
 /** hash-to-path/bundle lookup callbacks for formatting scene rows */
 export interface AssetNames {

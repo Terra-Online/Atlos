@@ -5,8 +5,8 @@ import { resolve, dirname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
+import { extractorFile, sourceRoot as workspace } from '3d-data-builder/ganglia/unmanaged';
 import type { Route, Wall } from '@opendfieldmap/ganglia';
-import { extractorFile, sourceRoot as workspace } from '@opendfieldmap/ganglia-data/unmanaged';
 import {
   type SceneResources,
   type RouteResult,
@@ -72,9 +72,7 @@ export async function openGameAdapter(extractor: string, kernelRootOverride?: st
   const sourceRoot = kernelRootOverride ?? fileURLToPath(new URL('../../../', import.meta.url));
   const kernelDigest = async (base: string) => {
     const hash = createHash('sha256');
-    const shared = createRequire(resolve(base, 'package.json')).resolve(
-      '@opendfieldmap/ganglia-data',
-    );
+    const shared = createRequire(resolve(base, 'package.json')).resolve('3d-data-builder/ganglia');
     for (const src of [resolve(base, 'src'), dirname(shared)]) {
       for (const name of (await readdir(src, { recursive: true })).sort()) {
         if (name.endsWith('.ts'))
@@ -94,9 +92,7 @@ export async function openGameAdapter(extractor: string, kernelRootOverride?: st
     resolve(extractor) === workspace
       ? [
           'apps/noclip/packer/src',
-          'packages/formats/src',
-          'packages/install/src',
-          'packages/game-data/src',
+          '../../../packages/3d-data-builder/src',
           'apps/noclip/format/src',
         ]
       : ['packages/extractor/src', 'packages/formats/src'];

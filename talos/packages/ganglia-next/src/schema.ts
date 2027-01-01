@@ -1,4 +1,4 @@
-import { vec3, interaction } from '@opendfieldmap/ganglia-data/catalog';
+import { vec3, interaction } from '3d-data-builder/ganglia/catalog';
 import { z } from 'zod';
 export { vec3 };
 export const routeQuerySchema = z.strictObject({

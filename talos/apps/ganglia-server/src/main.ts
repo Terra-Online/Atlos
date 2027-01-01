@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ensureGameNode } from '@atlos/game-client/runtime';
+import { ensureGameNode } from '3d-data-builder/client/runtime';
 import { isCatalog } from '@endfield/noclip-format/oem';
 
 import { createPlanner } from './planner.ts';

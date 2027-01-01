@@ -5,8 +5,8 @@ import type {
   GroundArrival as BaseArrival,
   PhysicalInput,
   InteractionGoal,
-} from '@opendfieldmap/ganglia-data';
-import type { LocomotionState } from '@opendfieldmap/ganglia-data/model';
+} from '3d-data-builder/ganglia';
+import type { LocomotionState } from '3d-data-builder/ganglia/model';
 
 export type { Vec3, Segment, LocomotionState };
 export type GroundArrival = BaseArrival & { groundRange?: [number, number] };

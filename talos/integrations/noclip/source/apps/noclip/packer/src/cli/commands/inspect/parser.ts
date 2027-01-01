@@ -1,4 +1,4 @@
-import { ciRegExp, configOption, pathIdOption, pickOption, targetsOrStdin } from '@endfield/cli/parsers';
+import { ciRegExp, configOption, pathIdOption, pickOption, targetsOrStdin } from '3d-data-builder/cli/parsers';
 
 import { merge, object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';

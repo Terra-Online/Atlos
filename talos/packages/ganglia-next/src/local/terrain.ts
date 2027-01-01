@@ -1,6 +1,6 @@
-import type { Surface } from '@opendfieldmap/ganglia-data';
-import { createGoalProjector, findGoalHit } from '@opendfieldmap/ganglia-data/model';
-import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
+import type { Surface } from '3d-data-builder/ganglia';
+import { createGoalProjector, findGoalHit } from '3d-data-builder/ganglia/model';
+import { distance, vector } from '3d-data-builder/ganglia/model/placement';
 
 import type { Action, Motion, PhysicalInput, Plan, RouteQuery, Vec3 } from '#@/src/kernel/index.ts';
 

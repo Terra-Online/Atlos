@@ -1,11 +1,11 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { compareStrings } from '@endfield/install/util/compare';
-import { ignoreMissing } from '@endfield/install/util/errors';
+import { compareStrings } from '3d-data-builder/install/util/compare';
+import { ignoreMissing } from '3d-data-builder/install/util/errors';
 
-import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '../../../pipeline/debug.ts';
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { DEBUG_DIR, STAND_INS_FILE, type StandInReport } from '3d-data-builder/packer/pipeline/debug';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { DebugAssetsFile } from './assets.ts';
 import type { AuditSubArgs } from './parser.ts';

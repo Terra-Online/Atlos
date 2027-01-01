@@ -7,7 +7,7 @@ export const sourceRoot = resolve(import.meta.dirname, 'source');
 export function extractorFile(root: string, file: string) {
     if (resolve(root) !== sourceRoot) return resolve(root, 'packages/extractor/src', file);
     if (file === 'game/ground-data.ts' || file === 'commands/player-ground.ts' || file === 'commands/player-scene.ts') {
-        return resolve(import.meta.dirname, '../../packages/ganglia-data/src/extractor', file);
+        return resolve(import.meta.dirname, '../../packages/3d-data-builder/src/physics', file);
     }
     return resolve(sourceRoot, 'apps/noclip/packer/src', file);
 }

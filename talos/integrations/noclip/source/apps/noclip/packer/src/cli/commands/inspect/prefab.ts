@@ -1,7 +1,7 @@
-import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
-import { collectTargets, jsonReplacer } from '@endfield/cli/helpers';
-import { typeName, UnityClass } from '@endfield/formats/unity/serialized-file';
-import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
+import { resolveObjectArg } from '3d-data-builder/cli/commands/inspect/shared';
+import { collectTargets, jsonReplacer } from '3d-data-builder/cli/helpers';
+import { typeName, UnityClass } from '3d-data-builder/formats/unity/serialized-file';
+import type { TypeTreeObject } from '3d-data-builder/formats/unity/type-tree';
 import {
 	asPPtr,
 	arrayField,
@@ -10,19 +10,19 @@ import {
 	numberField,
 	objectField,
 	pptrField,
-} from '@endfield/formats/unity/values';
-import { type AssetResolver, objectKey, type ObjectRef } from '@endfield/install/assets/assets';
-import { RENDER_PIPELINE_QUAD_PATH } from '@endfield/install/assets/builtin-resources';
-import { type Context, withContext } from '@endfield/install/context';
-import { errorText } from '@endfield/install/util/errors';
+} from '3d-data-builder/formats/unity/values';
+import { type AssetResolver, objectKey, type ObjectRef } from '3d-data-builder/install/assets/assets';
+import { RENDER_PIPELINE_QUAD_PATH } from '3d-data-builder/install/assets/builtin-resources';
+import { type Context, withContext } from '3d-data-builder/install/context';
+import { errorText } from '3d-data-builder/install/util/errors';
 
-import { loadMaterial } from '../../../game/materials/material-load.ts';
-import { DECAL_PROJECTOR_CLASS } from '@endfield/game-data/game/prefabs/decal-projector';
-import { readPrefabEnvironmentVolumes } from '../../../game/prefabs/prefab-environment.ts';
-import { readPrefabLights } from '../../../game/prefabs/prefab-lights.ts';
-import { walkPrefab } from '@endfield/game-data/game/prefabs/prefab-walk';
-import { readPrefabRenderers } from '@endfield/game-data/game/prefabs/prefab';
-import { DECAL_CUBE_PATH } from '../../../pipeline/discover/pack-content.ts';
+import { loadMaterial } from '3d-data-builder/packer/game/materials/material-load';
+import { DECAL_PROJECTOR_CLASS } from '3d-data-builder/game/prefabs/decal-projector';
+import { readPrefabEnvironmentVolumes } from '3d-data-builder/packer/game/prefabs/prefab-environment';
+import { readPrefabLights } from '3d-data-builder/packer/game/prefabs/prefab-lights';
+import { walkPrefab } from '3d-data-builder/game/prefabs/prefab-walk';
+import { readPrefabRenderers } from '3d-data-builder/game/prefabs/prefab';
+import { DECAL_CUBE_PATH } from '3d-data-builder/packer/pipeline/discover/pack-content';
 
 import { describeLoadedMaterial } from './material.ts';
 import type { InspectSubArgs } from './parser.ts';

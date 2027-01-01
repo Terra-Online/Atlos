@@ -7,7 +7,7 @@ import {
 } from '@endfield/noclip-format/tree';
 import type { Bounds, Rect } from '@endfield/noclip-format/values';
 
-import { PackedPackage } from '../../../pipeline/read-package.ts';
+import { PackedPackage } from '3d-data-builder/packer/pipeline/read-package';
 
 import type { AuditSubArgs } from './parser.ts';
 import { packageDirsOf } from './shared.ts';

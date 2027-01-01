@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { buildDelivery, repackDelivery } from '../packages/world-data/src/delivery/index.mjs';
-export * from '../packages/world-data/src/delivery/index.mjs';
+import { buildDelivery, repackDelivery } from '../packages/3d-data-builder/src/world/delivery/index.mjs';
+export * from '../packages/3d-data-builder/src/world/delivery/index.mjs';
 
 if (
     process.argv[1] &&

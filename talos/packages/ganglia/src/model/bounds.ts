@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/model/bounds';
+export * from '3d-data-builder/ganglia/model/bounds';

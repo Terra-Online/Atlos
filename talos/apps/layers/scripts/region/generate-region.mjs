@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '@endfield/noclip-format/navigation';
-import { traversalDevice } from '@endfield/game-data/game/traversal-devices';
+import { traversalDevice } from '3d-data-builder/game/traversal-devices';
 import { mapRegionKeyToLocaleCode } from '../../../../src/data/map/label/placeIndex.ts';
 import { outdoorMapTransforms } from '../../../../src/services/endfield/outdoorMapTransforms.ts';
 import { formatRuby, normalizeRuby } from '../../../../src/lib/i18n/ruby.js';

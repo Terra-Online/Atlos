@@ -1,4 +1,4 @@
-import { inverseTransformPoint, transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
+import { inverseTransformPoint, transformPoint, trsMatrix, unityEulerQuaternion } from '3d-data-builder/formats/unity/transform';
 
 // Centerline samples from the state=1 colliders of the three drawbridge view states.
 const lowered = {

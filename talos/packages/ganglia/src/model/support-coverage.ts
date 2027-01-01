@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/model/support-coverage';
+export * from '3d-data-builder/ganglia/model/support-coverage';

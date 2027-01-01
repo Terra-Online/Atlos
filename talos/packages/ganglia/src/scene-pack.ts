@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/scene-pack';
+export * from '3d-data-builder/ganglia/scene-pack';

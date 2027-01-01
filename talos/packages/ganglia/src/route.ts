@@ -1,1 +1,1 @@
-export * from '@opendfieldmap/ganglia-data/route';
+export * from '3d-data-builder/ganglia/route';

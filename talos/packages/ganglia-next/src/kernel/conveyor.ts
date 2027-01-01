@@ -1,7 +1,7 @@
-import type { Surface } from '@opendfieldmap/ganglia-data';
-import { distance, shifted, vector } from '@opendfieldmap/ganglia-data/model/placement';
-import { supportIntervals } from '@opendfieldmap/ganglia-data/model/support-coverage';
-import type { SweptSupport } from '@opendfieldmap/ganglia-data/physical';
+import type { Surface } from '3d-data-builder/ganglia';
+import { distance, shifted, vector } from '3d-data-builder/ganglia/model/placement';
+import { supportIntervals } from '3d-data-builder/ganglia/model/support-coverage';
+import type { SweptSupport } from '3d-data-builder/ganglia/physical';
 
 import type { Vec3 } from '#@/src/kernel/types.ts';
 

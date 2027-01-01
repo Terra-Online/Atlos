@@ -4,7 +4,7 @@ import { cpus, totalmem, release } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { prepare } from '@opendfieldmap/ganglia-data/prepare';
+import type { prepare } from '3d-data-builder/ganglia/prepare';
 
 import { bytes, digest, root, sourceHash } from '#@/bench/io.ts';
 import { message } from '#@/bench/ipc.ts';
@@ -54,9 +54,9 @@ export async function environment(
       kernel: await sourceHash(
         'src/kernel',
         'src/data',
-        '../ganglia-data/src/model',
-        '../ganglia-data/src/world.ts',
-        '../ganglia-data/src/loader.ts',
+        '../3d-data-builder/src/ganglia/model',
+        '../3d-data-builder/src/ganglia/world.ts',
+        '../3d-data-builder/src/ganglia/loader.ts',
         'src/solver.ts',
         'crates/kernel/src',
         'crates/node/src',

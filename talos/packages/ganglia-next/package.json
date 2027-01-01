@@ -31,8 +31,7 @@
     "study": "node scripts/study.ts"
   },
   "dependencies": {
-    "@atlos/game-client": "workspace:*",
-    "@opendfieldmap/ganglia-data": "workspace:*",
+    "3d-data-builder": "workspace:*",
     "zod": "4.3.6"
   },
   "devDependencies": {

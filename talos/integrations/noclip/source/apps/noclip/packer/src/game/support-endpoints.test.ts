@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
+import { transformPoint, trsMatrix, unityEulerQuaternion } from '3d-data-builder/formats/unity/transform';
 
 import type { Vec3 } from '@opendfieldmap/ganglia';
 
-import { supportEndpoints } from '@opendfieldmap/ganglia-data/extractor/game/swept-supports';
+import { supportEndpoints } from '3d-data-builder/physics/game/swept-supports';
 
 const box: Vec3[] = Array.from({ length: 8 }, (_, bits) => [
 	bits & 1 ? 2 : -2,

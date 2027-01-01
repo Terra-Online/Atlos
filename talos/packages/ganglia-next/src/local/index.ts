@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 
-import { distance, vector } from '@opendfieldmap/ganglia-data/model/placement';
-import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
+import { distance, vector } from '3d-data-builder/ganglia/model/placement';
+import { tileKey, type Tile } from '3d-data-builder/ganglia/scene-pack';
 import { z } from 'zod';
 
 import { chordTiles, windowFor } from '#@/src/data/window.ts';

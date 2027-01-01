@@ -1,80 +1,15 @@
 {
-  "name": "@opendfieldmap/ganglia-data",
-  "version": "0.1.0",
   "private": true,
-  "description": "Local Endfield scene preparation, geometry and read-only physics windows",
-  "license": "SEE LICENSE IN LICENSE",
-  "type": "module",
-  "imports": {
-    "#@/*": "./*"
-  },
-  "exports": {
-    ".": "./src/index.ts",
-    "./model": "./src/model/index.ts",
-    "./model/*": "./src/model/*.ts",
-    "./inspect": "./scripts/inspect/view.ts",
-    "./geometry": "./src/geometry.ts",
-    "./movement": "./src/movement.ts",
-    "./route": "./src/route.ts",
-    "./physical": "./src/physical.ts",
-    "./scene-pack": "./src/scene-pack.ts",
-    "./build": "./src/build.ts",
-    "./collision": "./src/collision.ts",
-    "./loader": "./src/loader.ts",
-    "./terrain/*": "./src/terrain/*.ts",
-    "./catalog": "./src/catalog.ts",
-    "./world": "./src/world.ts",
-    "./prepare": "./src/prepare.ts",
-    "./extractor/commands/air-walls": "./src/extractor/commands/air-walls.ts",
-    "./extractor/commands/player-ground": "./src/extractor/commands/player-ground.ts",
-    "./extractor/commands/player-scene": "./src/extractor/commands/player-scene.ts",
-    "./extractor/commands/traversal-devices": "./src/extractor/commands/traversal-devices.ts",
-    "./extractor/game/air-wall-state": "./src/extractor/game/air-wall-state.ts",
-    "./extractor/game/floor-supports": "./src/extractor/game/floor-supports.ts",
-    "./extractor/game/following-supports": "./src/extractor/game/following-supports.ts",
-    "./extractor/game/forklift-supports": "./src/extractor/game/forklift-supports.ts",
-    "./extractor/game/ground-data": "./src/extractor/game/ground-data.ts",
-    "./extractor/game/ground-tile-cache": "./src/extractor/game/ground-tile-cache.ts",
-    "./extractor/game/navigation-portals": "./src/extractor/game/navigation-portals.ts",
-    "./extractor/game/round-exclusions": "./src/extractor/game/round-exclusions.ts",
-    "./extractor/game/seesaw-supports": "./src/extractor/game/seesaw-supports.ts",
-    "./extractor/game/static-supports": "./src/extractor/game/static-supports.ts",
-    "./extractor/game/swept-supports": "./src/extractor/game/swept-supports.ts",
-    "./extractor/game/traversal-links": "./src/extractor/game/traversal-links.ts",
-    "./extractor/game/water-supports": "./src/extractor/game/water-supports.ts",
-    "./unmanaged": "./src/unmanaged.ts"
-  },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
-    "lint": "oxlint --deny typescript/no-explicit-any src test scripts",
-    "test": "node --test test/*.test.ts",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
-    "client": "node scripts/cli.ts client",
-    "prepare-world": "node scripts/cli.ts prepare-world",
-    "status": "node scripts/cli.ts status",
-    "clean": "node scripts/cli.ts clean"
-  },
-  "dependencies": {
-    "3d-data-builder": "workspace:*",
-    "@atlos/game-client": "workspace:*",
-    "@endfield/cli": "workspace:*",
-    "@endfield/formats": "workspace:*",
-    "@endfield/game-data": "workspace:*",
-    "@endfield/install": "workspace:*",
-    "@recast-navigation/core": "0.44.0",
-    "zod": "4.3.6"
-  },
-  "devDependencies": {
-    "@types/node": "24.19.2",
-    "oxfmt": "0.78.0",
-    "oxlint": "1.93.0",
-    "playwright": "1.66.0",
-    "typescript": "7.0.2"
-  },
-  "engines": {
-    "node": ">=24.12"
-  },
-  "packageManager": "pnpm@10.5.0"
+    "typecheck": "pnpm --dir ../3d-data-builder typecheck",
+    "format": "pnpm --dir ../3d-data-builder format",
+    "format:check": "pnpm --dir ../3d-data-builder format:check",
+    "lint": "pnpm --dir ../3d-data-builder lint",
+    "test": "pnpm --dir ../3d-data-builder test",
+    "check": "pnpm --dir ../3d-data-builder check",
+    "client": "node ../3d-data-builder/scripts/ganglia/cli.ts client",
+    "prepare-world": "node ../3d-data-builder/scripts/ganglia/cli.ts prepare-world",
+    "status": "node ../3d-data-builder/scripts/ganglia/cli.ts status",
+    "clean": "node ../3d-data-builder/scripts/ganglia/cli.ts clean"
+  }
 }

@@ -1,23 +1,19 @@
 # Endfield tools and viewer
 
-Use Node 26 and run `pnpm install --frozen-lockfile` in Talos. Edit the files under
-`source/` directly. They are part of the Talos workspace. The [original BSD Zero Clause
+Use Node 26 and run `pnpm install --frozen-lockfile` in Talos. Edit offline producers in `talos/packages/3d-data-builder` and the browser viewer under `source/`. The [original BSD Zero Clause
 license](source/LICENSE) applies to the imported code from
 [502y/endfield-noclip at f5208ada](https://github.com/502y/endfield-noclip/tree/f5208ada45ce3fa715283db2ce3847185145181d).
 The [ordered Atlos changes and archive checksum](https://github.com/Terra-Online/Atlos/tree/e47d220a84ca36892889161f44bbe54c52b7bfb8/talos/integrations/noclip)
 identify the common source and the PC 1.6.4 research variant.
 
-- `packages/formats` decodes game files. `packages/install` owns the install session and selects the dynamic model layout.
-  PC 1.6.4 is identified by build GUID and content hash. For another verified build, set
-  `dynamicModel` in the private client config to an object containing its `contentHash` and
-  `bytes` (96 or 104). Do not infer the layout from a successful read.
-- `packages/cli` provides `pnpm ef`. `packages/game-data` shares offline scene inputs.
-  Player physics and traversal normalization live in `packages/ganglia-data/src/extractor` under Talos.
-- `apps/noclip/packer` provides `pnpm noclip`. External tools can use
-  `node apps/noclip/packer/src/cli.ts` from this source tree. Use the package exports
-  for direct access, including `@endfield/noclip-packer/pipeline/read-package` and
-  `@endfield/noclip-packer/game/physical-input`. Explicit older external extractors keep
-  their own `packages/extractor/src` entry points.
+- `3d-data-builder` owns game formats, installation access, player physics, scene
+  compilation and delivery. Use `pnpm ef` to inspect local installs. PC 1.6.4 uses
+  its build GUID and content hash to select the model layout. For another verified build,
+  supply `dynamicModel` with the matching `contentHash` and `bytes` (96 or 104).
+- `apps/noclip/packer` hosts `pnpm noclip` and the legacy route commands.
+  Use `3d-data-builder/packer/pipeline/read-package` to read packages and
+  `@endfield/noclip-packer/game/physical-input` for the legacy route adapter.
+  Explicit external extractors keep their own `packages/extractor/src` entry points.
 - `apps/noclip/format` defines the shared scene protocol. The viewer exposes its browser host
   and CPU-only offline imports separately. The World build receipt binds the actual rendering
   code, shaders, assets and locked dependencies to the delivery and output hashes.
