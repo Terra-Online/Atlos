@@ -124,6 +124,7 @@ export function score(report: Series, library?: Library, epsilon = 0.1) {
     epsilon,
     settings: report.settings,
     variant: report.solver,
+    indexId: report.indexId,
     curve: cuts.map((ms) => summarize(rows, library, ms, epsilon)),
     groups: Object.fromEntries(
       [...groups].map(([name, items]) => [name, summarize(items, library, budget, epsilon)]),
@@ -166,9 +167,22 @@ export function score(report: Series, library?: Library, epsilon = 0.1) {
   };
 }
 
+// A participant can publish before replay fails. Its terminal status
+// alone cannot tell whether the measurement can be used.
+export function failed(
+  summary: Pick<ReturnType<typeof score>, 'terminal' | 'rulings' | 'controls'>,
+) {
+  return Boolean(
+    summary.terminal.error ||
+    summary.terminal['preparation-failed'] ||
+    Object.keys(summary.rulings).some((key) => key.startsWith('error/')) ||
+    summary.controls.some((c) => c.status === 'false-accept'),
+  );
+}
+
 export function compare(a: Series, b: Series, library?: Library) {
-  validate(a, library);
-  validate(b, library);
+  if (failed(score(a, library)) || failed(score(b, library)))
+    throw new Error('Cannot compare failed experiments');
   if (
     digest(a.settings) !== digest(b.settings) ||
     a.frozen !== b.frozen ||

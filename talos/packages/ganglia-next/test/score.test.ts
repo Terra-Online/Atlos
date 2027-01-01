@@ -5,7 +5,7 @@ import { type Series, type TrialRow } from '#@/bench/experiment.ts';
 import { digest } from '#@/bench/io.ts';
 import { adjudicate, checked } from '#@/bench/judge.ts';
 import { freeze, revalidate, stratify } from '#@/bench/reference.ts';
-import { score, compare } from '#@/bench/score.ts';
+import { score, compare, failed } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { trial } from '#@/scripts/summary.ts';
 import { prepareMotion } from '#@/src/kernel/native.ts';
@@ -180,6 +180,19 @@ test('deadlines use all requests and a fixed reference denominator, including mi
   assert.throws(() => compare(report, other, library), /Incompatible/);
   assert.throws(() => compare(report, report, stronger.library), /Incompatible/);
   assert.throws(() => score({ ...report, rows: report.rows.slice(0, -1) }), /Incomplete/);
+});
+
+test('an adjudication error invalidates a study even with a valid delivery', async () => {
+  const { library } = await references();
+  const report = await series(library.id);
+  assert.equal(failed(score(report, library)), false);
+  const first = report.rows[0];
+  assert.ok('deliveries' in first && first.best);
+  const clean = structuredClone(report);
+  first.deliveries.push({ ms: 999, status: 'error', index: 0, reason: 'unstable-hit' });
+  assert.equal(failed(score(report, library)), true);
+  assert.throws(() => compare(report, clean, library), /failed experiments/);
+  assert.throws(() => compare(clean, report, library), /failed experiments/);
 });
 
 test('a scarce reference budget alternates strata without repeating overlapping tasks', () => {

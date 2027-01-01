@@ -15,7 +15,18 @@ import type { Task, Workload } from '#@/bench/tasks/types.ts';
 import { type MapOptions, openWorld } from '#@/src/data/world.ts';
 import { nativeLibrary } from '#@/src/kernel/binary.ts';
 import type { Plan, Rules } from '#@/src/kernel/types.ts';
-import { sceneInputs, type Inputs } from '#@/src/runtime.ts';
+import { pinIndex, sceneInputs, type Inputs } from '#@/src/runtime.ts';
+
+const indexed = import.meta.resolve('#@/src/indexed/index.ts');
+const local = import.meta.resolve('#@/src/local/index.ts');
+
+// Follow workspace links once. A later worker loads the registered target
+// even if a participant was specified through a dependency symlink.
+function identify(p: Participant): Participant {
+  const module = import.meta.resolve(p.module);
+  const native = module === indexed || module === local ? nativeLibrary().sha256 : undefined;
+  return { ...p, module, native };
+}
 
 export type Environment = Awaited<ReturnType<typeof environment>>;
 export async function experimentInputs(options: Inputs, rules: Rules) {
@@ -97,10 +108,19 @@ export async function environment(
     throw e;
   }
 }
+// A directory can gain optional indexes between loads. Freeze the resources
+// per entrant, outside the settings shared by competing solvers.
+export async function pin(participant: Participant): Promise<Participant> {
+  if (participant.config.indexId !== undefined) return participant;
+  const p = identify(participant);
+  if (p.module !== indexed) return p;
+  return { ...p, config: await pinIndex(p.config) };
+}
+
 export async function build(participant: Participant, timeoutMs: number) {
   const path = participant.config.directory;
   await mkdir(path, { recursive: true });
-  const builder = await start(participant, 'build', timeoutMs);
+  const builder = await start(identify(participant), 'build', timeoutMs);
   try {
     return { ...builder.startup, bytes: await bytes(path) };
   } finally {
@@ -158,6 +178,22 @@ export function settingsFor(
     },
   };
 }
+export function sameRun(
+  report: Pick<Series, 'revision' | 'solver' | 'indexId' | 'options' | 'settings'>,
+  env: Environment,
+  participant: Participant,
+  experiment: Experiment,
+  tasks: Task[],
+  warmup?: Task,
+) {
+  return (
+    report.revision === env.revision &&
+    report.solver === participant.module &&
+    report.indexId === participant.config.indexId &&
+    digest(report.options ?? {}) === digest(participant.config.options ?? {}) &&
+    digest(report.settings) === digest(settingsFor(env, participant, experiment, tasks, warmup))
+  );
+}
 export async function run(
   env: Environment,
   participant: Participant,
@@ -201,6 +237,7 @@ export async function run(
       else {
         if (!preparationError && (!worker || worker.closed)) {
           try {
+            participant = await pin(participant);
             worker = await start(participant);
             loads.push(worker.startup);
             if (opts.warmup) await worker.query(opts.warmup, budgetMs);
@@ -237,6 +274,7 @@ export async function run(
     preparation: env.preparation,
     unsupported: env.world.unsupported,
     solver: participant.module,
+    ...(participant.config.indexId && { indexId: participant.config.indexId }),
     options: participant.config.options,
     loads,
     rows,

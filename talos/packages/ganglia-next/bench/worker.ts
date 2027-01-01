@@ -1,6 +1,7 @@
 import { MissingBlock } from '@opendfieldmap/ganglia-data/loader';
 
 import { usage, message, type Command, type Event } from '#@/bench/ipc.ts';
+import { nativeLibrary } from '#@/src/kernel/binary.ts';
 import type { Solver, Adapter } from '#@/src/solver.ts';
 
 // This process receives one current query at a time. It has no access through
@@ -25,6 +26,10 @@ async function handle(cmd: Command) {
     return;
   }
   if (cmd.type !== 'query') {
+    // A cold restart can follow an in-place rebuild of the native image.
+    // Load it once in this process and verify before accepting any query.
+    if (cmd.native && cmd.native !== nativeLibrary().sha256)
+      throw new Error('Native solver implementation changed since registration');
     const adapter: Adapter = (await import(cmd.module)).default;
     if (cmd.type === 'build') await adapter.build?.(cmd.config);
     else solver = await adapter.load(cmd.config);

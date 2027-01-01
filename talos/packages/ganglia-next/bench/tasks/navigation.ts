@@ -2,14 +2,22 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { createCollisionWorld } from '@opendfieldmap/ganglia-data/model/collision';
 import { createCoverage, physicalTileSpan } from '@opendfieldmap/ganglia-data/model/coverage';
-import { createWallChecker } from '@opendfieldmap/ganglia-data/model/walls';
 import { sha256, tileKey, type Bounds, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import type { World } from '#@/src/data/world.ts';
-import type { RouteQuery } from '#@/src/kernel/types.ts';
-import type { Vec3 } from '#@/src/kernel/types.ts';
+import { prepareMotion } from '#@/src/kernel/native.ts';
+import type { RouteQuery, Vec3 } from '#@/src/kernel/types.ts';
 
-type Loader = World['loader'];
+type Scene = Pick<World, 'tiles' | 'withWindow' | 'scene' | 'source'> & {
+  settings: Pick<World['settings'], 'profile' | 'maxSlope' | 'cellHeight'>;
+};
+
+export const navigationSeed = 'navigation';
+
+function navigation(from: Vec3, to: Vec3): RouteQuery {
+  return { starts: [{ id: 'player', position: from, state: 'available', cost: 0 }], goal: to };
+}
+
 type Endpoint = { position: Vec3; terrain: 'flat' | 'slope' };
 type Terrain = Endpoint['terrain'] | 'mixed' | 'layered' | 'unknown';
 
@@ -34,8 +42,8 @@ export function stratum(from: Vec3, to: Vec3, terrain: Terrain) {
   } as const;
 }
 
-async function endpoints(loader: Loader, tile: Tile) {
-  const { profile, maxSlope, cellHeight } = loader.manifest.settings;
+async function endpoints(scene: Scene, tile: Tile) {
+  const { profile, maxSlope, cellHeight } = scene.settings;
   const { x, z } = tile;
   const bounds: Bounds = {
     min: [x * physicalTileSpan, z * physicalTileSpan],
@@ -46,13 +54,12 @@ async function endpoints(loader: Loader, tile: Tile) {
     { bounds, tiles: [tile], tileSpan: physicalTileSpan },
     profile.radius,
   );
-  return loader.withWindow(window, undefined, ({ ground, collision }) => {
+  return scene.withWindow(window, (input) => {
+    const { ground, collision } = input;
     if (!ground.surfaces.length) return [];
     const world = createCollisionWorld(collision, { bounds });
-    const blocked = createWallChecker(collision.walls, profile);
+    const motion = prepareMotion(input);
     // Probe the lowest and highest clear contacts to include layered terrain.
-    // The pack has no movement policy for createPhysicalWorld, so check static
-    // support and clearance directly with the same collision and wall queries.
     const candidates = ground.surfaces
       .map(({ vertices }) => {
         const p: Vec3 = [0, 0, 0];
@@ -73,9 +80,18 @@ async function endpoints(loader: Loader, tile: Tile) {
         });
         if (!hit) continue;
         const position: Vec3 = [p[0], hit.position[1] + 0.005, p[2]];
-        if (blocked(position, position) || world.sweepCapsule(position, position, profile))
-          continue;
         if (contacts.some((c) => isDeepStrictEqual(c.position, position))) continue;
+        // Static triangles only nominate a point. A zero-action replay
+        // checks both endpoint roles with the scenario walls and devices,
+        // without asking a solver whether a pair is connected.
+        const [standing] = motion.execute([
+          {
+            query: navigation(position, position),
+            plan: { start: 'player', actions: [] },
+          },
+        ]);
+        if (standing.status === 'error') throw Error(standing.reason);
+        if (standing.status !== 'valid') continue;
         contacts.push({
           position,
           terrain: hit.normal[1] < Math.cos(Math.PI / 36) ? 'slope' : 'flat',
@@ -87,12 +103,9 @@ async function endpoints(loader: Loader, tile: Tile) {
   });
 }
 
-async function sample(loader: Loader, seed: string) {
-  const tiles = Object.keys(loader.manifest.tiles)
-    .map((key) => {
-      const [x, z] = key.split(',').map(Number);
-      return { tile: { x, z }, rank: sha256(Buffer.from(seed + '/' + key)) };
-    })
+async function sample(scene: Scene, seed: string) {
+  const tiles = scene.tiles
+    .map((tile) => ({ tile, rank: sha256(Buffer.from(seed + '/' + tileKey(tile))) }))
     .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
   const regions = new Set<string>();
   const points: Endpoint[] = [];
@@ -100,22 +113,21 @@ async function sample(loader: Loader, seed: string) {
   for (const { tile } of tiles.slice(0, 32)) {
     const key = region([tile.x * physicalTileSpan, 0, tile.z * physicalTileSpan]);
     if (regions.has(key)) continue;
-    const contacts = await endpoints(loader, tile);
+    const contacts = await endpoints(scene, tile);
     if (!contacts.length) continue;
     points.push(...contacts);
     regions.add(key);
     if (regions.size === 4) break;
   }
-  if (points.length < 2)
-    throw new Error(`Insufficient legal endpoints in ${loader.manifest.scene}`);
+  if (points.length < 2) throw new Error(`Insufficient legal endpoints in ${scene.scene}`);
   return points;
 }
 
-export async function buildNavigation(world: World, seed = 'navigation') {
+export async function buildNavigation(world: Scene, seed = navigationSeed) {
   const cases: { id: string; query: RouteQuery }[] = [];
   const strata: Record<string, ReturnType<typeof stratum>> = {};
-  const { source, scene, loader } = world;
-  const points = await sample(loader, seed + '/' + scene);
+  const { source, scene } = world;
+  const points = await sample(world, seed + '/' + scene);
   const selected = new Set<string>();
   for (const [i, a] of points.entries()) {
     for (const b of points.slice(i + 1)) {
@@ -132,10 +144,7 @@ export async function buildNavigation(world: World, seed = 'navigation') {
         const id = `${scene}-open-${pair}-${direction}`;
         cases.push({
           id,
-          query: {
-            starts: [{ id: 'player', position: from.position, state: 'available', cost: 0 }],
-            goal: to.position,
-          },
+          query: navigation(from.position, to.position),
         });
         strata[id] = stratum(from.position, to.position, terrain);
       }

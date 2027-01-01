@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -31,19 +31,23 @@ export interface Library {
   NativeMotion: new (...args: [...NativeInput, Devices?]) => NativeMotion;
 }
 
-// A running process keeps its loaded image even when another build replaces
-// the file. Bind its digest once, alongside loading that same native module.
-const loaded = new Map<string, { library: Library; sha256: string }>();
+// A build replaces the native image by rename. A process keeps the
+// module it loaded even after the path points to another build.
+let loaded: { library: Library; sha256: string } | Error | undefined;
 export function nativeLibrary() {
-  const path = libraryPath;
-  let entry = loaded.get(path);
-  if (!entry) {
-    const sha256 = createHash('sha256').update(readFileSync(path)).digest('hex');
-    const library = createRequire(import.meta.url)(path) as Library;
-    entry = { library, sha256 };
-    loaded.set(path, entry);
-  }
-  return entry;
+  if (loaded instanceof Error) throw loaded;
+  if (loaded) return loaded;
+  const before = statSync(libraryPath, { bigint: true });
+  const sha256 = createHash('sha256').update(readFileSync(libraryPath)).digest('hex');
+  const library = createRequire(import.meta.url)(libraryPath) as Library;
+  // require has now cached the handle. If the path changed or disappeared,
+  // a retry in this process could pair that handle with a different digest.
+  loaded = new Error('Native solver implementation changed during load. Restart this process.');
+  const after = statSync(libraryPath, { bigint: true });
+  if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs)
+    throw loaded;
+  loaded = { library, sha256 };
+  return loaded;
 }
 
 export function surfaceBuffers(surfaces: PhysicalInput['ground']['surfaces']) {

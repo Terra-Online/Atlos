@@ -4,10 +4,12 @@ import type { compare, score } from '#@/bench/score.ts';
 import type { Task } from '#@/bench/tasks/types.ts';
 import { counts, ms, seconds, percent, table } from '#@/scripts/terminal.ts';
 
-type Summary = Pick<ReturnType<typeof score>, 'curve' | 'controls'> & {
+type Summary = Pick<ReturnType<typeof score>, 'curve' | 'controls' | 'rulings' | 'late'> & {
+  seed: string;
   requests: number;
   dispatched: number;
   errors: number;
+  examples: { id: string; reason: string }[];
   unsupported: number;
   unavailable: number;
   valid: number;
@@ -39,7 +41,7 @@ export function trial(row: TrialRow) {
 
 export function measurement(s: Summary, report?: Series) {
   const final = s.curve.at(-1)!;
-  const lines = [`Budget         ${ms(final.ms)} per request`];
+  const lines = [`Budget         ${ms(final.ms)} per request   Seed ${s.seed}`];
   if (report?.rows.length === 1) lines.push(trial(report.rows[0]));
   else {
     lines.push(
@@ -56,13 +58,10 @@ export function measurement(s: Summary, report?: Series) {
         ]),
       ),
     );
-    if (report) {
-      const errors = report.rows.filter(
-        (t) => t.status === 'error' || t.status === 'preparation-failed',
-      );
-      for (const t of errors.slice(0, 3)) lines.push(`${t.id}   ${t.reason ?? t.status}`);
-    }
   }
+  for (const t of s.examples) lines.push(`${t.id}   ${t.reason}`);
+  if (s.late || Object.keys(s.rulings).some((k) => k !== 'valid'))
+    lines.push(`Replays   ${counts(s.rulings)}   Late ${s.late}`);
   if (final.covered)
     lines.push(
       `Reference coverage   ${final.covered}/${final.total}   Within 10%   ${final.qualified}/${final.covered}`,
@@ -94,10 +93,14 @@ export function measurement(s: Summary, report?: Series) {
   return lines.join('\n');
 }
 
-export function inventory(report: { tasks: Pick<Task, 'id' | 'group'>[]; unavailable: unknown[] }) {
+export function inventory(report: {
+  seed: string;
+  tasks: Pick<Task, 'id' | 'group'>[];
+  unavailable: unknown[];
+}) {
   const { tasks, unavailable } = report;
   const lines = [
-    `Requests   ${tasks.length}   Available   ${tasks.length - unavailable.length}   Unavailable   ${unavailable.length}`,
+    `Requests   ${tasks.length}   Available   ${tasks.length - unavailable.length}   Unavailable   ${unavailable.length}   Seed ${report.seed}`,
   ];
   for (const field of ['band', 'airborne', 'distance', 'terrain', 'sample']) {
     if (!tasks.every((t) => Object.hasOwn(t.group, field))) continue;
