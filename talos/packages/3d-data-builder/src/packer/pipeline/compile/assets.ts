@@ -1220,7 +1220,7 @@ const finishTextures = async (
  * back the rest of the window; a wide window keeps the workers busy meanwhile. results are small (the blobs
  * are on disk), so the width costs little memory
  */
-const CONVERSIONS_IN_FLIGHT = 64;
+const CONVERSIONS_IN_FLIGHT = 256;
 
 /** commits a blob a worker wrote, counting its bytes when it's new */
 const commit = (store: BlobStore, meta: BlobMeta, options: BlobPlacement, tally: BlobTally): number => {
