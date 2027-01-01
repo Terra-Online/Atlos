@@ -10,7 +10,11 @@ import {
   objectField,
   stringField,
 } from '3d-data-builder/formats/unity/values';
-import { collisionGeometry, type CollisionInputs } from '3d-data-builder/game/collision-ground';
+import {
+  collisionGeometry,
+  type CollisionInputs,
+  type EmittedActors,
+} from '3d-data-builder/game/collision-ground';
 import { collectCollisionInputs, collisionChunkFiles } from '3d-data-builder/game/collision-inputs';
 import { collectInkRoadCollision } from '3d-data-builder/game/dynamic/ink-road-collision';
 import { bindScene, defaultSceneStates } from '3d-data-builder/game/state/scene-conditions';
@@ -217,6 +221,7 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
   // Whole-scene batches advance in Z. Keep only the current strip, including
   // its halo, so neighboring windows share decoded cells without a disk cache.
   const strip = new Map<string, CollisionInputs>();
+  const emitted: EmittedActors = new WeakMap();
   const read = async (
     { bounds, cellSize, minCell, maxCell }: ReturnType<typeof selectWindow>,
     wholeTiles: boolean,
@@ -266,6 +271,7 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
       : null;
     if (inkRoad) inputs.push(inkRoad);
     const geometry = collisionGeometry(inputs, {
+      batch: wholeTiles ? { emitted, bounds: supportBounds } : undefined,
       walkableLayers: numberField(objectField(settings, '_walkableLayers'), 'm_Bits'),
     });
     if (inkRoad)

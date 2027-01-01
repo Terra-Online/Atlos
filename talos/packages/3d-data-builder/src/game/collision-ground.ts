@@ -48,6 +48,9 @@ type ShapeRecord = CollisionRecord & {
 	layer: number;
 };
 
+/** First-seen bounds of immutable actors in a single, ordered scene export. */
+export type EmittedActors = WeakMap<Actor, ShapeRecord['bounds'][]>;
+
 /**
  * @param geometry collisionGeometry output or collision triangles with optional classified ranges
  * @returns copied indices with non-walkable upward faces reversed, preserving double-sided body collision
@@ -279,13 +282,16 @@ const approximationPadding = 0.001;
  * caller.
  *
  * @param inputs decoded cell/global collision exports for one scene, build and selection
- * @param options optional verified player walkable-layer mask; absent classification stays unknown
+ * @param options optional walkable mask and the cumulative coverage of a scene writer
  * @returns world-space collision triangles, shape records, unknown exclusion volumes and unresolved coverage
  * @throws for mismatched inputs, conflicting duplicate placements or malformed geometry
  */
 export const collisionGeometry = (
 	inputs: readonly CollisionInputs[],
-	options: { walkableLayers?: number } = {},
+	options: {
+		walkableLayers?: number;
+		batch?: { emitted: EmittedActors; bounds: number[] };
+	} = {},
 ) => {
 	if (!inputs.length) {
 		throw new Error('collision inputs are empty');
@@ -415,7 +421,19 @@ export const collisionGeometry = (
 		records.push({ ...record, first: firstTriangle, count: mesh.triangles.length, bounds });
 		return bounds;
 	};
+	const { batch } = options;
 	for (const actor of actors.values()) {
+		// A scene writer needs every shape on first sight, including those owned
+		// by a distant cell. Later batches need only actors touching their pad.
+		// Test after checking duplicate definitions, even for off-window actors.
+		const emitted = batch?.emitted.get(actor);
+		if (batch && emitted) {
+			const [left, near, right, far] = batch.bounds;
+			if (!emitted.some(({ min, max }) => min[0] <= right && max[0] >= left && min[2] <= far && max[2] >= near)) {
+				continue;
+			}
+		}
+		const start = records.length;
 		const collider = actor.collider;
 		if (
 			!Number.isInteger(collider.layer) ||
@@ -579,6 +597,9 @@ export const collisionGeometry = (
 				layer: collider.layer,
 				walkable,
 			});
+		}
+		if (batch && !emitted) {
+			batch.emitted.set(actor, records.slice(start).map(({ bounds }) => bounds));
 		}
 		if (collider.complex) {
 			unresolved.push({
