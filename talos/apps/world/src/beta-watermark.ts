@@ -60,11 +60,14 @@ export function createBetaWatermark(bar: HTMLElement | null) {
     } | undefined;
     let barWidth = 0;
     let barHeight = 0;
-    const resize = new ResizeObserver(() => {
-        barWidth = bar?.offsetWidth ?? 0;
-        barHeight = bar?.offsetHeight ?? 0;
+    const resize = new ResizeObserver(([entry]) => {
+        // Reading offsets during delivery can force a second layout in WebKit.
+        // Keep the bar's padding and border in the watermark clearance.
+        const box = entry.borderBoxSize[0];
+        barWidth = Math.round(box.inlineSize);
+        barHeight = Math.round(box.blockSize);
     });
-    if (bar) resize.observe(bar);
+    if (bar) resize.observe(bar, { box: 'border-box' });
 
     return {
         encode(
