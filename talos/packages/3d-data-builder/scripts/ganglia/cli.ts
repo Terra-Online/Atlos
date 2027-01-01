@@ -13,7 +13,8 @@ import { formatClean, formatStatus, size, status } from './status.ts';
 const usage = `pnpm --filter 3d-data-builder ganglia:client [add VERSION --config FILE]
 pnpm --filter 3d-data-builder ganglia:client versions --links LAUNCHER_RESPONSE
 pnpm --filter 3d-data-builder ganglia:client install VERSION --config FILE --links LAUNCHER_RESPONSE --sha256 DIGEST --file-list FILE
-pnpm --filter 3d-data-builder ganglia:prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--refresh] [--pin] [--progression completed|fully-enabled]
+pnpm --filter 3d-data-builder ganglia:prepare-world --game BUILD --scene MAP [--jobs N] [--dry-run | --deep] [--refresh] [--pin] [--progression completed|fully-enabled]
+  --jobs N    limit parallel ground tile builds (1 to 32, automatic by default)
   --refresh   select the current build recipe, reusing matching stages
 pnpm --filter 3d-data-builder ganglia:status
 pnpm --filter 3d-data-builder ganglia:clean [--dry-run | --apply] [--key KEY]
@@ -33,6 +34,7 @@ const {
     game: { type: 'string' },
     key: { type: 'string' },
     scene: { type: 'string' },
+    jobs: { type: 'string' },
     progression: { type: 'string' },
     'dry-run': { type: 'boolean' },
     apply: { type: 'boolean' },
@@ -68,6 +70,7 @@ async function main() {
     const request = {
       game: v.game,
       scene: v.scene,
+      jobs: v.jobs === undefined ? undefined : Number(v.jobs),
       pin: v.pin,
       deep: v.deep,
       refresh: v.refresh,

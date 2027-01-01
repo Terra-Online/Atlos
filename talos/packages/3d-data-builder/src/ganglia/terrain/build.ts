@@ -488,15 +488,9 @@ export function assembleGroundTiles(
   );
 }
 
-/** Offline padded builds on one world-space voxel grid. Core clipping removes
- * artificial clearance erosion at tile boundaries. Only overlapping edges on
- * neighboring core boundaries receive directed, step-limited seam transfers.
- * Complete collision geometry and the same state/profile must cover every pad.
- */
-export async function buildGroundTiles(
-  geometry: CollisionGeometry,
-  options: TileBuildOptions,
-): Promise<TileBuildResult> {
+// A patch is independent once it contains all triangles touching its pad,
+// including boundary-only contacts, in their original order.
+export function groundPatches(geometry: CollisionGeometry, options: TileBuildOptions): Patch[] {
   validateGeometry(geometry, true);
   validateOptions(options);
   validateBounds(options.bounds);
@@ -554,12 +548,12 @@ export async function buildGroundTiles(
       min: [x * size - padding, z * size - padding],
       max: [(x + 1) * size + padding, (z + 1) * size + padding],
     };
-    const triangles: number[][] = [];
+    const vertices: number[] = [];
     return {
       x,
       z,
       padded,
-      triangles,
+      vertices,
       min: [padded.min[0], 0, padded.min[1]],
       max: [padded.max[0], 0, padded.max[1]],
     };
@@ -589,9 +583,8 @@ export async function buildGroundTiles(
       far < extent.min[1]
     )
       continue;
-    let vertices: number[] | undefined;
     for (const tile of queryTiles({ min: [left, 0, near], max: [right, 0, far] })) {
-      vertices ??= [
+      tile.vertices.push(
         positions[a],
         positions[a + 1],
         positions[a + 2],
@@ -601,58 +594,88 @@ export async function buildGroundTiles(
         positions[c],
         positions[c + 1],
         positions[c + 2],
-      ];
-      tile.triangles.push(vertices);
+      );
     }
   }
-  const tiles: Tile[] = [];
-  for (const { x, z, padded, triangles } of patches) {
-    const started = performance.now();
-    let cached = false;
-    const core = tileCore(bounds, size, x, z);
-    const vertices: number[] = [];
-    for (const triangle of triangles) vertices.push(...triangle);
-    triangles.length = 0;
-    const tile: Tile = { x, z, bounds: core, surfaces: [] };
-    if (vertices.length) {
-      let built;
-      try {
-        const geometry = {
-          positions: vertices,
-          indices: Array.from({ length: vertices.length / 3 }, (_, index) => index),
-        };
-        const settings = {
-          profile: options.profile,
-          maxSlope: options.maxSlope,
-          stepUp: options.stepUp,
-          stepDown: options.stepDown,
-          cellSize: options.cellSize,
-          cellHeight: options.cellHeight,
-          bounds: padded,
-        };
-        built = await options.cache?.load(geometry, settings);
-        cached = built !== null && built !== undefined;
-        if (!cached) {
-          built = await buildGroundSurfaces(geometry, settings);
-          await options.cache?.save(geometry, settings, built);
-        }
-      } catch (cause) {
-        throw new Error(
-          `Ground tile (${x}, ${z}) build failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-          { cause },
-        );
+  return patches.map(({ x, z, padded, vertices }) => ({
+    x,
+    z,
+    core: tileCore(bounds, size, x, z),
+    vertices,
+    settings: {
+      profile: options.profile,
+      maxSlope: options.maxSlope,
+      stepUp: options.stepUp,
+      stepDown: options.stepDown,
+      cellSize: options.cellSize,
+      cellHeight: options.cellHeight,
+      bounds: padded,
+    },
+  }));
+}
+
+export interface Patch {
+  x: number;
+  z: number;
+  core: Rect;
+  settings: BuildOptions;
+  vertices: number[] | Float64Array;
+}
+
+export async function bakePatch(
+  { x, z, core, vertices, settings }: Patch,
+  cache?: TileBuildOptions['cache'],
+) {
+  let cached = false;
+  const tile: Tile = { x, z, bounds: core, surfaces: [] };
+  if (vertices.length) {
+    let built;
+    try {
+      const geometry = {
+        positions: vertices,
+        indices: Array.from({ length: vertices.length / 3 }, (_, index) => index),
+      };
+      built = await cache?.load(geometry, settings);
+      cached = built !== null && built !== undefined;
+      if (!cached) {
+        built = await buildGroundSurfaces(geometry, settings);
+        await cache?.save(geometry, settings, built);
       }
-      for (const surface of built!) {
-        const clipped = clipSurface(surface.vertices, core);
-        if (clipped) tile.surfaces.push({ id: `${x},${z}/${surface.id}`, vertices: clipped });
-      }
+    } catch (cause) {
+      throw new Error(
+        `Ground tile (${x}, ${z}) build failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause },
+      );
     }
+    for (const surface of built!) {
+      const clipped = clipSurface(surface.vertices, core);
+      if (clipped) tile.surfaces.push({ id: `${x},${z}/${surface.id}`, vertices: clipped });
+    }
+  }
+  return { tile, cached };
+}
+
+/** Offline padded builds on one world-space voxel grid. Core clipping removes
+ * artificial clearance erosion at tile boundaries. Only overlapping edges on
+ * neighboring core boundaries receive directed, step-limited seam transfers.
+ * Complete collision geometry and the same state/profile must cover every pad.
+ */
+export async function buildGroundTiles(
+  geometry: CollisionGeometry,
+  options: TileBuildOptions,
+): Promise<TileBuildResult> {
+  const patches = groundPatches(geometry, options);
+  const tiles: Tile[] = [];
+  for (const patch of patches) {
+    const started = performance.now();
+    const { tile, cached } = await bakePatch(patch, options.cache);
+    const { x, z } = tile;
     tiles.push(tile);
     options.onTile?.({
       x,
       z,
       completed: tiles.length,
-      total: coordinates.length,
+      total: patches.length,
       surfaces: tile.surfaces.length,
       cached,
       elapsedMs: performance.now() - started,

@@ -153,7 +153,7 @@ test('prepare from a minimal extractor and open the snapshot offline', async (t)
   const input = await cold(t);
   input.producer.compatibility = 'pc164-v1';
   const built: string[] = [];
-  const request = { ...input, onBuild: (name: string) => built.push(name) };
+  const request = { ...input, jobs: 2, onBuild: (name: string) => built.push(name) };
   assert.deepEqual(
     (await preview(request)).stages.map((s) => s.hit),
     [false, false],
@@ -165,6 +165,7 @@ test('prepare from a minimal extractor and open the snapshot offline', async (t)
   assert.deepEqual(built.sort(), ['catalog', 'physics']);
   const cached = await prepare({
     ...request,
+    jobs: 1,
     refresh: true,
     producer: {
       ...input.producer,

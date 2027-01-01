@@ -69,7 +69,7 @@ export interface Producer {
     interactions(): Promise<unknown>;
     /** Read both outputs in one pass when the producer supports it. */
     catalog?(): Promise<{ travel: unknown; interactions: unknown }>;
-    physics(dir: string): Promise<void>;
+    physics(dir: string, jobs?: number): Promise<void>;
     check(): Promise<void>;
   }>;
 }
@@ -132,11 +132,12 @@ export const game: Producer = {
       async catalog() {
         return withContext(client.config, async (ctx) => (await claim(ctx, 'catalog')).catalog!);
       },
-      async physics(dir) {
+      async physics(dir, jobs) {
         return extractPhysics(
           client,
           scene,
           dir,
+          jobs,
           async (ctx) => (await claim(ctx, 'physics')).physics!,
         );
       },
@@ -197,6 +198,7 @@ async function extractPhysics(
   client: Client,
   scene: Scene,
   dir: string,
+  jobs: number | undefined,
   readPhysics: (ctx: Context) => Promise<{ walls: Walls; devices: Devices }>,
 ) {
   const { readMovement } = await import('../game/movement-settings.ts');
@@ -230,7 +232,7 @@ async function extractPhysics(
     let batches = 0;
     await writePhysicalScene(
       ctx,
-      { movement, scene, bounds, output: pack, catalog: devices },
+      { movement, scene, bounds, output: pack, catalog: devices, jobs },
       async () => {
         await checkSpace(dir, GiB);
         if (++batches % 40 === 0) console.error(scene, 'physical batches', batches);

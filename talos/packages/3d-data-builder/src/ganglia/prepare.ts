@@ -81,6 +81,7 @@ export interface Request {
   scene: string;
   root?: string;
   deep?: boolean;
+  jobs?: number;
   pin?: boolean;
   refresh?: boolean;
   progression?: 'completed' | 'fully-enabled';
@@ -165,7 +166,7 @@ function graph(client: Client, root: string, scene: Scene, request: Request) {
     provenance: ({ reader }) => reader.provenance ?? {},
     async run({ reader }, dir) {
       request.onBuild?.('physics');
-      await reader.physics(dir);
+      await reader.physics(dir, request.jobs);
       await verifyBlocks(dir);
       await validateFacts(dir, scene);
       await reader.check();
@@ -216,6 +217,7 @@ function compatible(kind: Kind, inputs: Record<string, unknown>) {
 
 async function resolve(request: Request, session: Session) {
   const root = request.root ?? home();
+  if (request.jobs !== undefined) z.int().min(1).max(32).parse(request.jobs);
   const scene = z.enum(['map01', 'map02']).parse(request.scene);
   const client = await registered(root, request.game);
   const producer = request.producer ?? game;
