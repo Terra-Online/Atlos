@@ -9,6 +9,7 @@ import { groundPatches, type Patch } from '../ganglia/terrain/build.ts';
 import { defaultJobs, orderedWorkers } from '../workers.ts';
 import { roundExclusions } from './game/round-exclusions.ts';
 import { openGround } from './ground.ts';
+import { compileTerrain } from './native.ts';
 import type { Result } from './tile-worker.ts';
 import { selectWindow, type SupportCatalog } from './window.ts';
 
@@ -86,6 +87,7 @@ export async function writePhysicalScene(
     };
     // The pack reader builds portals for its requested window. The file only
     // needs independent, clipped tiles, in the same order as the serial bake.
+    const native = await compileTerrain(staging);
     const size = jobs ?? defaultJobs(12, 1);
     let completed = 0;
     await writeSceneBlocks(bundle, header, async (appendCollision, appendTile) => {
@@ -121,6 +123,7 @@ export async function writePhysicalScene(
             }
           }
         },
+        native,
       );
     });
     await rename(bundle, output);
