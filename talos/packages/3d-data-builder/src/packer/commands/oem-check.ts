@@ -9,12 +9,13 @@ import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigat
 import {
 	companionStates,
 	pointPicks,
-	pointValues,
 	isCatalog,
 	isCompanion,
 	validFocus,
 } from '@endfield/noclip-format/oem';
 import type { StatesInfo } from '@endfield/noclip-format/states';
+import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
+import { indexedCondition } from '../game/oem-presets.ts';
 import { viewState } from './oem-release.ts';
 
 
@@ -108,6 +109,7 @@ export async function checkRelease(root: string) {
 			throw new Error(`invalid companion: ${path}`);
 		}
 		const states = new Map<string, StatesInfo>();
+		const completed = new Map<string, ReturnType<typeof openTraversalPicksByIndex>>();
 		for (const point of partition.points) {
 			if (seen.has(point.id) || point.subregion !== subregion || catalog.pointIndex[point.id] !== subregion) {
 				throw new Error(`point index mismatch: ${point.id}`);
@@ -135,7 +137,10 @@ export async function checkRelease(root: string) {
 				if (blobs && point.view.focus && !validFocus(point.view.focus, blobs)) {
 					throw new Error(`invalid first-view members: ${point.id}`);
 				}
-				const { picks, shown } = viewState(merged, point);
+				const traversal = completed.getOrInsertComputed(point.scene, () =>
+					openTraversalPicksByIndex(merged.controls),
+				);
+				const { picks, shown } = viewState(merged, point, traversal);
 				// oxlint-disable-next-line no-await-in-loop -- validate each point against the exact selected profile
 				const key = await pointViewKey(
 					cores.get(point.scene)!.generation,
@@ -165,17 +170,12 @@ export async function checkRelease(root: string) {
 				views++;
 				fallbackViews += Number(!point.view.clear);
 			}
+			const condition = indexedCondition(merged, point.condition);
 			for (const preset of point.presets) {
 				presets++;
 				if (
-					point.condition &&
-					conditionVisible(
-						point.condition,
-						pointValues(
-							merged.controls,
-							resolveSceneValues(merged, pointPicks(merged.controls, preset.picks)),
-						),
-					) !== preset.satisfies
+					condition &&
+					conditionVisible(condition, resolveSceneValues(merged, pointPicks(merged.controls, preset.picks))) !== preset.satisfies
 				) {
 					throw new Error(`invalid preset: ${point.id}/${preset.id}`);
 				}
