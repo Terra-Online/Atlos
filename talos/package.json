@@ -39,7 +39,6 @@
     "defaults"
   ],
   "dependencies": {
-    "3d-data-builder": "workspace:*",
     "@lexical/link": "^0.51.0",
     "@lexical/react": "^0.51.0",
     "@orama/orama": "^3.1.18",
@@ -73,6 +72,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "3d-data-builder": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
     "@endfield/noclip-packer": "workspace:*",
     "@mary-ext/czar": "0.1.2",

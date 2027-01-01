@@ -25,7 +25,7 @@ const CONVERTER_ENTRIES: Record<ConvertJob['kind'], URL> = {
 	texture: new URL('../compile/convert-texture.ts', import.meta.url),
 };
 
-const REPO_ROOT = new URL('../../../../../', import.meta.url);
+const WORKSPACE_ROOT = new URL('../../../../../../', import.meta.url);
 
 /** value imports and re-exports (`import … from '…'`, `import '…'`, `export … from '…'`), not type-only ones */
 const IMPORT_SPECIFIER = /^(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?'([^']+)'/gm;
@@ -620,7 +620,7 @@ const moduleFingerprint = async (entry: URL): Promise<string> => {
 	await visit(entry);
 
 	const hash = createHash('sha256');
-	const base = fileURLToPath(REPO_ROOT);
+	const base = fileURLToPath(WORKSPACE_ROOT);
 	// oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh copy
 	for (const path of [...sources.keys()].sort()) {
 		hash.update(`${relative(base, path)}\0`).update(sources.get(path)!);

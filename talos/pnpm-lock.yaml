@@ -21,9 +21,6 @@ patchedDependencies:
 importers:
   .:
     dependencies:
-      3d-data-builder:
-        specifier: workspace:*
-        version: link:packages/3d-data-builder
       '@lexical/link':
         specifier: ^0.51.0
         version: 0.51.0(typescript@5.8.3)
@@ -118,6 +115,9 @@ importers:
         specifier: ^5.0.3
         version: 5.0.3(@types/react@19.0.10)(react@19.0.0)
     devDependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:packages/3d-data-builder
       '@aws-sdk/client-s3':
         specifier: ^3.958.0
         version: 3.958.0
@@ -551,9 +551,6 @@ importers:
       3d-data-builder:
         specifier: workspace:*
         version: link:../3d-data-builder
-      '@recast-navigation/core':
-        specifier: 0.44.0
-        version: 0.44.0
     devDependencies:
       '@types/node':
         specifier: 24.19.2

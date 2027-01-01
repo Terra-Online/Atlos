@@ -115,7 +115,12 @@ export const test = async (runner, app = 'all') => {
         await runner.run('pnpm', ['--filter', '@opendfieldmap/ganglia', 'test']);
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
-        await runner.run('node', ['--test', '--test-concurrency=4', 'integrations/noclip/source/**/*.test.ts', 'packages/3d-data-builder/src/**/*.test.ts']);
+        await runner.run('node', [
+            '--test', '--test-concurrency=4',
+            'integrations/noclip/source/**/*.test.ts',
+            'packages/3d-data-builder/src/**/*.test.ts',
+            'packages/3d-data-builder/test/**/*.test.ts',
+        ]);
         await runner.run('node', ['--test', 'apps/world/dev-route-server.test.mjs', 'apps/world/route-worker.test.mjs', 'apps/world/bench/network.test.mjs']);
     }
     if (app === 'all' || app === 'layers')

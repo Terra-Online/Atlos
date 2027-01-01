@@ -74,6 +74,7 @@ function selection(path) {
         .replace('/packages/3d-data-builder/src/ganglia/', '/packages/ganglia/src/')
         .replace('/packages/3d-data-builder/src/formats/', '/packages/formats/src/')
         .replace('/packages/3d-data-builder/src/game/', '/packages/extractor/src/game/')
+        .replace(/\/packages\/3d-data-builder\/src\/install\/(bundles|vfs)\.ts$/, '/packages/extractor/src/hg/$1.ts')
         .replace('/packages/3d-data-builder/src/install/world-index.ts', '/packages/extractor/src/game/world/world-index.ts')
         .replace('/packages/3d-data-builder/src/install/assets/', '/packages/extractor/src/game/assets/');
     const sdk = path.match(/\/(?:@opendfieldmap|packages)\/ganglia(?:-data)?\/src\/(?:v1\/)?(?:model\/|terrain\/|geo\/|reach\/|motion\/|search\/|resource\/|route\/)?([^/]+)$/);
