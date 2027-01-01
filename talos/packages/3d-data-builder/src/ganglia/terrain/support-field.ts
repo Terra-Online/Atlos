@@ -39,7 +39,7 @@ import {
  * controller, so ground connectivity is defined by the local connections here.
  */
 export function buildSupportField(
-  positions: number[],
+  positions: number[] | Float32Array,
   bounds: [Vec3, Vec3],
   options: Parameters<typeof createRcConfig>[0],
   triangleAreas?: number[],
