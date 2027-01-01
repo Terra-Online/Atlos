@@ -1,16 +1,19 @@
 import { parseArgs } from 'node:util';
 
-import { ensureGameNode } from '#@/scripts/runtime.ts';
+import { home, register } from '@atlos/game-client';
+import { candidate, install } from '@atlos/game-client/install';
+import { ensureGameNode } from '@atlos/game-client/runtime';
+import { z } from 'zod';
+
 import { formatClean, formatStatus, size, status } from '#@/scripts/status.ts';
 import { available, clean, directory } from '#@/src/cache.ts';
-import { type describe, home, register } from '#@/src/client.ts';
-import { candidate, install } from '#@/src/install.ts';
+import { describe } from '#@/src/client.ts';
 import { prepare, preview } from '#@/src/prepare.ts';
 
 const usage = `pnpm client [add VERSION --config FILE]
 pnpm client versions --links LAUNCHER_RESPONSE
 pnpm client install VERSION --config FILE --links LAUNCHER_RESPONSE --sha256 DIGEST --file-list FILE
-pnpm prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--refresh] [--pin]
+pnpm prepare-world --game BUILD --scene MAP [--dry-run | --deep] [--refresh] [--pin] [--progression completed|fully-enabled]
   --refresh   select the current build recipe, reusing matching stages
 pnpm status
 pnpm clean [--dry-run | --apply] [--key KEY]
@@ -30,6 +33,7 @@ const {
     game: { type: 'string' },
     key: { type: 'string' },
     scene: { type: 'string' },
+    progression: { type: 'string' },
     'dry-run': { type: 'boolean' },
     apply: { type: 'boolean' },
     pin: { type: 'boolean' },
@@ -57,7 +61,18 @@ async function main() {
   if (cmd === 'prepare-world' || (cmd === 'client' && (op === 'add' || op === 'install')))
     ensureGameNode(cmd === 'client');
   if (cmd === 'prepare-world' && v.game && v.scene) {
-    const request = { game: v.game, scene: v.scene, pin: v.pin, deep: v.deep, refresh: v.refresh };
+    const progression = z
+      .enum(['completed', 'fully-enabled'])
+      .default('completed')
+      .parse(v.progression);
+    const request = {
+      game: v.game,
+      scene: v.scene,
+      pin: v.pin,
+      deep: v.deep,
+      refresh: v.refresh,
+      progression,
+    };
     if (v['dry-run'])
       return print(await preview(request), (p) =>
         [
@@ -91,7 +106,7 @@ async function main() {
     try {
       return print(result.report, (r) =>
         [
-          `Prepared ${r.game} / ${r.scene}${v.pin ? '   pinned' : ''}${v.deep ? '   deep check passed' : ''}`,
+          `Prepared ${r.game} / ${r.scene} / ${r.progression}${v.pin ? '   pinned' : ''}${v.deep ? '   deep check passed' : ''}`,
           '',
           ...r.stages.map(
             (s) =>
@@ -138,13 +153,13 @@ async function main() {
       },
     );
     return print(
-      result,
+      describe(result),
       (c) =>
         `Verified ${verified} file${verified === 1 ? '' : 's'}, ${size(written)} written\n${registered(c)}`,
     );
   }
   if (cmd === 'client' && op === 'add' && version && v.config)
-    return print(await register(root, version, v.config), registered);
+    return print(describe(await register(root, version, v.config)), registered);
   if (cmd === 'status' || (cmd === 'client' && !op))
     return print(await status(root), (report) => formatStatus(report, cmd === 'client'));
   if (

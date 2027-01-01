@@ -23,7 +23,9 @@ import {
   loadMapVariables,
   defaultSceneStates,
 } from '@endfield/game-data/game/state/scene-conditions';
+import { loadConfig } from '@endfield/install/config';
 import { withContext } from '@endfield/install/context';
+import { modelStride } from '@endfield/install/layout';
 import { buildGroundTiles, type TileBuildResult } from '@opendfieldmap/ganglia-data/build';
 import type { CollisionExport, Header } from '@opendfieldmap/ganglia-data/scene-pack';
 
@@ -33,7 +35,7 @@ import { roundExclusions } from '../game/round-exclusions.ts';
 export const summary =
   'build bounded player ground tiles from selected collision sources, including factory floors';
 export const usage =
-  'usage: endfield-extract player-ground <scene> --bounds <minX,minZ,maxX,maxZ> --scene-state <n> --area <n> --movement-settings <file> -o <ground-file> --collision-output <geometry-file> [--collision-format <json|v8>] [--terminal-scene] [--cell-size <m>] [--tile-cells <n>] [--tiles <x,z;x,z>] [--tile-cache <directory>] --config <config>; player-ground --identity';
+  'usage: endfield-extract player-ground <scene> --bounds <minX,minZ,maxX,maxZ> --scene-state <n> --area <n> --movement-settings <file> -o <ground-file> --collision-output <geometry-file> [--collision-format <json|v8>] [--terminal-scene] [--cell-size <m>] [--tile-cells <n>] [--tiles <x,z;x,z>] [--tile-cache <directory>] --config <config>; player-ground --identity [--movement-settings <file> --config <config>]';
 
 /** V8 snapshots are local Node cache files; metadata retains the exporter bindings. */
 export const encodeCollision = (
@@ -94,10 +96,24 @@ export const buildPlayerGround = async (
       'input-cache': { type: 'string' },
       'tile-cache': { type: 'string' },
       identity: { type: 'boolean' },
+      'model-bytes': { type: 'string' },
     },
   });
   if (values.identity) {
-    log?.(JSON.stringify({ generator: await groundGeneratorIdentity() }));
+    let modelBytes;
+    if (values['movement-settings']) {
+      // An already built region can be opened with the saved build and layout
+      // even if the PC installation is no longer on this machine.
+      const movement: unknown = JSON.parse(await readFile(values['movement-settings'], 'utf8'));
+      if (!isObject(movement)) throw Error('Invalid movement source');
+      const source = objectField(movement, 'source');
+      const config = await loadConfig(values.config);
+      modelBytes = modelStride(
+        { guid: stringField(source, 'buildGuid'), contentHash: stringField(source, 'contentHash') },
+        config.dynamicModel,
+      );
+    }
+    log?.(JSON.stringify({ generator: await groundGeneratorIdentity(), modelBytes }));
     return;
   }
   if (
@@ -206,6 +222,9 @@ export const buildPlayerGround = async (
     if (source.buildGuid !== manifest.guid || source.contentHash !== manifest.contentHash) {
       throw new Error('collision and movement sources must share a build');
     }
+    const modelBytes = await ctx.world.modelStride();
+    if (values['model-bytes'] !== undefined && values['model-bytes'] !== String(modelBytes))
+      throw Error('Dynamic model layout changed during ground preparation. Restart World.');
     if (values['terminal-scene']) {
       const states = await loadSceneStates(ctx.world, scene);
       const game = new GameState({ variables: await loadMapVariables(ctx.world, scene) });
@@ -229,7 +248,7 @@ export const buildPlayerGround = async (
           source,
           scene,
           selection,
-          modelBytes: await ctx.world.modelStride(),
+          modelBytes,
           format: 2,
         }),
       )
@@ -378,11 +397,7 @@ export const buildPlayerGround = async (
       {
         ...options,
         cache: values['tile-cache']
-          ? await groundTileCache(
-              resolve(values['tile-cache']),
-              source,
-              await ctx.world.modelStride(),
-            )
+          ? await groundTileCache(resolve(values['tile-cache']), source, modelBytes)
           : undefined,
         onTile: (progress) => log?.(JSON.stringify({ phase: 'ground-tile', ...progress })),
       },

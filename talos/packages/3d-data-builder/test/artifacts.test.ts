@@ -187,3 +187,26 @@ test('a failed rewrite leaves the previous selection readable and foreign files 
     /Invalid artifact key/,
   );
 });
+
+test('publish under the path recorded by a nested cache and enumerate only this product’s selections', async (t) => {
+  const root = await temporary(t);
+  const store = new Store(root, { owner: 'scene' });
+  const target = artifact({
+    name: 'export',
+    version: 1,
+    budget: 64,
+    async run(_, stage, published) {
+      assert.notEqual(stage, published);
+      await writeFile(join(stage, 'root'), published);
+    },
+  });
+  await store.use(async (session) => {
+    const { result } = await session.build({ result: target });
+    assert.equal(await readFile(join(result.directory, 'root'), 'utf8'), result.directory);
+    await session.select('local', { result: result.key });
+  });
+  await new Store(root, { owner: 'other' }).use(async (s) =>
+    assert.deepEqual(await s.selections(), []),
+  );
+  await store.use(async (s) => assert.deepEqual(await s.selections(), ['local']));
+});

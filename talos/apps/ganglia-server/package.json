@@ -11,11 +11,15 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@atlos/game-client": "workspace:*",
+    "@atlos/world-data": "workspace:*",
     "@endfield/noclip-format": "workspace:*",
+    "@endfield/noclip-packer": "workspace:*",
     "@opendfieldmap/ganglia-next": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "@webgpu/types": "0.1.74"
   }
 }

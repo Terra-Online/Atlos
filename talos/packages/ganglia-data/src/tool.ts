@@ -1,7 +1,3 @@
-import { resolve } from 'node:path';
-
-export const pkg = resolve(import.meta.dirname, '..');
-
 const commands = {
   'travel-points': () => import('@endfield/game-data/commands/travel-points'),
   'interaction-points': () => import('@endfield/game-data/commands/interaction-points'),

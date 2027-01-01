@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { joinCatalogs, selectScene } from './world-scene.mjs';
-import { packIndex, unpackIndex } from '../apps/world/src/services/edition.ts';
+import { packIndex, unpackIndex } from '@endfield/noclip-format/edition';
 import {
     buildDelivery,
     materialize,

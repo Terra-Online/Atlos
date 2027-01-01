@@ -8,10 +8,12 @@ No client URLs, keys or game content are bundled. Python 3.10+; standard library
 
 import argparse
 import bisect
+from contextlib import ExitStack, closing
 import hashlib
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path, PurePosixPath
 import struct
 import tempfile
@@ -128,7 +130,7 @@ class SplitZip:
             raise ValueError(f'{name}: expected one file, found {len(matches)}; use --list')
         return matches[0]
 
-    def install(self, entries, root, reserve):
+    def _plan(self, entries, root):
         # At most one unverified compressed file coexists with its extraction.
         # Check each volume separately if the cache and installation are split.
         root.mkdir(parents=True, exist_ok=True)
@@ -136,6 +138,16 @@ class SplitZip:
         remaining = sum(e.file_size for e in pending)
         peak = max((LOCAL.size + e.compress_size for e in pending), default=0)
         shared = self.cache.stat().st_dev == root.stat().st_dev
+        return pending, remaining, peak, shared
+
+    def install_bytes(self, entries, root):
+        _, remaining, peak, shared = self._plan(entries, root)
+        return peak + (remaining if shared else 0)
+
+    def install(self, entries, root, reserve, admitted=None):
+        pending, remaining, peak, shared = self._plan(entries, root)
+        if admitted is not None and peak + (remaining if shared else 0) > admitted:
+            raise OSError('installation exceeds reservation')
         print(f'new files {remaining} bytes, up to {peak} temporary bytes, reserve {reserve}')
         for entry in entries:
             if (shutil.disk_usage(root).free < reserve + remaining + (peak if shared else 0)
@@ -227,16 +239,33 @@ class SplitZip:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--parent', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--lease', action='append', default=[], help=argparse.SUPPRESS)
     parser.add_argument('--links', type=Path, required=True, help='local launcher package response JSON')
     parser.add_argument('--out', type=Path, help='install root, preserving archive-relative paths')
     parser.add_argument('--cache', type=Path, default=Path('out/download-cache'))
     parser.add_argument('--index-bytes', type=int, default=BLOCK, help='tail bytes containing the central directory')
     parser.add_argument('--reserve-bytes', type=int, help='budget and discard ranges after each verified file')
+    parser.add_argument('--plan-install', action='store_true', help='report additional bytes needed on the cache volume')
+    parser.add_argument('--admitted-bytes', type=int, help='do not exceed the shared store reservation')
     parser.add_argument('--manifest-sha256', help='pin the local launcher response')
     parser.add_argument('--list', action='store_true', help='list archive file paths without extracting')
     parser.add_argument('--file-list', type=Path, help='UTF-8 file with one archive path per line')
     parser.add_argument('names', nargs='*', help='exact paths or unique path suffixes')
     args = parser.parse_args()
+    with ExitStack() as stack:
+        # Hold the same reader leases until the last write, even when the
+        # scheduler is terminated between a range request and publication.
+        for path in args.lease:
+            db = stack.enter_context(closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)))
+            db.execute('BEGIN')
+            db.execute('SELECT count(*) FROM sqlite_schema').fetchone()
+        if args.parent is not None and os.getppid() != args.parent:
+            raise RuntimeError('download scheduler exited before acquiring leases')
+        download(args, parser)
+
+
+def download(args, parser):
     names = args.names + (args.file_list.read_text(encoding='utf-8').splitlines() if args.file_list else [])
     names = list(dict.fromkeys(name for name in names if name))
     if args.index_bytes <= 0 or (not args.list and (not args.out or not names)):
@@ -253,8 +282,10 @@ def main():
                     print(entry.filename)
         else:
             entries = [archive.select(name) for name in names]
-            if args.reserve_bytes is not None:
-                archive.install(entries, args.out, args.reserve_bytes)
+            if args.plan_install:
+                print(archive.install_bytes(entries, args.out))
+            elif args.reserve_bytes is not None:
+                archive.install(entries, args.out, args.reserve_bytes, args.admitted_bytes)
             else:
                 for entry in entries:
                     archive.extract(entry, args.out)

@@ -44,6 +44,12 @@
 		"./game/prefabs/prefab-root": "./src/game/prefabs/prefab-root.ts",
 		"./pipeline/read-package": "./src/pipeline/read-package.ts",
 		"./route-cache": "./src/route-cache.ts",
-		"./write-route": "./src/write-route.ts"
+		"./write-route": "./src/write-route.ts",
+		"./pipeline/pack": "./src/pipeline/pack.ts",
+		"./pipeline/session": "./src/pipeline/session.ts",
+		"./pipeline/texture": "./src/pipeline/texture.ts",
+		"./prepare-colours": "./src/prepare-colours.ts",
+		"./prepare-probes": "./src/prepare-probes.ts",
+		"./commands/web-layout": "./src/commands/web-layout.ts"
 	}
 }

@@ -32,10 +32,20 @@ export async function sourceDigest(base, entries) {
 }
 
 export const rendererIdentity = () => sourceDigest(root, [
-    protocol, source + '/apps/noclip/viewer', 'src/services/noclip',
+    protocol, source + '/apps/noclip/viewer', 'integrations/noclip/paths.ts',
+    // World compiles its minimap, labels, projection, controls and playback out
+    // of the same source modules as the map. Installed client files stay out.
+    'src/services', 'src/component', 'src/store', 'src/platform', 'src/styles', 'src/lib', 'src/locale',
+    'src/data/map', 'src/data/marker', 'src/data/files.json', 'src/data/types.json',
+    'src/assets/images', 'src/assets/logos', 'public/favicon.svg',
+    'packages/ganglia/src', 'packages/ganglia-data/src/model', 'packages/ganglia-data/src/movement.ts',
+    'apps/ganglia-server/src/client.ts', 'apps/ganglia-server/src/protocol.ts',
     'apps/world/src', 'apps/world/public', 'apps/world/package.json', 'apps/world/index.html',
-    'apps/world/vite.config.ts', 'apps/world/shader-programs.ts', 'apps/world/bake-watermark.ts',
-    'scripts/world.mjs', 'scripts/world-cdn.mjs', 'scripts/fonts/vite-plugin.mjs',
+    'apps/world/tsconfig.json', 'apps/world/scene-resources.ts', 'apps/world/vite.config.ts', 'apps/world/shader-programs.ts', 'apps/world/bake-watermark.ts',
+    'scripts/world.mjs', 'scripts/world-cdn.mjs', 'packages/world-data/src/delivery', 'scripts/world-overviews.json',
+    'scripts/fonts/vite-plugin.mjs', 'scripts/fonts/requirements.mjs', 'scripts/fonts/catalog-data.mjs',
+    'scripts/fonts/catalog.mjs', 'scripts/fonts/generate.py', 'scripts/fonts/layout-v1.json',
+    'scripts/release-artifact.mjs', 'scripts/release-channel.js', 'scripts/lib/bundle-report.mjs',
     'pnpm-lock.yaml', 'patches',
 ]);
 

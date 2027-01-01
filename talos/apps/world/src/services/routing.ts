@@ -134,7 +134,7 @@ export const routing = {
         request: RouteRequest,
         signal: AbortSignal,
     ): AsyncGenerator<RouteUpdate> {
-        if (import.meta.env.VITE_WORLD_GANGLIA_URL) {
+        if (import.meta.env.DEV && import.meta.env.VITE_WORLD_GANGLIA_URL) {
             // Let a discarded StrictMode mount cancel before starting native work.
             await Promise.resolve();
             signal.throwIfAborted();

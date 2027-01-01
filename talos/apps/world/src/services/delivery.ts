@@ -12,7 +12,7 @@ import {
     regionLayout,
     regionMetadata,
     regionFolder,
-} from '@/services/noclip/regionDelivery';
+} from '@endfield/noclip-format/region-delivery';
 import { record } from '@/services/noclip/types';
 
 type Bytes = Uint8Array<ArrayBuffer>;

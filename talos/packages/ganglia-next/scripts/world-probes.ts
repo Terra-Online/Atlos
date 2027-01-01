@@ -1,13 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
+import { ensureGameNode } from '@atlos/game-client/runtime';
 import { prepare } from '@opendfieldmap/ganglia-data/prepare';
 
 import { openWorld, type Window } from '#@/src/data/world.ts';
 import type { Action, RouteQuery } from '#@/src/kernel/types.ts';
 import { compare } from '#@/test/conformance.ts';
-
-import { ensureGameNode } from '../../ganglia-data/scripts/runtime.ts';
 
 type Sample = {
   id: string;

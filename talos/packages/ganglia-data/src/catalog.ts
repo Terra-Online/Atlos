@@ -96,11 +96,19 @@ const placement = template.extend({
 
 export const targetId = (scene: string, level: string, id: string) => `${scene}/${level}/${id}`;
 
+export interface Placement {
+  id: string;
+  level: string;
+  source: string;
+  position: z.infer<typeof vec3>;
+}
+
 export function gameplayCatalog(
   scene: string,
   source: Source,
   interactions: unknown,
   travel: unknown,
+  onStatic?: (placement: Placement) => void,
 ) {
   const travelData = z.object({ source: sourceSchema, points: arrivalCatalog }).parse(travel);
   const data = z
@@ -158,6 +166,9 @@ export function gameplayCatalog(
     const target = { id, level: point.level, baseTemplate: point.baseTemplate, goal, interaction };
     const trajectory = point.navigationMotion;
     if (!trajectory) {
+      // The probe may be offset from the entity origin. A World client needs
+      // both identities to distinguish a legal trigger from a relocated marker.
+      onStatic?.({ id, level: point.level, source: point.source, position: point.position });
       targets.push(target);
       continue;
     }

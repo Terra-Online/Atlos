@@ -1,4 +1,4 @@
-import type { Catalog } from '@endfield/noclip-format/oem';
+import type { Catalog } from './oem.ts';
 
 type Group = [partition: string, scene: string, deltas: number[], digest?: string];
 

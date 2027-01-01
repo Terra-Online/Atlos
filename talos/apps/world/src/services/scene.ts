@@ -1,7 +1,7 @@
 import { createDelivery } from './delivery';
 import { opening } from './opening';
 import { restoringView } from '../view-storage';
-import { pointOpening, unpackIndex, type Openings, type PackedIndex } from './edition';
+import { pointOpening, unpackIndex, type Openings, type PackedIndex } from '@endfield/noclip-format/edition';
 import { loadMetadata, transport } from './transport';
 import {
     isNavigation,

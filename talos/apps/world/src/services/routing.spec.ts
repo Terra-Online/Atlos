@@ -76,3 +76,33 @@ it('plays the verified trajectory up to the airborne hit, keeping the marker sep
         markers: [{ position: [0, 0, 0] }, { position: [6, 4.7, 0] }],
     });
 });
+
+it('leaves the managed endpoint disabled outside World development', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_WORLD_GANGLIA_URL', 'http://127.0.0.1:5177');
+    const fetch = vi
+        .spyOn(transport, 'fetch')
+        .mockResolvedValue(
+            Response.json({ status: 'unavailable', message: 'No local route' }),
+        );
+    const result = await routing
+        .nearest(
+            {
+                release: 'release',
+                scene: 'map01',
+                generation: 'g',
+                level: 'lv1',
+                point: '1',
+                state: 'fully-enabled',
+                buildGuid: 'b',
+                contentHash: 'h',
+                x: '1',
+                y: '0',
+                z: '0',
+            },
+            new AbortController().signal,
+        )
+        .next();
+    expect(fetch.mock.calls[0][1]).toMatch(/^\/__routes\/nearest/);
+    expect(result.value).toMatchObject({ status: 'unavailable' });
+});

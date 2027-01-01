@@ -160,14 +160,18 @@ export function physicalRouteBuilder(options: Options) {
         options.directory && options.extractor && options.config,
     );
     let movement: Promise<{ fingerprint: string; path: string }> | undefined;
-    let generator: Promise<string> | undefined;
-    const generatorIdentity = () => {
+    let generator: Promise<{ generator: string; modelBytes: number }> | undefined;
+    const generatorIdentity = (movement: string) => {
         generator ??= promisify(execFile)(
             options.node || process.execPath,
             [
                 extractorFile(options.extractor!, 'cli.ts'),
                 'player-ground',
                 '--identity',
+                '--config',
+                options.config!,
+                '--movement-settings',
+                movement,
             ],
             { cwd: options.extractor },
         )
@@ -177,7 +181,9 @@ export function physicalRouteBuilder(options: Options) {
                     throw new Error(
                         'Missing physical ground generator identity',
                     );
-                return result.generator;
+                if (result.modelBytes !== 96 && result.modelBytes !== 104)
+                    throw new Error('Missing physical model layout');
+                return { generator: result.generator, modelBytes: result.modelBytes };
             })
             .catch((error) => {
                 generator = undefined;
@@ -484,7 +490,7 @@ export function physicalRouteBuilder(options: Options) {
         }
         const settings = await movementFile();
         const staticSupports = await deviceFile(scene);
-        const buildIdentity = await generatorIdentity();
+        const buildIdentity = await generatorIdentity(settings.path);
         const key = hash({
             scene,
             source,
@@ -496,7 +502,7 @@ export function physicalRouteBuilder(options: Options) {
             staticSupports: staticSupports?.fingerprint,
             tiles: corridor?.tiles,
             movement: settings.fingerprint,
-            generator: buildIdentity,
+            ...buildIdentity,
         });
         let job = jobs.get(key);
         if (!job) {
@@ -580,6 +586,8 @@ export function physicalRouteBuilder(options: Options) {
                     resolve(options.directory!, 'ground-tile-cache'),
                     '--config',
                     options.config!,
+                    '--model-bytes',
+                    String(buildIdentity.modelBytes),
                     ...(corridor
                         ? [
                               '--tiles=' +

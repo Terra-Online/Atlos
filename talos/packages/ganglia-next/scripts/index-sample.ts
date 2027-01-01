@@ -1,14 +1,13 @@
 import { parseArgs } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
 
+import { ensureGameNode } from '@atlos/game-client/runtime';
 import { tileKey } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { experimentInputs } from '#@/bench/experiment.ts';
 import { districtAt, districts } from '#@/src/indexed/grid.ts';
 import { compile } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
-
-import { ensureGameNode } from '../../ganglia-data/scripts/runtime.ts';
 
 const {
   values: { game },

@@ -4,7 +4,7 @@ import { cpus, totalmem, release } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { prepare } from '@opendfieldmap/ganglia-data/prepare';
+import type { prepare } from '@opendfieldmap/ganglia-data/prepare';
 
 import { bytes, digest, root, sourceHash } from '#@/bench/io.ts';
 import { message } from '#@/bench/ipc.ts';
@@ -15,52 +15,17 @@ import type { Task, Workload } from '#@/bench/tasks/types.ts';
 import { type MapOptions, openWorld } from '#@/src/data/world.ts';
 import { nativeLibrary } from '#@/src/kernel/binary.ts';
 import type { Plan, Rules } from '#@/src/kernel/types.ts';
+import { sceneInputs, type Inputs } from '#@/src/runtime.ts';
 
 export type Environment = Awaited<ReturnType<typeof environment>>;
-export async function experimentInputs(
-  options: {
-    scene: string;
-    game?: string;
-    pack?: string;
-    extractor?: string;
-    travel?: string;
-    memoryBytes: number;
-  },
-  rules: Rules,
-) {
-  const { game, scene, memoryBytes } = options;
-  const pack = options.pack ?? process.env.GANGLIA_PACK;
-  const extractor = options.extractor ?? process.env.GANGLIA_EXTRACTOR;
-  const travel = options.travel ?? process.env.GANGLIA_TRAVEL;
-  if (game !== undefined) {
-    if (pack || extractor || travel)
-      throw Error(
-        'Choose --game or explicit pack, extractor and travel paths. Unset GANGLIA_PACK, GANGLIA_EXTRACTOR and GANGLIA_TRAVEL before using --game.',
-      );
-    const ready = await prepare({ game, scene });
-    try {
-      console.error('Scene preparation', JSON.stringify(ready.report));
-      return await environment(
-        { scene, snapshot: ready.snapshot, memoryBytes },
-        rules,
-        ready.report,
-      );
-    } finally {
-      ready.release();
-    }
+export async function experimentInputs(options: Inputs, rules: Rules) {
+  const { map, report, release } = await sceneInputs(options);
+  try {
+    if (report) console.error('Scene preparation', JSON.stringify(report));
+    return await environment(map, rules, report);
+  } finally {
+    release();
   }
-  if (!pack || !extractor || !travel)
-    throw Error('Choose --game <registered build> or provide pack, extractor and travel paths');
-  return environment(
-    {
-      scene,
-      dataRoot: resolve(pack),
-      extractor: resolve(extractor),
-      travelPoints: resolve(travel),
-      memoryBytes,
-    },
-    rules,
-  );
 }
 
 export async function environment(

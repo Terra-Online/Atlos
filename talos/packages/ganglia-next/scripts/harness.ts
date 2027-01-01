@@ -4,11 +4,11 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
+import { gameNode } from '@atlos/game-client/runtime';
+
 import type { Environment } from '#@/bench/experiment.ts';
 import { root } from '#@/bench/io.ts';
 import { ms } from '#@/scripts/terminal.ts';
-
-import { gameNode } from '../../ganglia-data/scripts/runtime.ts';
 
 // The benchmark protocol fingerprints the entire bench/ directory. Consume the
 // existing JSON and JSONL commands so display choices don't change that identity.
@@ -31,7 +31,7 @@ export async function harness(
     const report: NonNullable<Environment['preparation']> = JSON.parse(line.slice(prefix.length));
     const stages = report.stages.map((s) => s.kind + ' ' + (s.hit ? 'hit' : 'built'));
     console.error(
-      `Prepared ${report.game} / ${report.scene}   ${stages.join(', ')}   ${ms(report.elapsedMs)}`,
+      `Prepared ${report.game} / ${report.scene} / ${report.progression}   ${stages.join(', ')}   ${ms(report.elapsedMs)}`,
     );
   });
   const stdout = createInterface({ input: proc.stdout });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { packIndex } from './edition';
+import { packIndex } from '@endfield/noclip-format/edition';
 import { createScenes } from './scene';
 
 const launch = {

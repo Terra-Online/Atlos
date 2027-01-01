@@ -44,7 +44,11 @@ async function load(
     return { scene, catalog, solver };
 }
 
-export function createPlanner(inputs: Inputs) {
+type Load = (scene: string) => ReturnType<typeof load>;
+
+export function createPlanner(inputs: Inputs | Load) {
+    const open: Load =
+        typeof inputs === 'function' ? inputs : (scene) => load(inputs, scene);
     let active: Awaited<ReturnType<typeof load>> | undefined;
     let pending = Promise.resolve();
 
@@ -59,8 +63,9 @@ export function createPlanner(inputs: Inputs) {
             active = undefined;
             const before = performance.now();
             try {
-                active = await load(inputs, scene);
+                active = await open(scene);
             } catch (error) {
+                signal.throwIfAborted();
                 console.error(error);
                 return {
                     status: 'unavailable',
@@ -110,6 +115,7 @@ export function createPlanner(inputs: Inputs) {
                 },
                 partial() {}, // The viewer needs a complete journey from a teleport.
             });
+            signal.throwIfAborted();
             if (!best && outcome.reason?.startsWith('input-'))
                 return {
                     status: 'unavailable',
@@ -122,6 +128,7 @@ export function createPlanner(inputs: Inputs) {
             // A deadline preserves the best delivery made before it expired.
             if (!timeout.aborted || signal.aborted) throw error;
         }
+        signal.throwIfAborted();
         console.info(
             `Indexed ${id} in ${Math.round(performance.now() - started)} ms`,
         );

@@ -16,17 +16,21 @@ export async function indexDirectory(root: string, world: DistrictSource, rules:
     .filter((e) => e.isDirectory() && /^[0-9a-f]{64}$/.test(e.name))
     .map((e) => e.name)
     .sort();
+  const matches: string[] = [];
   for (const key of [id, ...candidates.filter((k) => k !== id)]) {
     const directory = join(root, key);
     if (!existsSync(join(directory, 'blocks'))) continue;
     try {
       await openIndex(directory, world, rules);
-      return directory;
+      if (key === id) return directory;
+      matches.push(directory);
     } catch {
       // An incomplete or incompatible candidate cannot disqualify a sibling.
       // The adapter still validates the actual directory on load.
       continue;
     }
   }
-  return destination;
+  if (matches.length > 1)
+    throw Error('Ambiguous compatible indexes. Choose --index ' + matches.join(' or '));
+  return matches[0] ?? destination;
 }
