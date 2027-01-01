@@ -18,16 +18,68 @@ diff --git a/Recast/Source/RecastContour.cpp b/Recast/Source/RecastContour.cpp
 diff --git a/Recast/Source/RecastMeshDetail.cpp b/Recast/Source/RecastMeshDetail.cpp
 --- a/Recast/Source/RecastMeshDetail.cpp
 +++ b/Recast/Source/RecastMeshDetail.cpp
-@@ -671,1 +671,3 @@
+@@ -289,10 +289,2 @@
+-static int findEdge(const int* edges, int nedges, int s, int t)
+-{
+-	for (int i = 0; i < nedges; i++)
+-	{
+-		const int* e = &edges[i*4];
+-		if ((e[0] == s && e[1] == t) || (e[0] == t && e[1] == s))
+-			return i;
+-	}
+-	return EV_UNDEF;
+-}
++// Modified for Atlos. Index undirected edges while rebuilding the detail hull.
++#include "detail-hull.h"
+@@ -300 +292 @@
+-static int addEdge(rcContext* ctx, int* edges, int& nedges, const int maxEdges, int s, int t, int l, int r)
++static int addEdge(rcContext* ctx, DetailHull& graph, int* edges, int& nedges, const int maxEdges, int s, int t, int l, int r)
+@@ -309 +301 @@
+-	int e = findEdge(edges, nedges, s, t);
++	int e = graph.find(s, t);
+@@ -317,1 +309,2 @@
+-		return nedges++;
++		graph.add(s, t, nedges);
++		return nedges++;
+@@ -362 +355 @@
+-static void completeFacet(rcContext* ctx, const float* pts, int npts, int* edges, int& nedges, const int maxEdges, int& nfaces, int e)
++static void completeFacet(rcContext* ctx, DetailHull& graph, const float* pts, int npts, int* edges, int& nedges, const int maxEdges, int& nfaces, int e)
+@@ -437 +430 @@
+-		e = findEdge(edges, nedges, pt, s);
++		e = graph.find(pt, s);
+@@ -439 +432 @@
+-		    addEdge(ctx, edges, nedges, maxEdges, pt, s, nfaces, EV_UNDEF);
++		    addEdge(ctx, graph, edges, nedges, maxEdges, pt, s, nfaces, EV_UNDEF);
+@@ -444 +437 @@
+-		e = findEdge(edges, nedges, t, pt);
++		e = graph.find(t, pt);
+@@ -446 +439 @@
+-		    addEdge(ctx, edges, nedges, maxEdges, t, pt, nfaces, EV_UNDEF);
++		    addEdge(ctx, graph, edges, nedges, maxEdges, t, pt, nfaces, EV_UNDEF);
+@@ -464,1 +457,3 @@
+-	const int maxEdges = npts*10;
++	DetailHull graph;
++	graph.reset(npts);
++	const int maxEdges = npts*10;
+@@ -468 +463 @@
+-		addEdge(ctx, &edges[0], nedges, maxEdges, hull[j],hull[i], EV_HULL, EV_UNDEF);
++		addEdge(ctx, graph, &edges[0], nedges, maxEdges, hull[j],hull[i], EV_HULL, EV_UNDEF);
+@@ -474 +469 @@
+-			completeFacet(ctx, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
++			completeFacet(ctx, graph, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
+@@ -476 +471 @@
+-			completeFacet(ctx, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
++			completeFacet(ctx, graph, pts, npts, &edges[0], nedges, maxEdges, nfaces, currentEdge);
+@@ -671,1 +666,3 @@
 -static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
 +// Modified for Atlos. Cache sample distances across successive triangulations.
 +#include "detail-samples.h"
 +static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
-@@ -862,1 +864,2 @@
+@@ -862,1 +859,2 @@
 -		for (int iter = 0; iter < nsamples; ++iter)
 +		DetailSamples distances(samples, sampleDist, cs, chf.ch);
 +		for (int iter = 0; iter < nsamples; ++iter)
-@@ -871,1 +874,4 @@
+@@ -871,1 +869,4 @@
 -			for (int i = 0; i < nsamples; ++i)
 +			if (distances.active())
 +				besti = distances.best(bestpt, bestd, samples, verts, tris);
