@@ -3,6 +3,8 @@ import { createReadStream, existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { defaultJobs, orderedWorkers } from './workers.ts';
+
 export const hash = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export async function checksum(file: string) {
@@ -72,15 +74,43 @@ export interface Artifact {
   receipt: Receipt;
 }
 
-async function collect(dir: string, prefix = ''): Promise<Output[]> {
-  const files: Output[] = [];
+// Installation manifests use bigint sizes. Only scheduling needs an estimate.
+export async function checksumFiles<S extends number | bigint>(
+  dir: string,
+  inputs: readonly { name: string; size: S }[],
+) {
+  const files = inputs.map(({ name, size }) => ({ name, size, sha256: '' }));
+  const bytes = files.reduce((n, file) => n + Number(file.size), 0);
+  // For small receipts worker startup costs more than reading the payload.
+  const jobs = Math.min(defaultJobs(4, 1), files.length, Math.ceil(bytes / (128 * 1024 ** 2)));
+  if (jobs < 2) {
+    for (const file of files) file.sha256 = await checksum(join(dir, file.name));
+    return files;
+  }
+  // Start long reads first, but keep the manifest in its original order.
+  const queue = files.toSorted((a, b) => Number(b.size) - Number(a.size));
+  await orderedWorkers<string, string>(
+    new URL('./checksum-worker.ts', import.meta.url),
+    jobs,
+    async (send) => {
+      for (const file of queue) {
+        await send(join(dir, file.name), async (digest) => {
+          file.sha256 = digest;
+        });
+      }
+    },
+  );
+  return files;
+}
+
+async function collect(dir: string, prefix = ''): Promise<Omit<Output, 'sha256'>[]> {
+  const files: Omit<Output, 'sha256'>[] = [];
   for (const name of (await readdir(dir)).sort()) {
     if (!prefix && ['receipt.json', '.building'].includes(name)) continue;
     const path = join(dir, name);
     const s = await lstat(path);
     if (s.isDirectory()) files.push(...(await collect(path, prefix + name + '/')));
-    else if (s.isFile())
-      files.push({ name: prefix + name, size: s.size, sha256: await checksum(path) });
+    else if (s.isFile()) files.push({ name: prefix + name, size: s.size });
     else throw Error('Expected regular output ' + path);
   }
   return files;
@@ -168,7 +198,7 @@ export async function writeArtifact(
     await writeFile(marker, JSON.stringify({ owner: recipe.owner, key }), { flag: 'wx' });
     const target = join(base, key);
     await produce(dir, target);
-    const files = await collect(dir);
+    const files = await checksumFiles(dir, await collect(dir));
     if (!files.length) throw Error('No output from ' + recipe.name);
     if (keyOf(recipe) !== key) throw Error('Build inputs changed during production');
     const receipt = {
