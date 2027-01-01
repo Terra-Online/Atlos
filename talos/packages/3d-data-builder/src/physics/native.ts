@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import type { Surface, Vec3 } from '3d-data-builder/ganglia/geometry';
 import type { Field } from '3d-data-builder/ganglia/terrain/build';
-import { recastConfigDefaults } from '@recast-navigation/core';
+import { recastConfigDefaults, type RecastContourSet } from '@recast-navigation/core';
 
 // The same Recast revision as @recast-navigation/wasm 0.44.0. Compiling once
 // per scene in staging keeps host-specific binaries out of published packs.
@@ -57,27 +57,39 @@ export async function compileTerrain(staging: string) {
   }
 }
 
+function contourData(contours: RecastContourSet) {
+  const words = [contours.nconts()];
+  for (let i = 0; i < words[0]; i++) {
+    const c = contours.conts(i);
+    const count = c.nverts();
+    words.push(c.reg(), c.area(), count);
+    for (let j = 0; j < count * 4; j++) words.push(c.verts(j));
+  }
+  return Int32Array.from(words);
+}
+
 export function nativeField(file: string): Field {
-  const bake: (vertices: Float32Array, params: Float32Array) => Float32Array | null = createRequire(
-    import.meta.url,
-  )(file);
-  return (positions, [min, max], cfg) => {
-    const raw = bake(
-      Float32Array.from(positions),
-      new Float32Array([
-        ...min,
-        ...max,
-        cfg.cs,
-        cfg.ch,
-        cfg.walkableSlopeAngle,
-        cfg.walkableHeight,
-        cfg.walkableRadius,
-        cfg.walkableClimb,
-        cfg.maxSimplificationError,
-        recastConfigDefaults.maxEdgeLen,
-        recastConfigDefaults.maxVertsPerPoly,
-      ]),
-    );
+  const bake: (
+    vertices: Float32Array,
+    params: Float32Array,
+    contours?: Int32Array,
+  ) => Float32Array | null = createRequire(import.meta.url)(file);
+  return (positions, [min, max], cfg, contours) => {
+    const points = Float32Array.from(positions);
+    const params = new Float32Array([
+      ...min,
+      ...max,
+      cfg.cs,
+      cfg.ch,
+      cfg.walkableSlopeAngle,
+      cfg.walkableHeight,
+      cfg.walkableRadius,
+      cfg.walkableClimb,
+      cfg.maxSimplificationError,
+      recastConfigDefaults.maxEdgeLen,
+      recastConfigDefaults.maxVertsPerPoly,
+    ]);
+    const raw = contours ? bake(points, params, contourData(contours)) : bake(points, params);
     if (raw === null) return null;
     const point = (i: number): Vec3 => [raw[i], raw[i + 1], raw[i + 2]];
     const surfaces: Surface[] = [];
