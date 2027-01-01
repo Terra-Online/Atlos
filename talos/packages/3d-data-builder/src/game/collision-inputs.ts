@@ -75,6 +75,7 @@ export const decodeCollisionRecords = async (
 	selection: Selection,
 	files: AsyncIterable<SourceRecords>,
 	assetMatches?: (assets: string[]) => boolean,
+	shared?: Map<string, WeakRef<MeshGeometry>>,
 ): Promise<Pick<CollisionInputs, 'actors' | 'excludedActors' | 'geometries'>> => {
 	const actors = [];
 	const excludedActors = [];
@@ -83,17 +84,21 @@ export const decodeCollisionRecords = async (
 	const geometries = new Map<string, MeshGeometry>();
 	const meshGeometry = async (asset: string, kind: 'triangle' | 'convex') => {
 		const key = `${asset}/${kind}`;
-		if (!geometries.has(key)) {
+		if (geometries.has(key)) return key;
+		let mesh = shared?.get(key)?.deref();
+		if (!mesh) {
 			const hash = BigInt(asset),
 				data = await resolver.read(await resolver.findUnique({ hash, path: paths(hash) ?? null }, 43));
 			try {
-				geometries.set(key, readColliderGeometry(data, kind, selection.solidsOnly === true));
+				mesh = readColliderGeometry(data, kind, selection.solidsOnly === true);
+				shared?.set(key, new WeakRef(mesh));
 			} catch (cause) {
 				throw new Error(`cannot decode collision geometry ${key} (${paths(hash) ?? 'unknown asset path'})`, {
 					cause,
 				});
 			}
 		}
+		geometries.set(key, mesh);
 		return key;
 	};
 	for await (const { name, records } of files) {
@@ -192,6 +197,8 @@ export const decodeCollisionRecords = async (
  * @param cell explicit cell coordinates or global chunks
  * @param selection source state, area and layer selection; solidsOnly retains empty-cook bounds as unknown
  *   obstacles
+ * @param selected resolved chunks for this cell when known by the caller
+ * @param shared immutable meshes from the same installation and collision selection
  * @returns decoded collider inputs with source identity and explicit coverage limits
  */
 export const collectCollisionInputs = async (
@@ -206,6 +213,7 @@ export const collectCollisionInputs = async (
 		solidsOnly?: boolean;
 	},
 	selected?: Awaited<ReturnType<typeof collisionChunkFiles>>,
+	shared?: Map<string, WeakRef<MeshGeometry>>,
 ): Promise<CollisionInputs> => {
 	const files = selected ?? (await collisionChunkFiles(ctx, scene, cell, selection));
 	if (!files.length) {
@@ -228,7 +236,7 @@ export const collectCollisionInputs = async (
 			};
 		}
 	};
-	const inputs = await decodeCollisionRecords(ctx, selection, records());
+	const inputs = await decodeCollisionRecords(ctx, selection, records(), undefined, shared);
 	const build = await ctx.world.manifest();
 	return {
 		version: 1,

@@ -14,6 +14,7 @@ import {
   collisionGeometry,
   type CollisionInputs,
   type EmittedActors,
+  type MeshGeometry,
 } from '3d-data-builder/game/collision-ground';
 import { collectCollisionInputs, collisionChunkFiles } from '3d-data-builder/game/collision-inputs';
 import { openInkRoadCollision } from '3d-data-builder/game/dynamic/ink-road-collision';
@@ -185,6 +186,9 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
   }
 
   const supports = supportsFor(scene, source, request.catalog);
+  // Placements share local meshes only within this scene and solids policy.
+  // Evicting a cell from the strip must still allow its meshes to be collected.
+  const meshes = new Map<string, WeakRef<MeshGeometry>>();
   const loadCell = async (cell: CollisionInputs['cell'], key: string) => {
     const files = await collisionChunkFiles(ctx, scene, cell, selection);
     if (!files.length) return null;
@@ -208,7 +212,7 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
       }
     }
     if (!input) {
-      input = await collectCollisionInputs(ctx, scene, cell, selection, files);
+      input = await collectCollisionInputs(ctx, scene, cell, selection, files, meshes);
       if (cacheFile) {
         const temporary = `${cacheFile}.${process.pid}.tmp`;
         await writeFile(temporary, JSON.stringify(input));
