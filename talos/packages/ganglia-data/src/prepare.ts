@@ -106,13 +106,17 @@ const versions = { catalog: 1, physics: 1, travel: 1 };
 function graph(client: Client, root: string, scene: Scene, request: Request) {
   const producer = request.producer ?? game;
   const adapter = task({ name: 'client', run: () => producer.open(client, root, scene) });
+  function arrivals(raw: unknown) {
+    const data = travelSchema.parse(raw);
+    if (!isDeepStrictEqual(data.source, client.source)) throw Error('Travel source mismatch');
+    return data;
+  }
   const travel = task({
     name: 'travel',
     deps: { adapter },
-    async run({ adapter }) {
-      const data = travelSchema.parse(await adapter.travel());
-      if (!isDeepStrictEqual(data.source, client.source)) throw Error('Travel source mismatch');
-      return data;
+    // Resolving this edge must not scan before the catalog can request both outputs.
+    run({ adapter }) {
+      return async () => arrivals(await adapter.travel());
     },
   });
   const common = {
@@ -138,7 +142,10 @@ function graph(client: Client, root: string, scene: Scene, request: Request) {
     provenance: ({ reader }) => reader.provenance ?? {},
     async run({ reader, travel }, dir) {
       request.onBuild?.('catalog');
-      const data = gameplayCatalog(scene, client.source, await reader.interactions(), travel);
+      const batch = await reader.catalog?.();
+      const anchors = batch ? arrivals(batch.travel) : await travel();
+      const points = batch ? batch.interactions : await reader.interactions();
+      const data = gameplayCatalog(scene, client.source, points, anchors);
       if (!data.catalog.targets.length) throw Error('Empty interaction catalog for ' + scene);
       await writeFile(join(dir, 'catalog.json'), JSON.stringify(data));
       await reader.check();
@@ -173,7 +180,7 @@ export async function travelPoints(request: Request) {
       z.enum(['map01', 'map02']).parse(request.scene),
       request,
     );
-    return (await session.build({ travel })).travel;
+    return (await session.build({ travel })).travel();
   });
 }
 

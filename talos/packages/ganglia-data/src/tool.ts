@@ -1,6 +1,4 @@
 const commands = {
-  'travel-points': () => import('@endfield/game-data/commands/travel-points'),
-  'interaction-points': () => import('@endfield/game-data/commands/interaction-points'),
   'movement-settings': () => import('@endfield/game-data/commands/movement-settings'),
   'traversal-devices': () => import('./extractor/commands/traversal-devices.ts'),
   'air-walls': () => import('./extractor/commands/air-walls.ts'),

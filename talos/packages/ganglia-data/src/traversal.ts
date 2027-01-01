@@ -7,7 +7,7 @@ import { unchanged, type Client } from '@atlos/game-client';
 import { z } from 'zod';
 
 import { gameplayCatalog, vec3, type Catalog, type Placement } from './catalog.ts';
-import { fromGame, profiles, type Scene } from './extract.ts';
+import { catalogInputs, fromGame, profiles, type Scene } from './extract.ts';
 import { traversalWalls } from './extractor/game/ground-data.ts';
 import { normalize, type Facts, type Movement, type Traversal } from './facts.ts';
 import type { Snapshot } from './prepare.ts';
@@ -76,12 +76,9 @@ export function traversal(client: Client, scene: Scene, extractor: string, base:
         .object({ m_Bits: z.int().positive() })
         .parse(settings?._collidableLayers);
       const placements: Placement[] = [];
-      const { catalog } = gameplayCatalog(
-        scene,
-        source,
-        await fromGame(client, tmp, 'interaction-points', scene),
-        await fromGame(client, tmp, 'travel-points'),
-        (p) => placements.push(p),
+      const { interactions, travel } = await catalogInputs(client, scene);
+      const { catalog } = gameplayCatalog(scene, source, interactions, travel, (p) =>
+        placements.push(p),
       );
       const selected: { catalog: Catalog } = JSON.parse(
         await readFile(join(base.catalog.directory, 'catalog.json'), 'utf8'),

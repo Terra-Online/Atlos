@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./levels": "./src/levels/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -13,6 +14,11 @@
     "lint": "oxlint --deny typescript/no-explicit-any src test",
     "test": "node --test test/*.test.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "@endfield/formats": "workspace:*",
+    "@endfield/game-data": "workspace:*",
+    "@endfield/install": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

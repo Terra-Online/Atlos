@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { zstdDecompressSync } from 'node:zlib';
 
-import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 import {
 	PACKAGE_FORMAT,
 	PACKAGE_VERSION,
@@ -18,15 +17,12 @@ import {
 	type CompanionControl,
 	type Point,
 } from '@endfield/noclip-format/oem';
-import type { Vec3 } from '@endfield/noclip-format/values';
 
 import { fromUint8Array, openArchive } from '@mary-ext/czar';
 
 import { withContext, type Context } from '@endfield/install/context';
 import { pointPresets } from '../game/oem-presets.ts';
-import { GameState, type GameCondition } from '@endfield/game-data/game/state/game-state';
 import { labelStory, mainStoryOrder } from '@endfield/game-data/game/state/story';
-import { VfsGroup } from '@endfield/install/vfs';
 
 /* oxlint-disable no-await-in-loop -- one stateful decoder and bounded archive copies; never decode concurrently */
 
@@ -35,78 +31,6 @@ export const summary =
 
 /** command usage, available without opening the install */
 export const usage = 'usage: oem --atlos <talos> --packages <dir> -o <releases>';
-
-type Node = { [key: string]: MemoryPackValue };
-const node = (v: MemoryPackValue | undefined): Node => {
-	if (v === null || typeof v !== 'object' || Array.isArray(v)) {
-		throw new Error('expected a game data object');
-	}
-	return v;
-};
-const list = (v: MemoryPackValue | undefined): MemoryPackValue[] => (Array.isArray(v) ? v : []);
-const text = (v: MemoryPackValue | undefined): string => {
-	if (typeof v !== 'string' && typeof v !== 'number') {
-		throw new Error('expected an identifier');
-	}
-	return String(v);
-};
-const vec = (v: MemoryPackValue | undefined): Vec3 => {
-	if (
-		Array.isArray(v) &&
-		v.length === 3 &&
-		typeof v[0] === 'number' &&
-		typeof v[1] === 'number' &&
-		typeof v[2] === 'number' &&
-		v.every(Number.isFinite)
-	) {
-		return [v[0], v[1], v[2]];
-	}
-	const p = node(v);
-	if (typeof p.x !== 'number' || typeof p.y !== 'number' || typeof p.z !== 'number') {
-		throw new Error('invalid position');
-	}
-	return [p.x, p.y, p.z];
-};
-
-const condition = (value: MemoryPackValue | undefined): GameCondition | null => {
-	if (value == null) {
-		return null;
-	}
-	const v = node(value),
-		type = text(v.$type);
-	if (type.includes('CombinedConditionRuntime')) {
-		const children = list(v.subConditions).map(condition);
-		if (children.some((c) => c === null) || ![0, 1].includes(Number(v.conditionOperator))) {
-			throw new Error('unsupported combined prerequisite');
-		}
-		return {
-			kind: Number(v.conditionOperator) === 0 ? 'all' : 'any',
-			reverse: Boolean(v.reverse),
-			conditions: children.filter((c) => c !== null),
-		};
-	}
-	const kind = type.includes('SimpleConditionCheckQuestState')
-		? 'quest'
-		: type.includes('SimpleConditionCheckMissionState')
-			? 'mission'
-			: null;
-	if (kind === null) {
-		throw new Error(`unsupported prerequisite ${type}`);
-	}
-	const id = v[kind === 'quest' ? 'questId' : 'missionId'],
-		compare = v.compareOperator,
-		target = v.compareTarget;
-	if (
-		typeof id !== 'string' ||
-		typeof compare !== 'number' ||
-		![0, 1, 2, 3, 4, 5].includes(compare) ||
-		typeof target !== 'number'
-	) {
-		throw new Error('invalid quest prerequisite');
-	}
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- enum domain checked above
-	return { kind, id, compare: compare as 0 | 1 | 2 | 3 | 4 | 5, target };
-};
 
 /**
  * reads a core without importing the browser viewer or changing its archive format.
@@ -190,114 +114,31 @@ async function rawMarkers(atlos: string) {
 // A complete ownership scan is cheap next to compiling the visual packages.
 // No package bytes are needed to distinguish an outside entity from a missing one.
 export async function readEntities(ctx: Context, markers: readonly Marker[]) {
-	const bundle = await ctx.world.manifest();
-	const source = { buildGuid: bundle.guid, contentHash: bundle.contentHash };
-	const group = await ctx.vfs.group(VfsGroup.JsonData),
-		reader = await ctx.memoryPack();
-	const read = async (path: string): Promise<Uint8Array> => {
-		const f = await ctx.vfs.find(VfsGroup.JsonData, path);
-		if (!f) {
-			throw new Error(`missing ${path}`);
-		}
-		return f.readVerified();
-	};
-	const placements = new Map<string, { row: Node; level: string; path: string; kind: string }>();
-	const locks = new Map<string, Node[]>();
-	const levels = await ctx.world.levelConfigs();
-	const sceneFor = (level: string): string =>
-		levels.get(level)?.defaultState.exportedSceneConfigPath?.split('/')[0] ?? '';
-	for (const path of group.catalog.names()) {
-		const match = /^Data\/Json\/LevelData\/([^/]+)\//.exec(path);
-		if (!match || !sceneIds.includes(sceneFor(match[1]))) {
-			continue;
-		}
-		const data = node(reader.decode(await read(path), 'Beyond_Gameplay_LevelDataForMemoryPack'));
-		for (const kind of ['interactives', 'enemies', 'npcs']) {
-			for (const entry of list(data[kind])) {
-				const row = node(entry),
-					id = text(row.levelLogicId);
-				const previous = placements.get(id);
-				if (previous && previous.level !== match[1]) {
-					throw new Error(`ambiguous entity ${id}`);
-				}
-				placements.set(id, { row, level: match[1], path, kind });
-			}
-		}
-		for (const entry of list(data.interactiveLockData)) {
-			const lock = node(entry);
-			locks.set(text(lock.logicIdGlobal), list(lock.locks).map(node));
-		}
-	}
-	const registryPath = 'Data/Json/GameplayConfig/WorldEntityRegistry.json';
-	const registry: Node = node(JSON.parse(new TextDecoder().decode(await read(registryPath))));
-	const proxies = node(registry.npcProxyBriefInfos);
-	const proxyTable = node(
-		JSON.parse(new TextDecoder().decode(await read('Data/Json/GameplayConfig/NpcProxyTable.json'))),
-	);
-	const proxyLevels = node(proxyTable.dataTable);
-	const game = new GameState();
-	const points: Point[] = [];
-	for (const { id, tier, region, subregion } of markers) {
-		const placed = placements.get(id),
-			proxy = proxies[id];
-		if (!placed && !proxy) {
-			throw new Error(`unresolved point ${id}`);
-		}
-		const proxyConfig = proxy ? node(proxyLevels[text(node(proxy).proxyId)]) : undefined;
-		const level = placed?.level ?? text(proxyConfig?.levelId ?? '');
-		const scene = sceneFor(level);
-		if (!sceneIds.includes(scene)) throw new Error('unresolved scene for ' + id + ': ' + level);
-		const unknown: string[] = [],
-			row = placed?.row ?? node(proxy);
-		let gate: GameCondition | null = null;
-		try {
-			gate = condition(row.progressLockCondition);
-		} catch (error) {
-			unknown.push(error instanceof Error ? error.message : String(error));
-		}
-		const prerequisite = gate ? { alternatives: game.requirements(gate) } : null;
-		if (!placed) {
-			unknown.push('npc-activation');
-		}
-		if (placed && row.createState !== 0) {
-			unknown.push('script-spawn');
-		}
-		const lockKinds = new Map([
-			[1, 'ScriptLock'],
-			[2, 'MiniGame'],
-			[4, 'Quest'],
-			[5, 'Sludge'],
-		]);
-		const pointLocks = (locks.get(id) ?? []).map((lock) => ({
-			kind: lockKinds.get(Number(lock.unlockType)) ?? `Unknown:${text(lock.unlockType)}`,
-			quests: typeof lock.questId === 'string' && lock.questId ? [lock.questId] : [],
-			games: list(lock.miniGameIds).map(String),
-		}));
-		if (pointLocks.length) {
-			unknown.push('interaction-runtime');
-		}
-		points.push({
+	const { readLevels } = await import('3d-data-builder/levels');
+	const { owners } = await readLevels(ctx, {
+		owners: { scenes: sceneIds, ids: markers.map((m) => m.id) },
+	});
+	const { source, controls: drafts } = owners;
+	const points: Point[] = owners.entities.map((entity, index) => {
+		const { id, scene, level, position, condition, locks, unknown, source } = entity;
+		const { region, subregion, tier } = markers[index];
+		return {
 			id,
 			scene,
 			level,
 			region,
 			subregion,
 			tier,
-			position: vec(row.position),
-			condition: prerequisite,
-			locks: pointLocks,
+			position,
+			condition,
+			locks,
 			drivers: [],
 			unknown,
 			presets: [],
-			source: {
-				path: placed?.path ?? registryPath,
-				kind: placed?.kind ?? 'npc-proxy',
-				createState: typeof row.createState === 'number' ? row.createState : null,
-			},
-		});
-	}
-	const drafts = game.controls(),
-		missions = await labelStory(ctx.world, drafts);
+			source,
+		};
+	});
+	const missions = await labelStory(ctx.world, drafts);
 	const extra: CompanionControl[] = drafts.map((control) => {
 		if (control.source.kind !== 'user') {
 			throw new Error(`companion control ${control.id} is not user-set`);

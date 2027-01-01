@@ -127,7 +127,7 @@ async function cold(t: TestContext) {
                 template: 'chest',
                 templatePath: 'template',
                 source: 'test',
-                position: [1, 0, 0],
+                position: [3, 0, 0],
                 rules,
                 navigationUnresolved: [],
                 navigationGoal: {
@@ -180,6 +180,8 @@ test('prepare from a minimal extractor and open the snapshot offline', async (t)
     const world = await openWorld({ scene: input.scene, snapshot: cached.snapshot });
     try {
       assert.equal(world.catalog?.catalog.targets[0].id, 'map01/map01_lv001/goal');
+      assert.deepEqual(world.catalog?.catalog.targets[0].goal, [1, 0, 0]);
+      assert.equal(world.catalog?.catalog.anchors[0].id, 'start');
       await world.withWindow({ min: [0, 0], max: [1, 1] }, (p) =>
         assert.equal(p.movement.model.gravity, 10),
       );
@@ -188,6 +190,49 @@ test('prepare from a minimal extractor and open the snapshot offline', async (t)
     }
   } finally {
     cached.release();
+  }
+});
+
+test('a foreign travel source prevents publication even when the interaction export is unavailable', async (t) => {
+  const input = await cold(t);
+  const { open } = input.producer;
+  input.producer.open = async (...args) => ({
+    ...(await open(...args)),
+    async travel() {
+      return { source: { ...source, buildGuid: 'different' }, points: [] };
+    },
+    async interactions() {
+      throw Error('unavailable interactions');
+    },
+  });
+  await assert.rejects(prepare(input), /Travel source mismatch/);
+});
+
+test('a combined export with foreign anchors cannot replace a selected snapshot', async (t) => {
+  const input = await cold(t);
+  const ready = await prepare(input);
+  ready.release();
+  const producer: Producer = {
+    compatibility: 'fixture-2',
+    async open(...args) {
+      const reader = await input.producer.open(...args);
+      return {
+        ...reader,
+        async catalog() {
+          return {
+            travel: { source: { ...source, buildGuid: 'foreign' }, points: [] },
+            interactions: await reader.interactions(),
+          };
+        },
+      };
+    },
+  };
+  await assert.rejects(prepare({ ...input, producer, refresh: true }), /Travel source mismatch/);
+  const current = await prepare({ ...input, readyOnly: true });
+  try {
+    assert.equal(current.snapshot.catalog.key, ready.snapshot.catalog.key);
+  } finally {
+    current.release();
   }
 });
 

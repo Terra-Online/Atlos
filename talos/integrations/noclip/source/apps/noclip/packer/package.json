@@ -8,6 +8,7 @@
 	},
 	"type": "module",
 	"dependencies": {
+		"3d-data-builder": "workspace:*",
 		"@endfield/cli": "workspace:*",
 		"@endfield/formats": "workspace:*",
 		"@endfield/game-data": "workspace:*",
