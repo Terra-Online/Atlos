@@ -5,10 +5,17 @@ import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx
 import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
 import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
 import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
+import { splitInstances } from '../../../.cache/noclip/apps/noclip/viewer/src/render/core/limits';
 
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+it('splits the mesh instance layout when a device grants a lower vertex storage limit', () => {
+    const limits = { maxStorageBuffersPerShaderStage: 44, maxStorageBuffersInVertexStage: 8 };
+    expect(splitInstances(limits)).toBe(true);
+    expect(splitInstances({ ...limits, maxStorageBuffersInVertexStage: 44 })).toBe(false);
 });
 
 it('recognizes reduced Windows Chrome versions without mistaking Edge or a different OS for Chrome 158', () => {

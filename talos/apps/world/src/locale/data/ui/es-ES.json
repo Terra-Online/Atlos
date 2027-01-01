@@ -18,6 +18,8 @@
       "retry": "Reintentar",
       "retryReduced": "Reintentar con menos carga",
       "retryWebGL2": "Reintentar con WebGL2",
+      "notes": "Opcional: modelo del dispositivo, versión del sistema, navegador o controlador gráfico, y qué hacías al producirse el error.",
+      "recovered": "Informar del error gráfico tras la recuperación",
       "unsupported": "Vista previa 3D no compatible",
       "send": "Enviar comentarios",
       "notice": "El canal Issue del Discord de OEM recibe el error y el diagnóstico del dispositivo, sin datos de cuenta ni capturas. La copia privada se guarda hasta 30 días y se elimina en las 24 horas siguientes a la entrega.",

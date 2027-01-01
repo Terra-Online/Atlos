@@ -94,6 +94,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
     const initial: SceneRequest = launch.point
         ? { point: launch.point }
         : { region: launch.region, subregion: launch.subregion };
+    let destination = initial;
     const index = currentAsset<Catalog>();
     const navigation = currentAsset<Navigation>();
     const partitionFile = currentAsset<Companion>();
@@ -271,8 +272,10 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
 
     return {
         initial,
+        get destination() { return destination; },
         subregions: subregions.size ? [...subregions.keys()] : undefined,
         start(request: SceneRequest) {
+            if (!('stream' in request)) destination = request;
             const id = ++revision;
             const ready = select(request, id);
             // A superseded selection may never reach the serialized viewer.

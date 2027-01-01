@@ -18,6 +18,8 @@
       "retry": "Thử lại",
       "retryReduced": "Thử lại với tải thấp",
       "retryWebGL2": "Thử lại bằng WebGL2",
+      "notes": "Không bắt buộc: mẫu thiết bị, phiên bản hệ điều hành, trình duyệt hoặc trình điều khiển đồ họa và thao tác khi xảy ra lỗi.",
+      "recovered": "Báo lỗi đồ họa sau khi khôi phục",
       "unsupported": "Môi trường này không hỗ trợ xem trước 3D",
       "send": "Gửi phản hồi",
       "notice": "Kênh Issue trên Discord của OEM sẽ nhận lỗi và dữ liệu chẩn đoán thiết bị, không kèm thông tin tài khoản hay ảnh chụp màn hình. Bản sao riêng tư được lưu tối đa 30 ngày và xóa trong vòng 24 giờ sau khi gửi thành công.",

@@ -8,9 +8,9 @@ World starts the preferred WebGPU adapter lookup alongside scene metadata. A mis
 
 If the WebGPU API is missing, no adapter qualifies or the browser declines device creation, the host can open WebGL2 once on the viewport canvas. The WebGL2 backend and shader translator load only on this path. Both backends share scene selection, decoding, streaming, frame scheduling and graphics preferences. The viewer checks the actual WebGL2 context for `EXT_color_buffer_float`. Merely exposing `WebGL2RenderingContext` cannot establish that floating-point render targets work.
 
-Cancellation, driver resets, timeouts and loss of an active device or context stop the attempt. A fatal pipeline error also stops the renderer. These failures require a user action to remount the canvas. After a Windows device removal the lower-load retry changes the power preference, uses core device limits and enables the 1,250 ms queue watchdog. Preferences are [hints](https://developer.mozilla.org/en-US/docs/Web/API/GPU/requestAdapter), so either request can still return the same GPU. If reduced device creation also reports removal, or a WebGPU pipeline reports an invalid layout, the error panel can open WebGL2 directly on a fresh canvas.
+World can start reduced WebGL2 on a fresh canvas after D3D12 device removal during queue creation, a fatal WebGPU pipeline error or confirmed WebGPU device loss. A reported out-of-memory failure first tries reduced WebGPU once. If that device also runs out of memory, World can try reduced WebGL2. A loss or refused creation of a standard WebGL2 context can reopen it once with lower load. These attempts complete before the error panel appears.
 
-An out-of-memory error can offer one lower-load retry. If WebGL2 loses its context or the browser declines to create one, the same action opens WebGL2 on a fresh canvas with reduced output and residency budgets. A repeat failure leaves diagnostics visible. WebGL2 capability failures such as missing render-target support still end the attempt with compatibility guidance.
+Each recovery uses a fresh canvas and the last requested point or area. Lower load caps output and residency and enables the 1,250 ms queue watchdog. Cancellation, hangs, explicit driver resets and timeouts stop automatic recovery. WebGL2 capability failures such as missing render-target support end with compatibility guidance.
 
 ## Interpreting failures
 
@@ -25,6 +25,8 @@ An out-of-memory error can offer one lower-load retry. If WebGL2 loses its conte
 
 Use the negotiated device limits and enabled features to reproduce a problem. An adapter may advertise more than the device grants, and its identity can be empty.
 
+The mesh layout splits instance buffers when the granted vertex-stage storage limit is below its binding count. The effective vertex limit includes the separate limit exposed by some WebGPU implementations.
+
 - The renderer chooses the G-buffer layout using the device's color attachment budget. Depth pyramid and ambient occlusion passes load 32-bit float textures without requiring `float32-filterable`.
 - With `texture-compression-bc`, the original blocks upload directly. Otherwise the worker loads a decoder on demand for the shipped BC1–BC5 and BC7 UNORM formats, including sRGB where applicable. Expanded pixels cost more memory and decode time. Signed BC and BC6H are outside this fallback.
 - Without `indirect-first-instance`, including on WebGL2, the renderer lists instances on the CPU. Texture compression support is negotiated separately from the graphics API.
@@ -37,5 +39,7 @@ Use the negotiated device limits and enabled features to reproduce a problem. An
 The standard frame queue starts with two outstanding submissions. It drains to one after a stall and may borrow a third slot after sustained timely completions. Pipeline compilation shares a limit of twelve jobs, or three during device recovery. Network reads, worker decoding and GPU upload use separate budgets. The 1,536 MiB residency target excludes render targets, browser allocations and driver memory. Output size is constrained by the device. With temporal antialiasing, the moving image may be reconstructed at the output size from a smaller raster.
 
 A successful upload or a clean validation scope does not establish GPU stability. After a system-level timeout, use offline data replay or an isolated test host. Avoid automatic retries or screenshot loops on the affected machine.
+
+On a graphics failure, World can retain the browser's first relevant layout validation, the scene and level, and recorded output and resource sizes. A user can send these with the failed attempts and optional device, version and reproduction notes from the error panel or from Feedback after a recovery. The recorded resource sizes cover allocations World tracks and cannot measure available graphics memory.
 
 For a local reproduction on a suitable test system, run `node scripts/bench-world-preview.mjs --url <URL> --out <directory> --webgl2` from `talos`. This makes adapter discovery return empty while keeping the WebGPU API present. To exercise the WebGPU core path in a separate run, use `--core-features --core-limits` instead. Check GPU errors, textured draw counts and the image on both the first visit and a return visit. Neither test simulates a different driver. For a reported device hang, preserve the original browser version, OS, point, driver, device-loss reason and GPU process log.

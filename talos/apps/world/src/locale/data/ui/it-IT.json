@@ -18,6 +18,8 @@
       "retry": "Riprova",
       "retryReduced": "Riprova con carico ridotto",
       "retryWebGL2": "Riprova con WebGL2",
+      "notes": "Facoltativo: modello del dispositivo, versione del sistema, del browser o del driver grafico e cosa stavi facendo al momento dell’errore.",
+      "recovered": "Segnala l’errore grafico dopo il ripristino",
       "unsupported": "Anteprima 3D non supportata",
       "send": "Invia feedback",
       "notice": "Il canale Issue del Discord di OEM riceve l’errore e la diagnostica del dispositivo, senza dati dell’account né screenshot. La copia privata resta per un massimo di 30 giorni e viene eliminata entro 24 ore dalla consegna.",

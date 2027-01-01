@@ -65,6 +65,8 @@ it('starts a mixed partition from its bundled edition without fetching an index'
     expect(seen.some((url) => url.endsWith('index.json'))).toBe(false);
     expect(seen.some((url) => url.includes('/map02/'))).toBe(true);
     expect(seen.some((url) => url.includes('/map01/'))).toBe(false);
+    expect((await scenes.start({ point: '1' }).ready)?.target.id).toBe('1');
+    expect(scenes.destination).toEqual({ point: '1' });
 });
 
 it('warms an indexed overview in a mixed partition without giving point visits its focus', async () => {

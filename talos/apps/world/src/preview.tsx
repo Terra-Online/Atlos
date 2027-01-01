@@ -31,7 +31,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { type GraphicsInfo, type Viewer } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo, Viewer } from '@endfield/noclip-viewer/host';
 import { Failure } from './failure';
 
 import type { Sample } from './minimap';
@@ -71,19 +71,22 @@ export const Preview = ({
     graphics,
     scenes,
     panelRoot,
+    attempts,
     showCamera,
 }: {
     viewer: Viewer;
     graphics?: GraphicsInfo;
     scenes: Scenes;
     panelRoot: HTMLElement | null;
+    attempts?: readonly GraphicsAttempt[];
     showCamera: boolean;
 }) => {
     const [bar, setBar] = useState<HTMLElement | null>(null);
     const { uiVisible, toggleUI, showUI } = useUIVisibility();
     const visible = !showCamera || uiVisible;
+    const initial = useRef(attempts?.length ? scenes.destination : scenes.initial).current;
     const { element: mapRoot, present, phase, enabled, change, setReveal, setRoute, update } =
-        useMinimap('point' in scenes.initial, visible);
+        useMinimap('point' in initial, visible);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
     const [area, setArea] = useState<{
         region: string;
@@ -173,7 +176,7 @@ export const Preview = ({
         let catalog: Catalog | null = null,
             selected: Point | null = null,
             preparing: Point | null = null;
-        let desired: ReturnType<Scenes['start']> | null = scenes.start(scenes.initial),
+        let desired: ReturnType<Scenes['start']> | null = scenes.start(initial),
             busy = false,
             loaded = '';
         let pointTarget = true;
@@ -677,7 +680,7 @@ export const Preview = ({
             viewer.controls.groundHeight = null;
             navigate.current = () => {};
         };
-    }, [viewer, scenes, reply, apply, update, setReveal, showUI]);
+    }, [viewer, scenes, initial, reply, apply, update, setReveal, showUI]);
     return (
         <>
             {visible && area && (
@@ -737,7 +740,7 @@ export const Preview = ({
                 <Failure scene reason={failure.reason} graphics={graphics}
                     retry={{ mode: 'normal', run: () => navigate.current(failure.request) }} />
             )}
-            {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
+            {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} attempts={attempts} />}
             {showCamera && (
                 <WorldHeadBar
                     viewer={viewer}

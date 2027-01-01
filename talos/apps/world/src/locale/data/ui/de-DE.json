@@ -18,6 +18,8 @@
       "retry": "Erneut versuchen",
       "retryReduced": "Mit weniger Last erneut versuchen",
       "retryWebGL2": "Mit WebGL2 erneut versuchen",
+      "notes": "Optional: Gerätemodell, Betriebssystem-, Browser- oder Grafiktreiberversion und was Sie beim Fehler getan haben.",
+      "recovered": "Behobenen Grafikfehler melden",
       "unsupported": "3D-Vorschau wird hier nicht unterstützt",
       "send": "Feedback senden",
       "notice": "Der Kanal „Issue“ im OEM-Discord erhält den Fehler und die Gerätediagnose, ohne Kontodaten oder Screenshots. Wir speichern eine private Kopie für bis zu 30 Tage und löschen sie innerhalb von 24 Stunden nach Zustellung.",

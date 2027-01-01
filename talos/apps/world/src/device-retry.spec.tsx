@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../../.cache/noclip/apps/noclip/viewer/src/app';
 import type { Viewer } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer';
@@ -28,6 +28,7 @@ it.each([
     });
     render(
         <App
+            autoRecover
             overlay={() => null}
             failureView={(reason, retry) => (
                 <button type="button" onClick={retry?.run}>{retry?.mode === 'reduced' ? 'Light' : 'Normal'} {reason}</button>
@@ -44,24 +45,27 @@ it.each([
 });
 
 it.each([
-    ['Out of Memory', undefined, world.failure.retryReduced],
+    ['Out of Memory', undefined, false],
     ['GPU pipeline compilation failed (render: mesh/prepass-lit/back/unorm16x4/unorm16x2, validation). Pipeline layout is not valid or created from different device',
-        undefined, world.failure.retryWebGL2],
-    ['WebGL2 context lost.', 'webgl2', world.failure.retryReduced],
-] as const)('offers one deliberate recovery for %s', async (reason, backend, label) => {
+        undefined, true],
+    ['WebGL2 context lost.', 'webgl2', true],
+] as const)('recovers automatically before showing %s', async (reason, backend, switchesToWebGL) => {
     let graphics: GraphicsInfo | undefined;
+    let failRecovery: () => void = () => {};
     create.mockImplementation((_canvas, stopped, _signal, _profile, _preference, beforeDevice, report) => {
         const reduced = beforeDevice?.(false) === true;
         report?.({
             backend, stage: 'renderer', preference: 'default', reduced,
             progress: backend === 'webgl2' ? 0 : 4,
         });
-        queueMicrotask(() => stopped(reason));
+        if (create.mock.calls.length === 1) queueMicrotask(() => stopped(reason));
+        else failRecovery = () => stopped('GPU process crashed');
         return new Promise(() => {});
     });
     const fallback = vi.fn();
     render(
         <App
+            autoRecover
             fallback={fallback}
             graphics={info => { graphics = info; }}
             overlay={() => null}
@@ -69,15 +73,36 @@ it.each([
                 <Failure reason={message} retry={retry} graphics={graphics} />}
         />,
     );
-    const retry = await screen.findByRole('button', { name: label });
-    expect(screen.getByRole('alert').textContent).toBe(reason);
-    expect(create).toHaveBeenCalledOnce();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(create.mock.calls[0][2].aborted).toBe(true);
-    fireEvent.click(retry);
-    expect((await screen.findByRole('alert')).textContent).toBe(reason);
-    expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][0]).not.toBe(create.mock.calls[0][0]);
     if (reason === 'Out of Memory') expect(graphics?.reduced).toBe(true);
-    if (backend === 'webgl2') expect(create.mock.calls[1][8]).toMatchObject({ reduced: true });
-    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    if (switchesToWebGL) expect(create.mock.calls[1][8]).toMatchObject({ webgl: { reduced: true } });
+    act(failRecovery);
+    expect((await screen.findByRole('alert')).textContent).toBe('GPU process crashed');
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button').textContent).toBe(world.failure.send);
+});
+
+it('stops after memory failures on both lower-load backends', async () => {
+    const aborted: AbortSignal[] = [];
+    create.mockImplementation((_canvas, stopped, signal, _profile, _preference, beforeDevice, report, _fallback, recovery) => {
+        const backend = recovery?.webgl ? 'webgl2' : undefined;
+        aborted.push(signal);
+        report?.({ backend, stage: 'renderer', preference: 'default', reduced: beforeDevice?.(false) === true });
+        queueMicrotask(() => stopped('Out of Memory'));
+        return new Promise(() => {});
+    });
+    render(<App autoRecover fallback={vi.fn()} overlay={() => null}
+        failureView={(reason, retry, attempts) =>
+            <Failure reason={reason} retry={retry} attempts={attempts} />} />);
+    expect((await screen.findByRole('alert')).textContent).toBe('Out of Memory');
+    expect(aborted).toHaveLength(3);
+    expect(aborted.every(signal => signal.aborted)).toBe(true);
+    expect(create.mock.calls.map(call => call[8])).toEqual([
+        undefined, { reduced: true, webgl: undefined },
+        { reduced: true, webgl: { reason: 'Out of Memory', from: 'out-of-memory', reduced: true } },
+    ]);
+    expect(screen.getByRole('button').textContent).toBe(world.failure.send);
 });

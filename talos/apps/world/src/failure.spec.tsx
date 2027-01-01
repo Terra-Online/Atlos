@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Viewer, ViewerApp, type GraphicsInfo, type OpenFallback } from '@endfield/noclip-viewer/host';
 import { prepareAdapter } from '@endfield/noclip-viewer/package-source';
-import { Failure } from './failure';
+import { Failure, RecoveredReport } from './failure';
 import { worldIssue } from './issue';
 import { world } from './locale/data/ui/en-US.json';
 import { open as openWebGL } from './webgl/device';
@@ -23,6 +23,7 @@ function openViewer(fallback?: OpenFallback) {
     render(
         <ViewerApp
             fallback={fallback}
+            autoRecover
             overlay={() => null}
             showSidePanels={false}
             graphics={info => { graphics = info; }}
@@ -116,38 +117,31 @@ it('does not open WebGL2 for an aborted adapter lookup or a crashed GPU process'
     expect(fallback).not.toHaveBeenCalled();
 });
 
-it('switches to WebGL2 on a fresh canvas after a repeated D3D12 queue removal', async () => {
+it('automatically switches to lower-load WebGL2 on a fresh canvas after D3D12 queue removal', async () => {
     const message = 'D3D12 create command queue failed with DXGI_ERROR_DEVICE_REMOVED (0x887A0005)';
     const requestDevice = vi.fn().mockRejectedValue(new Error(message));
     const requestAdapter = vi.fn(() => Promise.resolve({
         info: { vendor: 'intel', architecture: 'gen-12lp' }, limits: {}, features: new Set(), requestDevice,
     }));
     vi.stubGlobal('navigator', { gpu: { requestAdapter }, userAgent: 'Windows NT 10.0 Chrome/159.0' });
-    const fallback = vi.fn<OpenFallback>().mockRejectedValue(new DOMException('No floating-point targets', 'NotSupportedError'));
-    openViewer(fallback);
-    const retry = await screen.findByRole('button', { name: failure.retryReduced });
-    expect(requestDevice).toHaveBeenCalledOnce();
-    fireEvent.click(retry);
-    const useWebGL = await screen.findByRole('button', { name: failure.retryWebGL2 });
-    expect(screen.queryByRole('button', { name: failure.retryReduced })).toBeNull();
-    expect(screen.getByRole('alert').textContent).toBe(message);
-    expect(screen.getByRole('heading').textContent).toBe(failure.title);
-    expect(screen.getByText(failure.help.removed)).toBeTruthy();
-    expect(requestDevice).toHaveBeenCalledTimes(2);
-    expect(requestAdapter).toHaveBeenCalledTimes(2);
-    expect(fallback).not.toHaveBeenCalled();
+    const opening = Promise.withResolvers<Awaited<ReturnType<OpenFallback>>>();
+    const fallback = vi.fn<OpenFallback>().mockReturnValue(opening.promise);
+    const graphics = openViewer(fallback);
     const oldCanvas = document.querySelector('canvas');
-    fireEvent.click(useWebGL);
+    await waitFor(() => expect(fallback).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(graphics()).toMatchObject({ backend: 'webgl2', reduced: true, fallbackFrom: 'device-removed' });
+    opening.reject(new DOMException('No floating-point targets', 'NotSupportedError'));
     expect((await screen.findByRole('alert')).textContent)
         .toBe(message + '\nWebGL2: No floating-point targets');
     expect(fallback).toHaveBeenCalledOnce();
     expect(fallback.mock.calls[0][0]).not.toBe(oldCanvas);
-    expect(requestAdapter).toHaveBeenCalledTimes(2);
-    expect(requestDevice).toHaveBeenCalledTimes(2);
+    expect(requestAdapter).toHaveBeenCalledOnce();
+    expect(requestDevice).toHaveBeenCalledOnce();
     expect(screen.getByRole('button').textContent).toBe(failure.send);
 });
 
-it('offers one fresh WebGL2 context attempt when context creation is declined', async () => {
+it('automatically tries one fresh WebGL2 context when context creation is declined', async () => {
     const requestAdapter = vi.fn().mockResolvedValue(null);
     vi.stubGlobal('navigator', {
         gpu: { requestAdapter },
@@ -159,11 +153,7 @@ it('offers one fresh WebGL2 context attempt when context creation is declined', 
         return null;
     });
     const graphics = openViewer(openWebGL);
-    const retry = await screen.findByRole('button', { name: failure.retryReduced });
-    expect(screen.getByRole('alert').textContent).toContain('Too many active contexts');
-    expect(contexts).toHaveBeenCalledOnce();
     const oldCanvas = document.querySelector('canvas');
-    fireEvent.click(retry);
     const reason = (await screen.findByRole('alert')).textContent!;
     expect(reason).toContain('Too many active contexts');
     expect(screen.getByRole('button').textContent).toBe(failure.send);
@@ -173,4 +163,22 @@ it('offers one fresh WebGL2 context attempt when context creation is declined', 
     expect(requestAdapter).toHaveBeenCalledTimes(4);
     expect(worldIssue(reason, 'zh-CN', graphics()).issue?.stage).toContain('reduced / no-context');
     expect(screen.getByText(failure.help.api)).toBeTruthy();
+});
+
+it('sends notes about a recovered issue only after the user submits the diagnostic form', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ ticket: 'OEMIS-B123', threadId: '1' }));
+    vi.stubGlobal('fetch', fetch);
+    render(<RecoveredReport attempts={[{
+        reason: 'WebGL2 context lost.',
+        graphics: { backend: 'webgl2', stage: 'renderer', preference: 'default', progress: 0 },
+    }]} />);
+    fireEvent.click(screen.getByText(failure.recovered));
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(failure.notes), { target: { value: 'Xiaomi tablet, opened the map from the browser.' } });
+    fireEvent.click(screen.getByRole('button', { name: failure.send }));
+    await screen.findByText(/OEMIS-B123/);
+    expect(fetch).toHaveBeenCalledOnce();
+    const options = fetch.mock.calls[0][1];
+    expect(options?.credentials).toBe('omit');
+    expect(options?.body).toEqual(expect.stringContaining('Xiaomi tablet, opened the map from the browser.'));
 });

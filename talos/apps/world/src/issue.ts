@@ -1,4 +1,4 @@
-import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo } from '@endfield/noclip-viewer/host';
 import type { Submission } from '@/services/feedback';
 import { UGCClientError } from '@/services/ugc/error';
 
@@ -26,25 +26,72 @@ function field(value: string, length: number) {
     return clean(value).replace(/\s+/g, ' ').trim().slice(0, length) || '—';
 }
 
+export const MAX_ISSUE_NOTES = 240;
+
+function vertexStorage(limits?: GPUSupportedLimits) {
+    return limits && 'maxStorageBuffersInVertexStage' in limits &&
+        typeof limits.maxStorageBuffersInVertexStage === 'number' ? limits.maxStorageBuffersInVertexStage : undefined;
+}
+
+function reportBody(reason: string, graphics?: GraphicsInfo, attempts: readonly GraphicsAttempt[] = [], notes = '') {
+    const first = attempts[0]?.graphics;
+    const validation = first?.layoutValidation ?? graphics?.layoutValidation;
+    const earlyWorkload = first?.workload;
+    const workload = earlyWorkload ?? graphics?.workload;
+    const vertexLimit = vertexStorage(first?.limits ?? graphics?.limits);
+    const toMiB = (bytes: number) => Math.round(bytes / (1024 ** 2));
+    const sample = workload && [
+        workload.scene, workload.level, workload.output.join('×'),
+        'resident=' + toMiB(workload.residentBytes) + ' MiB',
+        'textures=' + toMiB(workload.textureBytes) + ' MiB',
+        'pool=' + toMiB(workload.poolBytes) + ' MiB',
+        'budget=' + workload.budgetMiB + ' MiB',
+    ].filter(Boolean).join(', ');
+    const trace = attempts.map(({ reason, graphics }) => [
+        graphics?.backend ?? 'webgpu', graphics?.stage, graphics?.reduced && 'reduced',
+        graphics?.failure, field(reason.split(/\r?\n/, 1)[0], 88),
+    ].filter(Boolean).join(' / ')).join(' → ');
+    const note = clean(notes).trim().slice(0, MAX_ISSUE_NOTES);
+    const context = [
+        trace && 'Earlier attempts: ' + trace.slice(0, 250),
+        validation && 'Layout validation: ' + field(validation, 220),
+        vertexLimit !== undefined && validation && 'Vertex storage limit: ' + vertexLimit,
+        sample && (earlyWorkload ? 'Before recovery: ' : 'At failure: ') + field(sample, 180),
+        note && 'User notes: ' + note,
+    ].filter(Boolean).join('\n');
+    const primary = clean(reason).trim() || 'World startup failed';
+    return context ? primary.slice(0, 1198 - context.length) + '\n\n' + context : primary.slice(0, 1200);
+}
+
 /** Snapshot only after a deliberate click. Never probe another adapter or read a user profile. */
-export function worldIssue(reason: string, locale: string, graphics?: GraphicsInfo, scene = false): Submission {
-    const info = graphics?.adapter;
+export function worldIssue(
+    reason: string,
+    locale: string,
+    graphics?: GraphicsInfo,
+    scene = false,
+    options?: { notes?: string; attempts?: readonly GraphicsAttempt[] },
+): Submission {
+    const earlierWebGPU = options?.attempts?.find(({ graphics }) => graphics && graphics.backend !== 'webgl2')?.graphics;
+    const info = graphics?.adapter ?? earlierWebGPU?.adapter;
     const adapter = [info?.vendor, info?.architecture, info?.device, info?.description,
         info?.isFallbackAdapter ? 'fallback' : null].filter(Boolean).join(' ');
-    const limits = graphics?.limits;
+    const limits = graphics?.limits ?? earlierWebGPU?.limits;
     // The WebGL2 backend also has internal budgets for its buffer pools.
     // Only report limits supplied by the browser, never those budgets.
     const activeGL = graphics?.backend === 'webgl2' && graphics.stage !== 'adapter';
+    const webglLimits = activeGL && graphics.limits === limits;
     const metrics = limits && {
-        ...(!activeGL && {
+        ...(!webglLimits && {
             colorBytes: limits.maxColorAttachmentBytesPerSample,
             storage: limits.maxStorageBuffersPerShaderStage,
+            vertexStorage: vertexStorage(limits),
+            samplers: limits.maxSamplersPerShaderStage,
             storageBytes: limits.maxStorageBufferBindingSize, bufferBytes: limits.maxBufferSize,
         }),
         attachments: limits.maxColorAttachments, textures: limits.maxSampledTexturesPerShaderStage,
         layers: limits.maxTextureArrayLayers,
         texture2D: limits.maxTextureDimension2D,
-        ...(activeGL && { texture3D: limits.maxTextureDimension3D }),
+        ...(webglLimits && { texture3D: limits.maxTextureDimension3D }),
     };
     const memory = 'deviceMemory' in navigator && typeof navigator.deviceMemory === 'number'
         ? `, ~${navigator.deviceMemory} GiB` : '';
@@ -62,7 +109,7 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const stageDetail = details.length <= 64 ? details : [stage, ...result].filter(Boolean).join(' / ');
     return {
         submissionId: crypto.randomUUID(),
-        body: clean(reason).trim().slice(0, 1200) || 'World startup failed',
+        body: reportBody(reason, graphics, options?.attempts, options?.notes),
         issue: {
             build: field(build, 96),
             browser: field(navigator.userAgent, 384),

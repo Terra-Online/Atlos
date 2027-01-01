@@ -18,6 +18,8 @@
       "retry": "Cuba lagi",
       "retryReduced": "Cuba lagi dengan beban rendah",
       "retryWebGL2": "Cuba lagi dengan WebGL2",
+      "notes": "Pilihan: model peranti, versi sistem, pelayar atau pemacu grafik, dan perkara yang anda lakukan ketika ralat berlaku.",
+      "recovered": "Laporkan ralat grafik selepas pemulihan",
       "unsupported": "Pratonton 3D tidak disokong di sini",
       "send": "Hantar maklum balas",
       "notice": "Saluran Issue di Discord OEM menerima ralat dan diagnostik peranti tanpa maklumat akaun atau tangkapan skrin. Salinan peribadi disimpan sehingga 30 hari dan dipadam dalam tempoh 24 jam selepas penghantaran berjaya.",

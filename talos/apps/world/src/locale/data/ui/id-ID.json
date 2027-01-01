@@ -18,6 +18,8 @@
       "retry": "Coba lagi",
       "retryReduced": "Coba lagi dengan beban ringan",
       "retryWebGL2": "Coba lagi dengan WebGL2",
+      "notes": "Opsional: model perangkat, versi sistem, peramban atau driver grafis, serta kegiatan saat galat terjadi.",
+      "recovered": "Laporkan galat grafis setelah pemulihan",
       "unsupported": "Pratinjau 3D tidak didukung di sini",
       "send": "Kirim masukan",
       "notice": "Kanal Issue di Discord OEM menerima pesan kesalahan dan diagnostik perangkat tanpa data akun atau tangkapan layar. Salinan pribadi disimpan hingga 30 hari dan dihapus dalam 24 jam setelah terkirim.",
