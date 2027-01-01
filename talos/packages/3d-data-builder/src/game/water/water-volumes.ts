@@ -129,7 +129,7 @@ export const readWaterVolumes = async (
 				unsupported.push({ path, reason: error.message });
 				continue;
 			}
-			files.push(waterRows(data,config.id,levelTag,path));
+			files.push(waterRows(data, config.id, levelTag, path));
 		}
 	}
 	return { ...mergeWater(files), unsupported };

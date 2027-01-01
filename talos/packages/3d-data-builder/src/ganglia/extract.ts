@@ -1,4 +1,4 @@
-import { rename, writeFile } from 'node:fs/promises';
+import { rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -77,7 +77,13 @@ async function readBatch(client: Client, scene: Scene) {
   const { readLevels } = await import('3d-data-builder/levels');
   return withContext(client.config, async (ctx) => {
     await verifyModels(ctx, client, scene);
-    return readLevels(ctx, { travel: true, interactions: scene, walls: scene, devices: scene });
+    const { travel, interactions, walls, devices } = await readLevels(ctx, {
+      travel: true,
+      interactions: scene,
+      walls: scene,
+      devices: scene,
+    });
+    return { catalog: { travel, interactions }, physics: { walls, devices } };
   });
 }
 
@@ -89,9 +95,18 @@ export const game: Producer = {
     if (Number(process.versions.node.split('.')[0]) < 26)
       throw Error('Game extraction requires Node 26.');
     const { readLevels } = await import('3d-data-builder/levels');
-    // Memoize only projected values, never the decoder, VFS or source trees.
+    // Each artifact runs at most once per session. Drop the shared promise
+    // on the second claim so the bake need only retain its own projection.
     let batch: ReturnType<typeof readBatch> | undefined;
-    const shared = () => (batch ??= readBatch(client, scene));
+    function claim() {
+      if (!batch) {
+        batch = readBatch(client, scene);
+        return batch;
+      }
+      const pending = batch;
+      batch = undefined;
+      return pending;
+    }
     return {
       provenance: { tool: '3d-data-builder/levels', modelBytes: 96 },
       async travel() {
@@ -110,14 +125,14 @@ export const game: Producer = {
         return interactions;
       },
       async catalog() {
-        if (together) return shared();
+        if (together) return (await claim()).catalog;
         return withContext(client.config, async (ctx) => {
           await verifyModels(ctx, client, scene);
           return readLevels(ctx, { travel: true, interactions: scene });
         });
       },
       async physics(dir) {
-        return extractPhysics(client, scene, dir, together ? await shared() : undefined);
+        return extractPhysics(client, scene, dir, together ? (await claim()).physics : undefined);
       },
       check: () => unchanged(client),
     };
@@ -176,7 +191,7 @@ async function extractPhysics(
   client: Client,
   scene: Scene,
   dir: string,
-  batch?: Awaited<ReturnType<typeof readBatch>>,
+  batch?: Awaited<ReturnType<typeof readBatch>>['physics'],
 ) {
   const { readLevels } = await import('3d-data-builder/levels');
   const { readMovement } = await import('../game/movement-settings.ts');
@@ -254,5 +269,6 @@ async function extractPhysics(
   for (const file of [manifestName, collisionName, groundName])
     await rename(join(pack, file), join(dir, file));
 
+  await rmdir(pack);
   await unchanged(client);
 }
