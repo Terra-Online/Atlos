@@ -181,6 +181,42 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
   }
 
   const supports = supportsFor(scene, source, request.catalog);
+  const loadCell = async (cell: CollisionInputs['cell'], key: string) => {
+    const files = await collisionChunkFiles(ctx, scene, cell, selection);
+    if (!files.length) return null;
+    const cacheFile = cacheDirectory ? resolve(cacheDirectory, `${key}.json`) : null;
+    let input: CollisionInputs | null = null;
+    if (cacheFile) {
+      try {
+        const cached: CollisionInputs = JSON.parse(await readFile(cacheFile, 'utf8'));
+        if (
+          cached.version === 1 &&
+          cached.scene === scene &&
+          cached.source.buildGuid === source.buildGuid &&
+          cached.source.contentHash === source.contentHash &&
+          isDeepStrictEqual(cached.selection, selection) &&
+          isDeepStrictEqual(cached.cell, cell)
+        ) {
+          input = cached;
+        }
+      } catch {
+        /* Missing or incomplete cache entries are rebuilt from verified source payloads. */
+      }
+    }
+    if (!input) {
+      input = await collectCollisionInputs(ctx, scene, cell, selection, files);
+      if (cacheFile) {
+        const temporary = `${cacheFile}.${process.pid}.tmp`;
+        await writeFile(temporary, JSON.stringify(input));
+        await rename(temporary, cacheFile);
+      }
+    }
+    return input;
+  };
+
+  // Whole-scene batches advance in Z. Keep only the current strip, including
+  // its halo, so neighboring windows share decoded cells without a disk cache.
+  const strip = new Map<string, CollisionInputs>();
   const read = async (
     { bounds, cellSize, minCell, maxCell }: ReturnType<typeof selectWindow>,
     wholeTiles: boolean,
@@ -191,7 +227,7 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
     const pad = wholeTiles ? (Math.ceil(profile.radius / cellSize) + 3) * cellSize : 0;
     const supportBounds = [bounds[0] - pad, bounds[1] - pad, bounds[2] + pad, bounds[3] + pad];
 
-    const cells: ({ x: number; z: number } | 'global')[] = ['global'];
+    const cells: CollisionInputs['cell'][] = ['global'];
     // Adjacent cells may own geometry intersecting the region despite an outside actor origin.
     for (let x = minCell[0]; x <= maxCell[0]; x++) {
       for (let z = minCell[1]; z <= maxCell[1]; z++) {
@@ -199,43 +235,19 @@ export async function openCollision(ctx: Context, request: WindowRequest) {
       }
     }
 
+    for (const [key, { cell }] of strip) {
+      if (cell !== 'global' && (cell.z < minCell[1] || cell.z > maxCell[1])) strip.delete(key);
+    }
     const inputs: CollisionInputs[] = [],
       absent = [];
     for (const cell of cells) {
-      const files = await collisionChunkFiles(ctx, scene, cell, selection);
-      if (!files.length) {
+      const key = cell === 'global' ? 'global' : `${cell.x}_${cell.z}`;
+      const input = (wholeTiles ? strip.get(key) : undefined) ?? (await loadCell(cell, key));
+      if (!input) {
         absent.push(cell);
         continue;
       }
-      const cacheFile = cacheDirectory
-        ? resolve(cacheDirectory, cell === 'global' ? 'global.json' : `${cell.x}_${cell.z}.json`)
-        : null;
-      let input: CollisionInputs | null = null;
-      if (cacheFile) {
-        try {
-          const cached: CollisionInputs = JSON.parse(await readFile(cacheFile, 'utf8'));
-          if (
-            cached.version === 1 &&
-            cached.scene === scene &&
-            cached.source.buildGuid === source.buildGuid &&
-            cached.source.contentHash === source.contentHash &&
-            isDeepStrictEqual(cached.selection, selection) &&
-            isDeepStrictEqual(cached.cell, cell)
-          ) {
-            input = cached;
-          }
-        } catch {
-          /* Missing or incomplete cache entries are rebuilt from verified source payloads. */
-        }
-      }
-      if (!input) {
-        input = await collectCollisionInputs(ctx, scene, cell, selection, files);
-        if (cacheFile) {
-          const temporary = `${cacheFile}.${process.pid}.tmp`;
-          await writeFile(temporary, JSON.stringify(input));
-          await rename(temporary, cacheFile);
-        }
-      }
+      if (wholeTiles) strip.set(key, input);
       inputs.push(input);
       log?.(JSON.stringify({ phase: 'collision-inputs', cell, actors: input.actors.length }));
     }
