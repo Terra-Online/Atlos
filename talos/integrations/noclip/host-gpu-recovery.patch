@@ -1,0 +1,420 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index dfc86c4..feb4608 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,7 +1,10 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+
+ import { nextPreference } from './gfx/preferred-adapter.ts';
+-import { type OpenFallback, type ReportGraphics, GfxUnsupportedError, isDeviceRemoval, NoAdapterError, startupInterrupted } from './gfx/device.ts';
++import {
++	type GraphicsInfo, type OpenFallback, type ReportGraphics, type WebGLRetry,
++	GfxUnsupportedError, NoAdapterError, graphicsFailure, isDeviceRemoval, startupInterrupted,
++} from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -29,11 +32,16 @@ const setParam = (name: string, value: string | null): void => {
+ 	history.replaceState(null, '', url);
+ };
+
++export interface RetryAction {
++	mode: 'normal' | 'reduced' | 'webgl2';
++	run: () => void;
++}
++
+ /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
+ export interface AppProps {
+ 	fallback?: OpenFallback;
+ 	graphics?: ReportGraphics;
+-	failureView?: (reason: string, retry: () => void, reduced: boolean) => ReactNode;
++	failureView?: (reason: string, retry?: RetryAction) => ReactNode;
+ 	/** The host can pause before any device allocation on guarded adapters. */
+ 	guardPrompt?: (start: () => void) => ReactNode;
+ 	/** Pause before even probing an adapter on affected browsers. */
+@@ -52,12 +60,14 @@ export interface AppProps {
+
+ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
+ 	const hosted = overlay !== undefined;
++	const hostedRecovery = hosted && failureView !== undefined;
+ 	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
+ 	const [viewer, setViewer] = useState<Viewer | null>(null);
+-	const [error, setError] = useState<string | null>(null);
++	const [error, setError] = useState<{ reason: string; retry?: RetryAction } | null>(null);
+ 	const [attempt, setAttempt] = useState(0);
+ 	const recovery = useRef<boolean | GPUPowerPreference>(false);
++	const webglRetry = useRef<WebGLRetry | undefined>(undefined);
+ 	const approved = useRef(false);
+ 	const [paused, setPaused] = useState(false);
+ 	const [current, setCurrent] = useState<OpenPackage | null>(null);
+@@ -102,7 +112,9 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 			return;
+ 		}
+ 		const abort = new AbortController();
++		const manualWebGL = webglRetry.current;
+ 		let created: Viewer | null = null;
++		let info: GraphicsInfo | undefined;
+ 		let deadline: number | undefined;
+ 		let allocating = false;
+ 		const stopDeadline = (): void => {
+@@ -119,14 +131,47 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 			// Only an adapter lookup can be retried automatically. Starting another
+ 			// device after a stall or allocation failure can hang the same driver twice.
+ 			const removed = isDeviceRemoval(reason);
+-			if (hosted && retry && !allocating && !removed && !recovery.current) {
++			if (hosted && retry && !allocating && !removed && !recovery.current && !manualWebGL) {
+ 				recovery.current = true;
+ 				setAttempt(value => value + 1);
+ 			} else {
+ 				// Avoid sticking to the same preference after repeated failures.
+ 				recovery.current = hosted && (removed || noAdapter || (allocating && recovery.current))
+ 					? nextPreference(recovery.current) : hosted && allocating;
+-				setError(reason);
++				const failure = info?.failure ??
++					(info?.stage === 'device' || info?.stage === 'renderer' ? graphicsFailure(reason) : undefined);
++				if (info && failure && !info.failure) {
++					info = { ...info, failure };
++					graphics?.(info);
++				}
++				const memory = failure === 'out-of-memory';
++				const webgl = info?.backend === 'webgl2';
++				const reopen = webgl && (memory || failure === 'context-lost' || failure === 'no-context');
++				const switchBackend = !webgl && (failure === 'pipeline-layout' ||
++					(failure === 'device-removed' && info?.stage === 'device' && info.reduced));
++				const useWebGL = hostedRecovery && !!fallback && (reopen || switchBackend);
++				const reduced = hostedRecovery && (approved.current || removed || memory || reopen);
++				const mode = useWebGL && switchBackend ? 'webgl2' : reduced ? 'reduced' : 'normal';
++				// The host can try the other backend once. A repeated loss on the
++				// reduced path cannot start the same attempt again.
++				const exhausted = manualWebGL || (hostedRecovery && !useWebGL && approved.current && (removed || memory));
++				let used = false;
++				const run = () => {
++					if (used) return;
++					used = true;
++					if (useWebGL) {
++						webglRetry.current = {
++							reason, reduced,
++							from: webgl ? info?.fallbackFrom :
++								failure === 'pipeline-layout' ? failure : 'device-removed',
++						};
++					}
++					approved.current = reduced;
++					// Remove the old report and its canvas before loading another device.
++					setError(null);
++					setAttempt(value => value + 1);
++				};
++				setError({ reason, retry: exhausted ? undefined : { mode, run } });
+ 			}
+ 		};
+ 		setError(null);
+@@ -146,10 +191,11 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 				abort.abort();
+ 			}
+ 			return approved.current;
+-		}, (info) => {
+-			if (info.backend === 'webgl2') allocating = true;
+-			graphics?.(info);
+-		}, fallback)
++		}, (status) => {
++			info = status;
++			if (status.backend === 'webgl2') allocating = true;
++			graphics?.(status);
++		}, fallback, manualWebGL)
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+ 				stopDeadline();
+@@ -176,7 +222,7 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+-	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen, graphics, fallback]);
++	}, [hosted, hostedRecovery, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen, graphics, fallback]);
+
+ 	// the current level lives in the URL, so a reload or a shared link opens over the same level
+ 	useEffect(() => {
+@@ -191,16 +237,6 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 		});
+ 	}, [viewer, hosted]);
+
+-	// A different power preference may still resolve to the failed GPU. Only
+-	// reduce load on the explicit, labelled retry, never on adapter discovery.
+-	const reduced = hosted && !!failureView && error !== null && (approved.current || isDeviceRemoval(error));
+-	const retry = () => {
+-		approved.current = reduced;
+-		// Unmount the old report before starting the next lookup. React can
+-		// batch an effect's reset with an immediate rejection of the same text.
+-		setError(null);
+-		setAttempt(value => value + 1);
+-	};
+ 	return (
+ 		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
+ 			<canvas key={attempt} ref={canvasRef} className="viewport" tabIndex={-1} />
+@@ -209,11 +245,11 @@ export const App = ({ graphics, fallback, failureView, guardPrompt, guardOnOpen,
+ 				setPaused(false);
+ 				setAttempt(value => value + 1);
+ 			})}
+-			{error !== null && (failureView?.(error, retry, reduced) ?? (
++			{error !== null && (failureView?.(error.reason, error.retry) ?? (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+-					<p>{error}</p>
+-					<button type="button" onClick={retry}>Retry viewer</button>
++					<p>{error.reason}</p>
++					{error.retry && <button type="button" onClick={error.retry.run}>Retry viewer</button>}
+ 				</div>
+ 			))}
+ 			{viewer !== null && (
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 4afe7d1..ecf8751 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -25,7 +25,7 @@ export interface GfxFeatures {
+ export interface GraphicsInfo {
+ 	backend?: 'webgl2';
+ 	/** WebGPU discovery or allocation result that selected WebGL2. */
+-	fallbackFrom?: 'no-api' | 'no-adapter' | 'adapter' | 'compatibility-only' | 'device';
++	fallbackFrom?: 'no-api' | 'no-adapter' | 'adapter' | 'compatibility-only' | 'device' | 'device-removed' | 'pipeline-layout';
+ 	stage: 'adapter' | 'device' | 'renderer' | 'decoder';
+ 	preference: GPUPowerPreference | 'default';
+ 	adapter?: GPUAdapterInfo;
+@@ -36,8 +36,8 @@ export interface GraphicsInfo {
+ 	reduced?: boolean;
+ 	/** Only a reduced feature level was available. */
+ 	compatibilityOnly?: boolean;
+-	/** Distinguish exhausted discovery and allocation loss from a stopped renderer. */
+-	failure?: 'no-api' | 'no-adapter' | 'device-removed' | 'unsupported';
++	failure?: 'no-api' | 'no-adapter' | 'device-removed' | 'unsupported'
++		| 'out-of-memory' | 'pipeline-layout' | 'context-lost' | 'no-context';
+ }
+
+ export type ReportGraphics = (status: GraphicsInfo) => void;
+@@ -64,6 +64,18 @@ export type OpenFallback = (
+ 	stopped: (reason: string) => void,
+ ) => Promise<Required<Pick<GfxDevice, 'device' | 'surface' | 'features' | 'adapterName'>>>;
+
++/** Explicit recovery on a new canvas after the previous attempt has stopped. */
++export interface WebGLRetry {
++	reason: string;
++	from: GraphicsInfo['fallbackFrom'];
++	reduced: boolean;
++}
++
++/** getContext returned null; the browser may temporarily be unable to allocate a context. */
++export class WebGLContextUnavailable extends Error {
++	override name = 'WebGLContextUnavailable';
++}
++
+ /** thrown when WebGPU is unavailable or the adapter lacks something the viewer needs */
+ export class GfxUnsupportedError extends Error {
+ 	override name = 'GfxUnsupportedError';
+@@ -78,11 +90,23 @@ export class NoAdapterError extends GfxUnsupportedError {
+ export const isDeviceRemoval = (message: string): boolean =>
+ 	/\b(?:0x887a000[567]|DXGI_ERROR_DEVICE_(?:HUNG|REMOVED|RESET))\b/i.test(message);
+
++export const isOutOfMemory = (message: string): boolean =>
++	/\b(?:GPUOutOfMemoryError|out[ _-]*of[ _-]*memory)\b/i.test(message);
++
++export function graphicsFailure(reason: string): GraphicsInfo['failure'] {
++	if (/^WebGL2 context lost\b/i.test(reason)) return 'context-lost';
++	if (isOutOfMemory(reason)) return 'out-of-memory';
++	if (/^GPU pipeline compilation failed \(.+, validation\)\.\s+Pipeline layout is not valid or created from different device\b/i.test(reason)) {
++		return 'pipeline-layout';
++	}
++}
++
+ /** An interrupted driver or an abandoned request must not start another graphics context. */
+ export const startupInterrupted = (error: unknown): boolean =>
+ 	((error instanceof Error || error instanceof DOMException) && (error.name === 'AbortError' || error.name === 'TimeoutError')) ||
+ 	isDeviceRemoval(String(error)) ||
+-	/\b(?:timed? ?out|out[ -]of[ -]memory|(?:device|gpu(?: process)?|driver) (?:was |has been )?(?:lost|removed|reset|hung|crashed))\b/i.test(String(error));
++	isOutOfMemory(String(error)) ||
++	/\b(?:timed? ?out|(?:device|gpu(?: process)?|driver) (?:was |has been )?(?:lost|removed|reset|hung|crashed))\b/i.test(String(error));
+
+ /** Try the host backend once, before any renderer owns the canvas. */
+ export const openFallbackDevice = async (
+@@ -98,10 +122,20 @@ export const openFallbackDevice = async (
+ 	}
+ 	const fallbackFrom = status.compatibilityOnly ? 'compatibility-only' :
+ 		status.failure === 'no-api' || status.failure === 'no-adapter' ? status.failure : status.stage;
+-	const opening: GraphicsInfo = {
++	return openWebGLDevice(cause, {
+ 		backend: 'webgl2', fallbackFrom, preference: status.preference, stage: 'adapter',
+ 		adapter: status.adapter, limits: status.limits, features: status.features,
+-	};
++	}, signal, graphics, open);
++};
++
++export const openWebGLDevice = async (
++	cause: unknown,
++	opening: GraphicsInfo,
++	signal: AbortSignal,
++	graphics: ReportGraphics,
++	open: () => ReturnType<OpenFallback>,
++): Promise<GfxDevice> => {
++	signal.throwIfAborted();
+ 	graphics(opening);
+ 	signal.throwIfAborted();
+ 	let opened: Awaited<ReturnType<OpenFallback>>;
+@@ -110,23 +144,28 @@ export const openFallbackDevice = async (
+ 	} catch (error) {
+ 		signal.throwIfAborted();
+ 		const message = (e: unknown) => e instanceof Error || e instanceof DOMException ? e.message : String(e);
+-		const detail = message(cause) + '\nWebGL2: ' + message(error);
++		const first = message(cause);
++		const next = '\nWebGL2: ' + message(error);
++		const detail = first.endsWith(next) ? first : first + next;
+ 		if (error instanceof DOMException && error.name === 'NotSupportedError') {
+ 			graphics({ ...opening, failure: 'unsupported' });
+ 			throw new GfxUnsupportedError(detail);
+ 		}
++		const failure = error instanceof WebGLContextUnavailable ? 'no-context' : graphicsFailure(message(error));
++		if (failure) graphics({ ...opening, failure });
+ 		throw new Error(detail);
+ 	}
+ 	const { device } = opened;
+ 	try {
+ 		signal.throwIfAborted();
+ 		graphics({
+-			backend: 'webgl2', fallbackFrom, preference: 'default', stage: 'renderer',
++			backend: 'webgl2', fallbackFrom: opening.fallbackFrom, preference: 'default', stage: 'renderer',
++			reduced: opening.reduced,
+ 			features: [...device.features], limits: device.limits,
+ 		});
+ 		return {
+ 			...opened, root: tgpu.initFromDevice({ device }), presentationFormat: 'rgba8unorm',
+-			guarded: false, recovery: false,
++			guarded: opening.reduced === true, recovery: false,
+ 		};
+ 	} catch (error) {
+ 		device.destroy();
+@@ -286,8 +325,12 @@ export const createGfxDevice = async (
+ 		.catch(() => {});
+ 	device.addEventListener('uncapturederror', (event) => {
+ 		console.error('webgpu:', event.error.message);
++		if (typeof GPUOutOfMemoryError !== 'undefined' && event.error instanceof GPUOutOfMemoryError) {
++			const detail = event.error.message;
++			report(isOutOfMemory(detail) ? detail : detail ? 'Out of Memory: ' + detail : 'Out of Memory');
++			return;
++		}
+ 		if (isDeviceRemoval(event.error.message) ||
+-			(typeof GPUOutOfMemoryError !== 'undefined' && event.error instanceof GPUOutOfMemoryError) ||
+ 			(typeof GPUInternalError !== 'undefined' && event.error instanceof GPUInternalError)) {
+ 			report(event.error.message || 'GPU allocation or internal error');
+ 		}
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index e44459e..be8600d 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -1,5 +1,5 @@
+ import type { TgpuComputePipeline, TgpuRenderPipeline } from 'typegpu';
+-import { isDeviceRemoval } from './device.ts';
++import { isDeviceRemoval, isOutOfMemory } from './device.ts';
+
+ /** a handle to an asynchronously compiled TypeGPU pipeline */
+ export interface AsyncPipeline<P> {
+@@ -160,8 +160,8 @@ export class PipelineCache {
+
+ const retryable = (error: unknown): boolean =>
+ 	typeof GPUPipelineError !== 'undefined' && error instanceof GPUPipelineError &&
+-	error.reason === 'internal' && !isDeviceRemoval(error.message) &&
+-	!/out[ _-]?of[ _-]?memory|device (?:was )?(?:lost|removed|hung|reset)|tim(?:eout|ed out)/i.test(error.message);
++	error.reason === 'internal' && !isDeviceRemoval(error.message) && !isOutOfMemory(error.message) &&
++	!/device (?:was )?(?:lost|removed|hung|reset)|tim(?:eout|ed out)/i.test(error.message);
+
+ class CompilationQueue {
+ 	#slots: number;
+diff --git a/apps/noclip/viewer/src/gfx/preferred-adapter.ts b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+index 2d6e863..d5fcae3 100644
+--- a/apps/noclip/viewer/src/gfx/preferred-adapter.ts
++++ b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+@@ -33,12 +33,20 @@ export function prepareAdapter(): void {
+ /** Never delay geometry hints for a device decision. */
+ export const canWarmBlocks = (): boolean => bc;
+
+-export function takeAdapter(defaultAdapter: boolean): Promise<GPUAdapter | null> {
+-	const first = pending;
++/** Stop carrying WebGPU compression hints into a new graphics attempt. */
++export function discardPreparedAdapter(): void {
+ 	pending = undefined;
+-	if (!defaultAdapter && first) return first;
+ 	attempt++;
+ 	bc = false;
++}
++
++export function takeAdapter(defaultAdapter: boolean): Promise<GPUAdapter | null> {
++	const first = pending;
++	if (!defaultAdapter && first) {
++		pending = undefined;
++		return first;
++	}
++	discardPreparedAdapter();
+ 	return defaultAdapter ? Promise.resolve(null) : preferred();
+ }
+
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
+index 13439fe..cf2fa76 100644
+--- a/apps/noclip/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
+@@ -1,7 +1,8 @@
+ /** renderer integration surface for an independently built host application */
+ export type { GraphicsInfo, OpenFallback } from './gfx/device.ts';
++export { WebGLContextUnavailable } from './gfx/device.ts';
+ export { RangeAllocator } from './gfx/range-allocator.ts';
+-export { App as ViewerApp } from './app.tsx';
++export { App as ViewerApp, type RetryAction } from './app.tsx';
+ export { Viewer, type OverlayFrame } from './viewer/viewer.ts';
+ export { httpSource } from './package/package-source.ts';
+ export { prepareViewerPackage } from './package/viewer-package.ts';
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 772685d..6cfd968 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -23,7 +23,11 @@ import { ROW_BYTES, ROW_WORDS } from '../content/instance-rows.ts';
+ import { type AppliedVolume, sameApplied } from '../environment/blend.ts';
+ import { windClockRate } from '../environment/environment.ts';
+ import { limitOptions } from '../gfx/workload.ts';
+-import { type GfxDevice, type GraphicsInfo, type OpenFallback, type ReportGraphics, createGfxDevice, openFallbackDevice } from '../gfx/device.ts';
++import {
++	type GfxDevice, type GraphicsInfo, type OpenFallback, type ReportGraphics, type WebGLRetry,
++	createGfxDevice, openFallbackDevice, openWebGLDevice,
++} from '../gfx/device.ts';
++import { discardPreparedAdapter } from '../gfx/preferred-adapter.ts';
+ import { compareStrings } from '../math/compare.ts';
+ import { DecodePool, DecoderLost } from '../package/decode-pool.ts';
+ import type { PackageSource } from '../package/package-source.ts';
+@@ -422,6 +426,7 @@ export class Viewer {
+ 		beforeDevice?: (guarded: boolean) => boolean | void,
+ 		graphics?: ReportGraphics,
+ 		fallback?: OpenFallback,
++		webglRetry?: WebGLRetry,
+ 	): Promise<Viewer> {
+ 		let status: GraphicsInfo | undefined;
+ 		let viewer: Viewer | undefined;
+@@ -438,11 +443,21 @@ export class Viewer {
+ 			graphics?.(info);
+ 		};
+ 		let gfx: GfxDevice;
+-		try {
+-			gfx = await createGfxDevice(stopped, profileGpu, defaultAdapter, signal, beforeDevice, report);
+-		} catch (cause) {
+-			if (!fallback) throw cause;
+-			gfx = await openFallbackDevice(cause, status, signal, report, () => fallback(canvas, signal, stopped));
++		const open = fallback && (() => fallback(canvas, signal, stopped));
++		if (webglRetry && open) {
++			signal.throwIfAborted();
++			discardPreparedAdapter();
++			gfx = await openWebGLDevice(webglRetry.reason, {
++				backend: 'webgl2', fallbackFrom: webglRetry.from, stage: 'adapter',
++				preference: 'default', reduced: webglRetry.reduced,
++			}, signal, report, open);
++		} else {
++			try {
++				gfx = await createGfxDevice(stopped, profileGpu, defaultAdapter, signal, beforeDevice, report);
++			} catch (cause) {
++				if (!open) throw cause;
++				gfx = await openFallbackDevice(cause, status, signal, report, open);
++			}
+ 		}
+ 		const decoderFailed = () => {
+ 			if (status) graphics?.({ ...status, stage: 'decoder' });

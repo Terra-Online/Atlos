@@ -17,6 +17,7 @@
       "title": "Det går inte att öppna 3D-vyn",
       "retry": "Försök igen",
       "retryReduced": "Försök igen med lägre belastning",
+      "retryWebGL2": "Försök igen med WebGL2",
       "unsupported": "3D-förhandsvisning stöds inte här",
       "send": "Skicka feedback",
       "notice": "Felet och enhetsdiagnostiken skickas till kanalen Issue på OEM:s Discord utan kontouppgifter eller skärmbilder. En privat kopia sparas i högst 30 dagar och raderas inom 24 timmar efter leverans.",

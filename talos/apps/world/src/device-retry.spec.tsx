@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../../.cache/noclip/apps/noclip/viewer/src/app';
 import type { Viewer } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer';
+import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
+import { Failure } from './failure';
+import { world } from './locale/data/ui/en-US.json';
 
 const create = vi.hoisted(() => vi.fn<typeof Viewer.create>());
 vi.mock('../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer', () => ({
@@ -26,8 +29,8 @@ it.each([
     render(
         <App
             overlay={() => null}
-            failureView={(reason, retry, lighter) => (
-                <button type="button" onClick={retry}>{lighter ? 'Light' : 'Normal'} {reason}</button>
+            failureView={(reason, retry) => (
+                <button type="button" onClick={retry?.run}>{retry?.mode === 'reduced' ? 'Light' : 'Normal'} {reason}</button>
             )}
         />,
     );
@@ -38,4 +41,43 @@ it.each([
     fireEvent.click(button);
     expect(loads).toEqual([false, reduced]);
     if (reduced) expect(create.mock.calls[1][4]).toBe('low-power');
+});
+
+it.each([
+    ['Out of Memory', undefined, world.failure.retryReduced],
+    ['GPU pipeline compilation failed (render: mesh/prepass-lit/back/unorm16x4/unorm16x2, validation). Pipeline layout is not valid or created from different device',
+        undefined, world.failure.retryWebGL2],
+    ['WebGL2 context lost.', 'webgl2', world.failure.retryReduced],
+] as const)('offers one deliberate recovery for %s', async (reason, backend, label) => {
+    let graphics: GraphicsInfo | undefined;
+    create.mockImplementation((_canvas, stopped, _signal, _profile, _preference, beforeDevice, report) => {
+        const reduced = beforeDevice?.(false) === true;
+        report?.({
+            backend, stage: 'renderer', preference: 'default', reduced,
+            progress: backend === 'webgl2' ? 0 : 4,
+        });
+        queueMicrotask(() => stopped(reason));
+        return new Promise(() => {});
+    });
+    const fallback = vi.fn();
+    render(
+        <App
+            fallback={fallback}
+            graphics={info => { graphics = info; }}
+            overlay={() => null}
+            failureView={(message, retry) =>
+                <Failure reason={message} retry={retry} graphics={graphics} />}
+        />,
+    );
+    const retry = await screen.findByRole('button', { name: label });
+    expect(screen.getByRole('alert').textContent).toBe(reason);
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0][2].aborted).toBe(true);
+    fireEvent.click(retry);
+    expect((await screen.findByRole('alert')).textContent).toBe(reason);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][0]).not.toBe(create.mock.calls[0][0]);
+    if (reason === 'Out of Memory') expect(graphics?.reduced).toBe(true);
+    if (backend === 'webgl2') expect(create.mock.calls[1][8]).toMatchObject({ reduced: true });
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
 });

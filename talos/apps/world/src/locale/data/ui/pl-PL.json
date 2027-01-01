@@ -17,6 +17,7 @@
       "title": "Nie można otworzyć podglądu 3D",
       "retry": "Spróbuj ponownie",
       "retryReduced": "Ponów z mniejszym obciążeniem",
+      "retryWebGL2": "Ponów próbę z WebGL2",
       "unsupported": "Podgląd 3D nie jest tu obsługiwany",
       "send": "Wyślij opinię",
       "notice": "Kanał Issue na Discordzie OEM otrzyma błąd i dane diagnostyczne urządzenia bez danych konta i zrzutów ekranu. Prywatną kopię przechowujemy do 30 dni i usuwamy w ciągu 24 godzin od dostarczenia.",

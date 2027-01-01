@@ -55,8 +55,11 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const progress = typeof graphics?.progress === 'number'
         ? `submitted=${graphics.progress}` : graphics?.progress;
     const failure = graphics?.compatibilityOnly ? 'compatibility-only' : graphics?.failure;
-    const details = [stage, !activeGL && (graphics?.preference ?? 'unknown'), graphics?.fallbackFrom,
-        graphics?.backend, progress, graphics?.reduced && 'reduced', failure];
+    const result = [graphics?.backend, progress, graphics?.reduced && 'reduced', failure];
+    const details = [stage, !activeGL && (graphics?.preference ?? 'unknown'), graphics?.fallbackFrom, ...result]
+        .filter(Boolean).join(' / ');
+    // Keep the submitted frame count and terminal failure together when a retry adds more detail.
+    const stageDetail = details.length <= 64 ? details : [stage, ...result].filter(Boolean).join(' / ');
     return {
         submissionId: crypto.randomUUID(),
         body: clean(reason).trim().slice(0, 1200) || 'World startup failed',
@@ -66,7 +69,7 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
             locale: field(locale, 32),
             device: field(`${navigator.hardwareConcurrency} logical CPUs${memory}`, 128),
             display: field(`${screen.width}×${screen.height} @${devicePixelRatio}x, ${screen.colorDepth} bit, viewport ${innerWidth}×${innerHeight}`, 128),
-            stage: field(details.filter(Boolean).join(' / '), 64),
+            stage: field(stageDetail, 64),
             adapter: field(adapter, 256),
             limits: field(Object.entries(metrics ?? {}).filter(([, n]) => Number.isFinite(n))
                 .map(([name, n]) => name + '=' + n).join(', '), 320),

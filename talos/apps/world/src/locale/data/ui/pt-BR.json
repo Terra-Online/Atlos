@@ -17,6 +17,7 @@
       "title": "Não foi possível abrir a prévia em 3D",
       "retry": "Tentar de novo",
       "retryReduced": "Tentar com carga reduzida",
+      "retryWebGL2": "Tentar novamente com WebGL2",
       "unsupported": "Este ambiente não oferece suporte à prévia 3D",
       "send": "Enviar feedback",
       "notice": "O canal Issue do Discord do OEM recebe o erro e o diagnóstico do dispositivo, sem dados da conta ou capturas de tela. A cópia privada é mantida por até 30 dias e apagada em até 24 horas após a entrega.",

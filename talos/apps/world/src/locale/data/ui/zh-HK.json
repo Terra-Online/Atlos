@@ -17,6 +17,7 @@
       "title": "無法開啟 3D 預覽",
       "retry": "重試",
       "retryReduced": "降低負載重試",
+      "retryWebGL2": "使用 WebGL2 重試",
       "unsupported": "目前環境不支援 3D 預覽",
       "send": "傳送意見",
       "notice": "錯誤及裝置診斷資料會傳至 OEM Discord 的 Issue 頻道，不含帳戶或截圖。私密副本最多保留 30 天，送達後 24 小時內刪除。",

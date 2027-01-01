@@ -735,7 +735,7 @@ export const Preview = ({
             {status && <output className='panel oem-status'>{status}</output>}
             {failure && (
                 <Failure scene reason={failure.reason} graphics={graphics}
-                    retry={() => navigate.current(failure.request)} />
+                    retry={{ mode: 'normal', run: () => navigate.current(failure.request) }} />
             )}
             {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
             {showCamera && (

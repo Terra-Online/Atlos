@@ -17,6 +17,7 @@
       "title": "Pratonton 3D tidak dapat dibuka",
       "retry": "Cuba lagi",
       "retryReduced": "Cuba lagi dengan beban rendah",
+      "retryWebGL2": "Cuba lagi dengan WebGL2",
       "unsupported": "Pratonton 3D tidak disokong di sini",
       "send": "Hantar maklum balas",
       "notice": "Saluran Issue di Discord OEM menerima ralat dan diagnostik peranti tanpa maklumat akaun atau tangkapan skrin. Salinan peribadi disimpan sehingga 30 hari dan dipadam dalam tempoh 24 jam selepas penghantaran berjaya.",

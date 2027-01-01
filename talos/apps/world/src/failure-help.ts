@@ -35,6 +35,7 @@ export function failureHelp(
     if (!stage) return '';
     if (stage === 'decoder') return help.runtime;
     if (stage === 'renderer') return help.renderer.replace('{backend}', webgl ? 'WebGL2' : 'WebGPU');
+    if (webgl && graphics?.failure === 'no-context' && graphics.reduced) return help.api;
     if (webgl && stage === 'adapter') return help.webgl;
     if (stage === 'device' && graphics?.failure === 'device-removed') return help.removed;
     if (stage !== 'api' && stage !== 'adapter' && stage !== 'compatibility') return help[stage];

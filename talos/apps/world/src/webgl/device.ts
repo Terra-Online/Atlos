@@ -1,4 +1,4 @@
-import type { OpenFallback } from '@endfield/noclip-viewer/host';
+import { WebGLContextUnavailable, type OpenFallback } from '@endfield/noclip-viewer/host';
 import { programs } from '@endfield/noclip-viewer/shader-programs';
 import { dryLighting, waterLighting } from './lighting.ts';
 import { foldIrradiance } from './irradiance.ts';
@@ -17,6 +17,11 @@ type GL = WebGL2RenderingContext;
 interface ProvokingVertex {
     readonly FIRST_VERTEX_CONVENTION_WEBGL: GLenum;
     provokingVertexWEBGL(mode: GLenum): void;
+}
+
+function contextMessage(event: Event): string {
+    const detail = (event as WebGLContextEvent).statusMessage;
+    return typeof detail === 'string' ? detail.trim().slice(0, 180) : '';
 }
 type Transfer = GPUTexelCopyBufferLayout & { buffer: Buffer };
 
@@ -133,7 +138,10 @@ class Device {
             maxStorageBuffersPerShaderStage: 8,
             maxColorAttachmentBytesPerSample: 40,
         };
-        this.#onLoss = () => stopped('WebGL2 context lost.');
+        this.#onLoss = event => {
+            const detail = contextMessage(event);
+            stopped(detail ? 'WebGL2 context lost. ' + detail : 'WebGL2 context lost.');
+        };
         canvas.addEventListener('webglcontextlost', this.#onLoss);
     }
 
@@ -235,10 +243,18 @@ class Device {
 
 export const open: OpenFallback = async (canvas, signal, stopped) => {
     signal.throwIfAborted();
-    const gl = canvas.getContext('webgl2', {
-        alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false,
-    });
-    if (!gl) throw new DOMException('Unable to create a WebGL2 context.', 'NotSupportedError');
+    let detail = '';
+    const noteCreationError = (event: Event) => { detail = contextMessage(event); };
+    canvas.addEventListener('webglcontextcreationerror', noteCreationError);
+    let gl: GL | null;
+    try {
+        gl = canvas.getContext('webgl2', {
+            alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false,
+        });
+    } finally {
+        canvas.removeEventListener('webglcontextcreationerror', noteCreationError);
+    }
+    if (!gl) throw new WebGLContextUnavailable('Unable to create a WebGL2 context.' + (detail ? ' ' + detail : ''));
     let backend: Device;
     try {
         if (!gl.getExtension('EXT_color_buffer_float'))
@@ -248,7 +264,10 @@ export const open: OpenFallback = async (canvas, signal, stopped) => {
         if (gl.isContextLost()) throw new Error('WebGL2 context lost during startup.');
         backend = new Device(canvas, gl, stopped);
     } catch (error) {
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        const lost = gl.isContextLost();
+        if (!lost) gl.getExtension('WEBGL_lose_context')?.loseContext();
+        signal.throwIfAborted();
+        if (lost) throw new Error('WebGL2 context lost during startup.', { cause: error });
         throw error;
     }
     // TypeGPU accepts only the branded browser types. This private command

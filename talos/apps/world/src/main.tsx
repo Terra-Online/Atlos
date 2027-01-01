@@ -40,8 +40,13 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
                 <ViewerApp
                     fallback={fallback}
                     graphics={(info) => { graphics = info; }}
-                    failureView={(reason, retry, reduced) => (
-                        <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} stop={stop} />
+                    failureView={(reason, retry) => (
+                        <Failure
+                            reason={reason}
+                            retry={retry?.mode === 'webgl2' && typeof WebGL2RenderingContext === 'undefined' ? undefined : retry}
+                            graphics={graphics}
+                            stop={stop}
+                        />
                     )}
                     showSidePanels={inspectRoute}
                     filtersUrl={
