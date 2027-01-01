@@ -13,7 +13,9 @@ export { Camera, type Plane, sweepPlanes } from './scene/camera.ts';
 export { type CameraPose } from './scene/noclip-controls.ts';
 export { pointPreview } from './scene/point-preview.ts';
 export { pointViewKey } from './scene/point-view-cache.ts';
-export { type PointDraw, type Triangle, pointBlocked, pointFrameFits, pointPose } from './scene/point-view.ts';
+export {
+	type PointDraw, type PointScratch, type Triangle, pointBlocked, pointFrameFits, pointPose,
+} from './scene/point-view.ts';
 export { buildTileTree } from './scene/tile-tree.ts';
 export { Selector } from './streaming/selection.ts';
 export { type ContentItem } from './streaming/stream-manager.ts';

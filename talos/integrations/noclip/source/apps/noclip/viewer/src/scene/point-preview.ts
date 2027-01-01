@@ -13,6 +13,7 @@ import type { ViewerPackage } from '../package/viewer-package.ts';
 import type { CameraPose } from './noclip-controls.ts';
 import {
 	type PointDraw,
+	type PointScratch,
 	type Triangle,
 	pointBlocked,
 	pointEnclosure,
@@ -23,6 +24,7 @@ import {
 
 /**
  * @param ground terrain sampler shared with ordinary point framing
+ * @param scratch optional exclusive storage. Callbacks must consume the supplied triangles synchronously.
  * @returns a view and optional authored obstruction states; unrelated controls are never switched
  */
 export const pointPreview = async (
@@ -39,6 +41,7 @@ export const pointPreview = async (
 		score: (pose: CameraPose, triangles: readonly Triangle[]) => number;
 	},
 	focus?: (pose: CameraPose, triangles: readonly Triangle[], targets: readonly PointDraw[]) => number[],
+	scratch?: PointScratch,
 ): Promise<Omit<PointView, 'key'>> => {
 	const visibility = (values: ReadonlyMap<number, number>) =>
 		groupsShown(states, conditionResults(states, resolveSceneValues(states, values)));
@@ -46,6 +49,7 @@ export const pointPreview = async (
 	const targets: PointDraw[] = [];
 	let triangles = await pointTriangles(pkg, pool, target, original, signal, {
 		radius: framing ? 26 : 16,
+		scratch,
 		sources: !!focus,
 		onTarget: focus && ((draw) => targets.push(draw)),
 	});
@@ -128,7 +132,7 @@ export const pointPreview = async (
 	const union = original.map(
 		(shown, group) => shown || candidates.some((candidate) => candidate.shown[group]),
 	);
-	triangles = await pointTriangles(pkg, pool, target, union, signal, { radius: 26, sources: !!focus });
+	triangles = await pointTriangles(pkg, pool, target, union, signal, { radius: 26, sources: !!focus, scratch });
 	initialTriangles = visible(original);
 	const initialEnclosure =
 		enclosure ?? (initial.clear ? pointEnclosure(initial.position, initialTriangles) : Infinity);
