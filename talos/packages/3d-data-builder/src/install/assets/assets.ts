@@ -340,9 +340,9 @@ export class AssetResolver {
 		if (known !== undefined) {
 			return known;
 		}
-		const candidates = [near, ...this.manifest.bundle(near).dependencies].filter(
-			(index) => !this.#scanned.has(index),
-		);
+		// Diagnostics are persisted in scene packages. A warm scan must describe the same closure.
+		const { dependencies } = this.manifest.bundle(near);
+		const candidates = [near, ...dependencies].filter((index) => !this.#scanned.has(index));
 		const BATCH = 16;
 		for (let i = 0; i < candidates.length; i += BATCH) {
 			// oxlint-disable-next-line no-await-in-loop -- batches stop opening bundles once the CAB is found
@@ -353,7 +353,7 @@ export class AssetResolver {
 			}
 		}
 		throw new Error(
-			`${key} isn't in ${this.manifest.bundleName(near)} or its ${candidates.length - 1} dependencies`,
+			`${key} isn't in ${this.manifest.bundleName(near)} or its ${dependencies.length} dependencies`,
 		);
 	}
 
