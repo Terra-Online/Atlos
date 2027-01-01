@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { loadAdapter } from '#@/bench/adapter.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { prepareCoverage, type CoveragePass } from '#@/bench/prepare-coverage.ts';
@@ -23,7 +25,7 @@ const { values } = parseArgs({
     'solver-config': { type: 'string' },
     scene: { type: 'string', default: 'map02' },
     'data-root': { type: 'string' },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: sourceRoot },
   },
 });
 if (values.help) {

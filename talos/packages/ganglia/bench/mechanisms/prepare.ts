@@ -4,6 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
+import { sourceRoot, extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { parseInputIndex } from '#@/bench/mechanisms/input-index.ts';
 import { readSuite, type Suite } from '#@/bench/mechanisms/suite.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
@@ -77,7 +79,7 @@ export async function prepareNavigation(extractor: string, routing: string, scen
     targets: [],
   };
   const { groundData } = (await import(
-    pathToFileURL(resolve(extractor, 'packages/extractor/src/game/ground-data.ts')).href
+    pathToFileURL(extractorFile(extractor, 'game/ground-data.ts')).href
   )) as {
     groundData(
       nav: unknown,
@@ -100,7 +102,7 @@ export async function main() {
     options: {
       config: { type: 'string' },
       output: { type: 'string' },
-      extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+      extractor: { type: 'string', default: sourceRoot },
       suite: { type: 'string', default: resolve(root, 'bench/scenes/mechanisms/suite.json') },
       plan: { type: 'boolean' },
       help: { type: 'boolean' },
@@ -119,7 +121,7 @@ export async function main() {
   const output = resolve(values.output);
   const extractor = resolve(values.extractor);
   const config = resolve(values.config);
-  const cli = resolve(extractor, 'packages/extractor/src/cli.ts');
+  const cli = extractorFile(extractor, 'cli.ts');
   if (values.plan) {
     console.log(
       JSON.stringify(

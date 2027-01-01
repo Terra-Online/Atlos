@@ -1,0 +1,49 @@
+{
+	"name": "@endfield/noclip-packer",
+	"version": "0.0.0",
+	"private": true,
+	"description": "packs a local Endfield install into noclip viewer packages and audits them",
+	"bin": {
+		"endfield-noclip": "./src/cli.ts"
+	},
+	"type": "module",
+	"dependencies": {
+		"@endfield/cli": "workspace:*",
+		"@endfield/formats": "workspace:*",
+		"@endfield/game-data": "workspace:*",
+		"@endfield/install": "workspace:*",
+		"@endfield/noclip-format": "workspace:*",
+		"@endfield/noclip-viewer": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0",
+		"@mary-ext/czar": "^0.1.2",
+		"@mary-ext/ds-queue": "^0.1.0",
+		"@opendfieldmap/ganglia": "workspace:*",
+		"@opendfieldmap/ganglia-data": "workspace:*",
+		"@optique/core": "^1.4.0",
+		"@optique/run": "^1.4.0",
+		"dds-ktx-parser": "^2.0.0",
+		"meshoptimizer": "1.3.0"
+	},
+	"scripts": {
+		"type-check": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"@webgpu/types": "0.1.74",
+		"typescript": "7.0.2"
+	},
+	"exports": {
+		"./commands/oem": "./src/commands/oem.ts",
+		"./commands/oem-boot": "./src/commands/oem-boot.ts",
+		"./commands/oem-check": "./src/commands/oem-check.ts",
+		"./commands/oem-navigation": "./src/commands/oem-navigation.ts",
+		"./commands/oem-release": "./src/commands/oem-release.ts",
+		"./commands/oem-views": "./src/commands/oem-views.ts",
+		"./commands/oem-web": "./src/commands/oem-web.ts",
+		"./game/physical-input": "./src/game/physical-input.ts",
+		"./game/prefabs/prefab-root": "./src/game/prefabs/prefab-root.ts",
+		"./pipeline/read-package": "./src/pipeline/read-package.ts",
+		"./route-cache": "./src/route-cache.ts",
+		"./write-route": "./src/write-route.ts"
+	}
+}

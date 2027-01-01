@@ -1,11 +1,12 @@
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import { z } from 'zod';
 
+import type { Input } from '#@/src/extractor/game/traversal-links.ts';
 import type { Surface } from '#@/src/geometry.ts';
-import type { PhysicalInput, PhysicalMovement, DeviceFacts } from '#@/src/physical.ts';
+import type { PhysicalInput, PhysicalMovement } from '#@/src/physical.ts';
 import type { Source, StaticSupportMesh } from '#@/src/scene-pack.ts';
-import { gameModule } from '#@/src/tool.ts';
 
 export interface Movement {
   source: Source;
@@ -13,7 +14,7 @@ export interface Movement {
   defaultProfile: { radius: number; height: number };
   sustainedSprint: PhysicalInput['locomotion'];
 }
-export interface Traversal {
+export type Traversal = Input & {
   scene: string;
   source: Source;
   staticSupports: StaticSupportMesh[];
@@ -21,7 +22,7 @@ export interface Traversal {
   followingSupports: NonNullable<PhysicalInput['devices']>['followingSupports'];
   unsupportedMovingSupports?: unknown[];
   unsupportedStructures?: unknown[];
-}
+};
 export type Navigation = {
   scene: string;
   source: Source;
@@ -30,7 +31,7 @@ export type Navigation = {
 };
 
 export async function normalize(
-  root: string,
+  external: string | undefined,
   scene: string,
   source: Source,
   movement: Movement,
@@ -69,15 +70,9 @@ export async function normalize(
     stepUp: field('stepOffset'),
     stepDown: field('stepDownOffset'),
   };
-  const {
-    normalizeDevices,
-  }: {
-    normalizeDevices: (
-      d: Traversal,
-      ref: { source: Source; scene: string },
-      radius: number,
-    ) => DeviceFacts;
-  } = await import(gameModule(root, 'game/traversal-links'));
+  const { normalizeDevices }: typeof import('./extractor/game/traversal-links.ts') = external
+    ? await import(pathToFileURL(external).href)
+    : await import('./extractor/game/traversal-links.ts');
   const { initial, capacity } = z
     .object({ initial: z.number(), capacity: z.number() })
     .parse(movement.sustainedSprint.stamina);

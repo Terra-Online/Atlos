@@ -1,3 +1,4 @@
+import { extractorFile } from '../integrations/noclip/paths.ts';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,8 +15,8 @@ if (!values.log || !values.extractor || !values.output) {
 const events = (await readFile(values.log, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const queued = events.findLast(event => event.command && (!values.run || event.run === values.run));
 if (!queued || queued.command[0] !== 'player-route') throw new Error('Expected a recorded player-route command');
-const { run } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/commands/player-route.ts')));
-const { createRouteCache } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/route-cache.ts')));
+const { run } = await import(pathToFileURL(extractorFile(values.extractor, 'commands/player-route.ts')));
+const { createRouteCache } = await import(pathToFileURL(extractorFile(values.extractor, 'route-cache.ts')));
 const directory = resolve(values.output);
 await mkdir(directory, { recursive: true });
 const cache = createRouteCache();

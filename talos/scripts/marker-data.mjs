@@ -19,7 +19,7 @@ const normalizeRawMarker = (raw, subregionId) => {
   };
 };
 
-const readManualOverrides = async () =>
+export const readManualOverrides = async () =>
   JSON.parse(await fs.readFile(MANUAL_OVERRIDE_FILE, 'utf8'));
 
 const loadMarkerShards = async () => {

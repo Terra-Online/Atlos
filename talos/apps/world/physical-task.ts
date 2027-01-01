@@ -1,7 +1,7 @@
 import {
     physicalResources,
     type PhysicalResources,
-} from '../../.cache/noclip/packages/extractor/src/game/physical-input.ts';
+} from '@endfield/noclip-packer/game/physical-input';
 import {
     readPhysicalWork,
     type PhysicalWork,

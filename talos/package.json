@@ -30,7 +30,8 @@
     "dev:world": "node ./scripts/dev-app.mjs world",
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
-    "noclip:prepare": "node ./scripts/noclip.mjs prepare",
+    "noclip": "node ./integrations/noclip/source/apps/noclip/packer/src/cli.ts",
+    "ef": "node ./integrations/noclip/source/packages/cli/src/cli.ts",
     "bench:world": "node scripts/bench-world.mjs",
     "dev:layers": "node ./scripts/dev-layers.mjs"
   },
@@ -71,6 +72,10 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@endfield/formats": "workspace:*",
+    "@endfield/noclip-format": "workspace:*",
+    "@endfield/noclip-packer": "workspace:*",
+    "@mary-ext/czar": "0.1.2",
     "@aws-sdk/client-s3": "^3.958.0",
     "@aws-sdk/lib-storage": "^3.1014.0",
     "@eslint/js": "^9.22.0",
@@ -99,6 +104,7 @@
     "jsdom": "^26.1.0",
     "playwright": "1.66.0",
     "postcss": "^8.5.6",
+    "oxlint": "1.93.0",
     "prettier": "3.6.2",
     "sass": "^1.85.1",
     "sharp": "^0.35.2",

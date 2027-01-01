@@ -1,3 +1,4 @@
+import { extractorFile } from '../integrations/noclip/paths.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -205,10 +206,10 @@ export async function main(argv = process.argv.slice(2)) {
     const profiler = createStageProfiler();
     const hooks = installStageHooks(profiler, { instrument: !values.baseline });
     const setupStart = performance.now();
-    const { run } = await import(pathToFileURL(resolve(values.extractor, `packages/extractor/src/commands/${values.command}.ts`)));
+    const { run } = await import(pathToFileURL(extractorFile(values.extractor, `commands/${values.command}.ts`)));
     let cache;
     if (values.command === 'player-route') {
-        const { createRouteCache } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/route-cache.ts')));
+        const { createRouteCache } = await import(pathToFileURL(extractorFile(values.extractor, 'route-cache.ts')));
         cache = createRouteCache();
     }
     const setupMs = performance.now() - setupStart;

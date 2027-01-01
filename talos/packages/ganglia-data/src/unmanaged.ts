@@ -1,11 +1,14 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
 import { gameplayCatalog } from '#@/src/catalog.ts';
 import { normalize, type Movement, type Traversal, type Navigation } from '#@/src/facts.ts';
 import { type Manifest, manifestName } from '#@/src/scene-pack.ts';
+
+import { sourceRoot, extractorFile } from '../../../integrations/noclip/paths.ts';
+export { sourceRoot, extractorFile };
 
 const directory = z
   .string()
@@ -34,7 +37,7 @@ export function parseInputIndex(value: unknown): InputIndex {
 
 export interface Pack {
   dataRoot: string;
-  extractor: string;
+  extractor?: string;
   scene: string;
   travelPoints?: string;
 }
@@ -52,7 +55,9 @@ export async function unpack({ scene, dataRoot, extractor, travelPoints }: Pack)
   const { source } = await read<Manifest>(join(directory, manifestName));
   const routing = join(dataRoot, 'routing');
   const facts = await normalize(
-    join(extractor, 'packages/extractor/src'),
+    extractor && resolve(extractor) !== sourceRoot
+      ? extractorFile(extractor, 'game/traversal-links.ts')
+      : undefined,
     scene,
     source,
     await read<Movement>(join(routing, 'movement-settings-current.json')),

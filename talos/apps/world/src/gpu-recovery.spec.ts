@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { isWindowsChrome } from '@/platform/platform';
-import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
-import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/pipeline-cache';
-import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
-import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
-import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
+import { createGfxDevice } from '../../../integrations/noclip/source/apps/noclip/viewer/src/gfx/device';
+import { PipelineCache } from '../../../integrations/noclip/source/apps/noclip/viewer/src/gfx/pipeline-cache';
+import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../integrations/noclip/source/apps/noclip/viewer/src/gfx/preferred-adapter';
+import { guardedAdapter, limitOptions, outputSize } from '../../../integrations/noclip/source/apps/noclip/viewer/src/gfx/workload';
+import { DEFAULT_OPTIONS } from '../../../integrations/noclip/source/apps/noclip/viewer/src/viewer/options';
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -275,7 +275,7 @@ it.each([
 it('stops without another animation callback and ignores hidden time and late completions', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('document', { hidden: false });
-    const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
+    const { FrameQueue } = await import('../../../integrations/noclip/source/apps/noclip/viewer/src/viewer/frame-queue');
     const stalled = vi.fn();
     const frames = new FrameQueue(stalled, true);
     const render = vi.fn();
@@ -307,7 +307,7 @@ it('does not retry or hide a device allocation failure', async () => {
 });
 
 it('limits outstanding GPU frames and releases capacity after completion or loss', async () => {
-    const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
+    const { FrameQueue } = await import('../../../integrations/noclip/source/apps/noclip/viewer/src/viewer/frame-queue');
     const lost = vi.fn();
     const frames = new FrameQueue(undefined, false, lost);
     let complete!: () => void, fail!: (reason: Error) => void;

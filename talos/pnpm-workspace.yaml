@@ -6,12 +6,13 @@ packages:
   - apps/layers
   - oem-search
   - oem-relink
-  - .cache/noclip/apps/noclip/viewer
-  - .cache/noclip/apps/noclip/format
-  - .cache/noclip/apps/noclip/packer
-  - .cache/noclip/packages/cli
-  - .cache/noclip/packages/formats
-  - .cache/noclip/packages/install
+  - integrations/noclip/source/apps/noclip/viewer
+  - integrations/noclip/source/apps/noclip/format
+  - integrations/noclip/source/apps/noclip/packer
+  - integrations/noclip/source/packages/cli
+  - integrations/noclip/source/packages/formats
+  - integrations/noclip/source/packages/install
+  - integrations/noclip/source/packages/game-data
   - packages/3d-data-builder
   - packages/ganglia
   - packages/ganglia-data

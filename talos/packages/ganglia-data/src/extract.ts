@@ -2,13 +2,17 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { readDynamicScene } from '@endfield/formats/endfield/dynamic-scene';
+import { withContext } from '@endfield/install/context';
+import { VfsGroup } from '@endfield/install/vfs';
+
 import { checkSpace, GiB } from '#@/src/cache.ts';
 import { type Client, unchanged, select } from '#@/src/client.ts';
-import { type Movement, type Traversal, type Navigation, normalize } from '#@/src/facts.ts';
+import { type Movement, type Traversal, normalize } from '#@/src/facts.ts';
 import { openSceneLoader } from '#@/src/loader.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
 import { gridTiles, tileKey, manifestName, collisionName, groundName } from '#@/src/scene-pack.ts';
-import { gameModule, run, toolRecipe, extractor } from '#@/src/tool.ts';
+import { run, type Command } from '#@/src/tool.ts';
 
 export const profiles = {
   map01: {
@@ -27,41 +31,20 @@ export const profiles = {
   },
 };
 export type Scene = keyof typeof profiles;
-interface Context {
-  world: {
-    manifest(): Promise<{ guid: string; contentHash: string }>;
-    pathLookup(): Promise<(hash: bigint) => string | undefined>;
-  };
-  vfs: {
-    group(kind: string): Promise<{ catalog: { names(): Iterable<string> } }>;
-    read(kind: string, file: string): Promise<Uint8Array>;
-  };
-}
 // Bad row strides can silently drop most models before the first out-of-bounds read.
-export async function probe(root: string, client: Client, scene: Scene) {
-  const base = '../../../../packages/';
-  const {
-    withContext,
-  }: { withContext: (config: string, fn: (ctx: Context) => Promise<void>) => Promise<void> } =
-    await import(gameModule(root, base + 'install/src/context'));
-  const { VfsGroup }: { VfsGroup: { DynamicStreaming: string } } = await import(
-    gameModule(root, base + 'install/src/vfs')
-  );
-  const {
-    readDynamicScene,
-  }: { readDynamicScene: (bytes: Uint8Array) => { grids: { models: { pathHash: bigint }[] }[] } } =
-    await import(gameModule(root, base + 'formats/src/endfield/dynamic-scene'));
+export async function probe(client: Client, scene: Scene) {
   await withContext(client.config, async ({ world, vfs }) => {
     const m = await world.manifest();
     if (m.guid !== client.source.buildGuid || m.contentHash !== client.source.contentHash)
       throw Error('Changed game build');
+    const stride = await world.modelStride();
     const paths = await world.pathLookup();
     const kind = VfsGroup.DynamicStreaming;
     let count = 0,
       missing = 0;
     for (const file of (await vfs.group(kind)).catalog.names()) {
       if (!file.startsWith('Data/DynamicStreaming/PC/Scene/' + scene + '/fb_main_')) continue;
-      for (const grid of readDynamicScene(await vfs.read(kind, file)).grids)
+      for (const grid of readDynamicScene(await vfs.read(kind, file), stride).grids)
         for (const model of grid.models) {
           count++;
           if (!paths(model.pathHash)) missing++;
@@ -75,14 +58,13 @@ export async function probe(root: string, client: Client, scene: Scene) {
 }
 
 async function fromGame<T>(
-  tool: string,
   client: Client,
   dir: string,
-  command: string,
+  command: Command,
   scene?: string,
 ): Promise<T> {
   const file = join(dir, command + '.json');
-  await run(tool, client.config, command, [...(scene ? [scene] : []), '-o', file]);
+  await run(client.config, command, [...(scene ? [scene] : []), '-o', file]);
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
@@ -108,14 +90,12 @@ export const game: Producer = {
     await select(root, client.identity);
     if (Number(process.versions.node.split('.')[0]) < 26)
       throw Error('Game extraction requires Node 26.');
-    const recipe = await toolRecipe();
-    const tool = await extractor(recipe);
     let tested: Promise<void> | undefined;
-    const test = () => (tested ??= probe(tool, client, scene));
-    async function extract(command: string, which?: Scene) {
+    const test = () => (tested ??= probe(client, scene));
+    async function extract(command: Command, which?: Scene) {
       const dir = await mkdtemp(join(root, '.extract-'));
       try {
-        const result = await fromGame(tool, client, dir, command, which);
+        const result = await fromGame(client, dir, command, which);
         await unchanged(client);
         return result;
       } finally {
@@ -123,7 +103,7 @@ export const game: Producer = {
       }
     }
     return {
-      provenance: { tool: recipe.identity },
+      provenance: { tool: '@endfield/game-data', modelBytes: 96 },
       travel: () => extract('travel-points'),
       async interactions() {
         await test();
@@ -131,38 +111,22 @@ export const game: Producer = {
       },
       async physics(dir) {
         await test();
-        return extractPhysics(tool, client, scene, dir);
+        return extractPhysics(client, scene, dir);
       },
       check: () => unchanged(client),
     };
   },
 };
-async function navigation(
-  tool: string,
-  client: Client,
-  scene: Scene,
-  dir: string,
-  movement: Movement,
-) {
+async function navigation(client: Client, scene: Scene, dir: string, movement: Movement) {
   const nav = await fromGame<{ partial?: boolean; assets: { asset: string }[] }>(
-    tool,
     client,
     dir,
     'navmesh',
     scene,
   );
   if (nav.partial) throw Error('Partial navigation for ' + scene);
-  const walls = await fromGame(tool, client, dir, 'air-walls', scene);
-  const {
-    groundData,
-  }: {
-    groundData: (
-      nav: unknown,
-      walls: unknown,
-      request: unknown,
-      settings: { movement: Movement },
-    ) => Navigation & { navigationState: unknown; assets: string[] };
-  } = await import(gameModule(tool, 'game/ground-data'));
+  const walls = await fromGame(client, dir, 'air-walls', scene);
+  const { groundData } = await import('./extractor/game/ground-data.ts');
   // Quest progression selects navigation variants independently of collision scene states.
   const mask = profiles[scene].navigationMask;
   const navigationState = Object.fromEntries(
@@ -200,11 +164,11 @@ async function navigation(
   return { ground, bounds: bounds.map((x, i) => x + (i < 2 ? -2 : 2) * physicalTileSpan) };
 }
 
-export async function extractPhysics(tool: string, client: Client, scene: Scene, dir: string) {
+export async function extractPhysics(client: Client, scene: Scene, dir: string) {
   const tmp = join(dir, 'inputs');
   await mkdir(tmp);
-  const movement = await fromGame<Movement>(tool, client, tmp, 'movement-settings');
-  const devices = await fromGame<Traversal>(tool, client, tmp, 'traversal-devices', scene);
+  const movement = await fromGame<Movement>(client, tmp, 'movement-settings');
+  const devices = await fromGame<Traversal>(client, tmp, 'traversal-devices', scene);
   const profile = profiles[scene];
   if (
     devices.staticSupports.length !== profile.static ||
@@ -219,13 +183,11 @@ export async function extractPhysics(tool: string, client: Client, scene: Scene,
         devices.movingSupports?.length +
         ' moving',
     );
-  const { ground, bounds } = await navigation(tool, client, scene, tmp, movement);
-  const facts = await normalize(tool, scene, client.source, movement, devices, ground);
+  const { ground, bounds } = await navigation(client, scene, tmp, movement);
+  const facts = await normalize(undefined, scene, client.source, movement, devices, ground);
   await writeFile(join(dir, 'facts.json'), JSON.stringify(facts));
   const pack = join(tmp, 'scene');
-  const cli: { run(args: string[], check: () => Promise<void>): Promise<void> } = await import(
-    gameModule(tool, 'commands/player-scene')
-  );
+  const cli = await import('./extractor/commands/player-scene.ts');
   let batches = 0;
   await cli.run(
     [

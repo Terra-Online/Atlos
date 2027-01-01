@@ -1,0 +1,20 @@
+{
+	"name": "@endfield/cli",
+	"version": "0.0.0",
+	"private": true,
+	"description": "datamining CLI for querying a local Endfield install",
+	"bin": {
+		"ef": "./src/cli.ts"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	},
+	"dependencies": {
+		"@endfield/formats": "workspace:*",
+		"@endfield/install": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0",
+		"@optique/core": "^1.4.0",
+		"@optique/run": "^1.4.0"
+	}
+}

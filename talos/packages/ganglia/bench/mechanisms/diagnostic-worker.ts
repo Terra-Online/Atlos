@@ -5,6 +5,8 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
+import { extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { loadScene, type GameAdapter } from '#@/bench/adapters/ganglia-v1/scene.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import {
@@ -124,10 +126,7 @@ process.once('message', async (message: WorkerRequest) => {
   };
   const initialize = async () => {
     checkSetup(item);
-    const adapterEntry = resolve(
-      binding.extractor,
-      'packages/extractor/src/game/physical-input.ts',
-    );
+    const adapterEntry = extractorFile(binding.extractor, 'game/physical-input.ts');
     const adapterKernel = resolve(
       dirname(createRequire(adapterEntry).resolve('@opendfieldmap/ganglia/solver')),
       '../..',
@@ -181,8 +180,7 @@ process.once('message', async (message: WorkerRequest) => {
           })
         : undefined;
       const adapter = (await import(
-        pathToFileURL(resolve(binding.extractor, 'packages/extractor/src/game/physical-input.ts'))
-          .href
+        pathToFileURL(extractorFile(binding.extractor, 'game/physical-input.ts')).href
       )) as GameAdapter;
       const normalized = await adapter.preparePhysicalRoute(
         files,

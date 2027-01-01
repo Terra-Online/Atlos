@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from '../../../.cache/noclip/apps/noclip/viewer/src/app';
-import type { Viewer } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer';
+import { App } from '../../../integrations/noclip/source/apps/noclip/viewer/src/app';
+import type { Viewer } from '../../../integrations/noclip/source/apps/noclip/viewer/src/viewer/viewer';
 
 const create = vi.hoisted(() => vi.fn<typeof Viewer.create>());
-vi.mock('../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer', () => ({
+vi.mock('../../../integrations/noclip/source/apps/noclip/viewer/src/viewer/viewer', () => ({
     Viewer: { create },
 }));
 

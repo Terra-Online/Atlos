@@ -13,6 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, isDeepStrictEqual } from 'node:util';
 
+import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { loadAdapter } from '#@/bench/adapter.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { benchmarkMarkdown } from '#@/bench/markdown.ts';
@@ -35,7 +37,7 @@ const { values } = parseArgs({
     adapter: { type: 'string' },
     'data-root': { type: 'string' },
     scene: { type: 'string', default: 'map02' },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: sourceRoot },
     concurrency: { type: 'string' },
     workers: { type: 'string', default: '1' },
     rounds: { type: 'string', default: '1' },

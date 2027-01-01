@@ -122,9 +122,21 @@ importers:
       '@aws-sdk/lib-storage':
         specifier: ^3.1014.0
         version: 3.1014.0(@aws-sdk/client-s3@3.958.0)
+      '@endfield/formats':
+        specifier: workspace:*
+        version: link:integrations/noclip/source/packages/formats
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:integrations/noclip/source/apps/noclip/format
+      '@endfield/noclip-packer':
+        specifier: workspace:*
+        version: link:integrations/noclip/source/apps/noclip/packer
       '@eslint/js':
         specifier: ^9.22.0
         version: 9.22.0
+      '@mary-ext/czar':
+        specifier: 0.1.2
+        version: 0.1.2
       '@testing-library/dom':
         specifier: ^10.4.0
         version: 10.4.0
@@ -194,6 +206,9 @@ importers:
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
       playwright:
         specifier: 1.66.0
         version: 1.66.0
@@ -252,9 +267,103 @@ importers:
         specifier: ^4.104.0
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
-  .cache/noclip/apps/noclip/format: {}
+  apps/ganglia-server:
+    dependencies:
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/format
+      '@opendfieldmap/ganglia-next':
+        specifier: workspace:*
+        version: link:../../packages/ganglia-next
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
-  .cache/noclip/apps/noclip/packer:
+  apps/intel: {}
+
+  apps/layers:
+    dependencies:
+      '@endfield/cli':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/cli
+      '@endfield/formats':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/formats
+      '@endfield/game-data':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/game-data
+      '@endfield/install':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/install
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/format
+      '@endfield/noclip-packer':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/packer
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+      three-mesh-bvh:
+        specifier: 0.9.18
+        version: 0.9.18(three@0.187.0)
+    devDependencies:
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
+
+  apps/user-hub: {}
+
+  apps/world:
+    dependencies:
+      '@atlos/ganglia-server':
+        specifier: workspace:*
+        version: link:../ganglia-server
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/format
+      '@endfield/noclip-packer':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/packer
+      '@endfield/noclip-viewer':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/viewer
+      '@fontsource-variable/noto-sans-arabic':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/noto-sans-devanagari':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource-variable/noto-sans-kr':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource-variable/noto-sans-thai':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@opendfieldmap/ganglia':
+        specifier: workspace:*
+        version: link:../../packages/ganglia
+      core-js:
+        specifier: 3.52.0
+        version: 3.52.0
+    devDependencies:
+      '@webgpu/types':
+        specifier: ^0.1.74
+        version: 0.1.74
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  integrations/noclip/source/apps/noclip/format: {}
+
+  integrations/noclip/source/apps/noclip/packer:
     dependencies:
       '@endfield/cli':
         specifier: workspace:*
@@ -262,12 +371,18 @@ importers:
       '@endfield/formats':
         specifier: workspace:*
         version: link:../../../packages/formats
+      '@endfield/game-data':
+        specifier: workspace:*
+        version: link:../../../packages/game-data
       '@endfield/install':
         specifier: workspace:*
         version: link:../../../packages/install
       '@endfield/noclip-format':
         specifier: workspace:*
         version: link:../format
+      '@endfield/noclip-viewer':
+        specifier: workspace:*
+        version: link:../viewer
       '@mary-ext/array-fns':
         specifier: ^0.1.0
         version: 0.1.0
@@ -279,7 +394,10 @@ importers:
         version: 0.1.0
       '@opendfieldmap/ganglia':
         specifier: workspace:*
-        version: link:../../../../../packages/ganglia
+        version: link:../../../../../../packages/ganglia
+      '@opendfieldmap/ganglia-data':
+        specifier: workspace:*
+        version: link:../../../../../../packages/ganglia-data
       '@optique/core':
         specifier: ^1.4.0
         version: 1.4.0
@@ -303,7 +421,7 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  .cache/noclip/apps/noclip/viewer:
+  integrations/noclip/source/apps/noclip/viewer:
     dependencies:
       '@endfield/noclip-format':
         specifier: workspace:*
@@ -342,6 +460,9 @@ importers:
         specifier: 0.3.4
         version: 0.3.4
     devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0
@@ -357,6 +478,9 @@ importers:
       sirv:
         specifier: ^3.0.2
         version: 3.0.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
       unplugin-typegpu:
         specifier: ^0.12.9
         version: 0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.5.1)(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
@@ -364,7 +488,7 @@ importers:
         specifier: ^8.3.8
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)
 
-  .cache/noclip/packages/cli:
+  integrations/noclip/source/packages/cli:
     dependencies:
       '@endfield/formats':
         specifier: workspace:*
@@ -382,7 +506,7 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
 
-  .cache/noclip/packages/formats:
+  integrations/noclip/source/packages/formats:
     dependencies:
       '@mary-ext/array-fns':
         specifier: ^0.1.0
@@ -395,7 +519,25 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
 
-  .cache/noclip/packages/install:
+  integrations/noclip/source/packages/game-data:
+    dependencies:
+      '@endfield/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@endfield/formats':
+        specifier: workspace:*
+        version: link:../formats
+      '@endfield/install':
+        specifier: workspace:*
+        version: link:../install
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../apps/noclip/format
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+
+  integrations/noclip/source/packages/install:
     dependencies:
       '@endfield/formats':
         specifier: workspace:*
@@ -406,76 +548,6 @@ importers:
       '@mary-ext/ds-queue':
         specifier: ^0.1.0
         version: 0.1.0
-
-  apps/ganglia-server:
-    dependencies:
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../../.cache/noclip/apps/noclip/format
-      '@opendfieldmap/ganglia-next':
-        specifier: workspace:*
-        version: link:../../packages/ganglia-next
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  apps/intel: {}
-
-  apps/layers:
-    dependencies:
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
-      three-mesh-bvh:
-        specifier: 0.9.18
-        version: 0.9.18(three@0.187.0)
-    devDependencies:
-      '@types/three':
-        specifier: ^0.187.0
-        version: 0.187.0
-
-  apps/user-hub: {}
-
-  apps/world:
-    dependencies:
-      '@atlos/ganglia-server':
-        specifier: workspace:*
-        version: link:../ganglia-server
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../../.cache/noclip/apps/noclip/format
-      '@endfield/noclip-viewer':
-        specifier: workspace:*
-        version: link:../../.cache/noclip/apps/noclip/viewer
-      '@fontsource-variable/noto-sans-arabic':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@fontsource-variable/noto-sans-devanagari':
-        specifier: 5.3.2
-        version: 5.3.2
-      '@fontsource-variable/noto-sans-kr':
-        specifier: 5.3.2
-        version: 5.3.2
-      '@fontsource-variable/noto-sans-thai':
-        specifier: 5.3.1
-        version: 5.3.1
-      '@opendfieldmap/ganglia':
-        specifier: workspace:*
-        version: link:../../packages/ganglia
-      core-js:
-        specifier: 3.52.0
-        version: 3.52.0
-    devDependencies:
-      '@webgpu/types':
-        specifier: ^0.1.74
-        version: 0.1.74
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
 
   oem-relink:
     devDependencies:
@@ -553,6 +625,21 @@ importers:
       3d-data-builder:
         specifier: workspace:*
         version: link:../3d-data-builder
+      '@endfield/cli':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/cli
+      '@endfield/formats':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/formats
+      '@endfield/game-data':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/game-data
+      '@endfield/install':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/install
+      '@endfield/noclip-format':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/apps/noclip/format
       '@mary-ext/array-fns':
         specifier: 0.1.0
         version: 0.1.0

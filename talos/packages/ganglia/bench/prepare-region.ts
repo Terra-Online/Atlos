@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+import { extractorFile } from '@opendfieldmap/ganglia-data/unmanaged';
 import { physicalTileSpan } from '@opendfieldmap/ganglia/solver/host';
 
 import type { RegionBuildRequest } from '#@/bench/scene-data.ts';
@@ -77,7 +78,7 @@ export async function exportPhysicalRegion(
         tiles.push({ x, z });
   try {
     const args = [
-      resolve(options.extractor, 'packages/extractor/src/cli.ts'),
+      extractorFile(options.extractor, 'cli.ts'),
       'player-ground',
       request.scene,
       `--bounds=${request.bounds.join(',')}`,

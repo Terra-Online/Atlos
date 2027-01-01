@@ -13,6 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { sourceRoot } from '@opendfieldmap/ganglia-data/unmanaged';
+
 import { longCorridors } from '#@/bench/adapters/ganglia-v2/corridors.ts';
 import { executionSuite, type ExecutionSuite } from '#@/bench/adapters/ganglia-v2/scopes.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
@@ -36,7 +38,7 @@ const { values } = parseArgs({
       type: 'string',
       default: resolve(root, '../../../.local/data/mechanisms-266-pack'),
     },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: sourceRoot },
     'memory-budget-mib': { type: 'string', default: '2048' },
     adapter: { type: 'string', default: 'ganglia-v1-ts' },
     ids: { type: 'string' },

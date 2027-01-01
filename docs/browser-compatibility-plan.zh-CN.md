@@ -50,7 +50,7 @@
 
 | 优先级 | 具体修改 | 目标文件 | 测试方案 | 新版流量影响 |
 |---|---|---|---|---|
-| P0 | 保持 3D 渲染算法、World WebGPU、Noclip Viewer 和桥接冻结，只允许 Layers 初始化失败显示现有错误状态并重试 | apps/layers/src/scene/**、apps/world/**、.cache/noclip/**、integrations/noclip/** | 通过路径审查和 diff 检查确认渲染核心与 bridge 无改动 | 新版 3D 成功路径零额外请求，失败路径增加局部 Retry |
+| P0 | 保持 3D 渲染算法、World WebGPU、Noclip Viewer 和桥接冻结，只允许 Layers 初始化失败显示现有错误状态并重试 | apps/layers/src/scene/**、apps/world/**、integrations/noclip/** | 通过路径审查和 diff 检查确认渲染核心与 bridge 无改动 | 新版 3D 成功路径零额外请求，失败路径增加局部 Retry |
 | P0 | 将 `.local/**` 加入 ESLint 显式忽略，保持生成物不参与规则检查 | talos/eslint.config.js | 直接运行 `pnpm exec eslint . --max-warnings=0`，并运行仓库 `pnpm lint` | 仅减少无关扫描，不影响产物 |
 | P0 | 更新 Browserslist 使用的 `caniuse-lite` 数据，消除开发启动时的过期数据提示 | talos/package.json、talos/pnpm-lock.yaml | `pnpm install --frozen-lockfile` 后运行 `pnpm exec browserslist` 和 Vite 构建 | 仅更新开发构建数据，不增加运行时请求 |
 | P1 | CompressionStream 缺失时导出普通 JSON，导入同时接受 JSON 和现有 gzip | `src/platform/storage/record.ts`、`src/platform/storage/browser.ts`、相关调用方 | 模拟 CompressionStream/DecompressionStream 缺失，验证 JSON 文件名、JSON 导入和现有 gzip 路径 | 现代浏览器继续使用现有 gzip，旧浏览器不丢失导出能力 |

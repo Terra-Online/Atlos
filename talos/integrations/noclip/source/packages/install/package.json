@@ -1,0 +1,15 @@
+{
+	"name": "@endfield/install",
+	"version": "0.0.0",
+	"private": true,
+	"description": "local Endfield install access: keys, VFS, bundles, asset resolution, and world indexing",
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	},
+	"dependencies": {
+		"@endfield/formats": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0",
+		"@mary-ext/ds-queue": "^0.1.0"
+	}
+}

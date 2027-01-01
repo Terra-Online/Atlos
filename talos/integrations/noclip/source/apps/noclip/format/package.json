@@ -1,0 +1,10 @@
+{
+	"name": "@endfield/noclip-format",
+	"version": "0.0.0",
+	"private": true,
+	"description": "the noclip viewer package format written by the packer and read by the viewer",
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	}
+}
