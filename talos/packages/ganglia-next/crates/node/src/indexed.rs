@@ -214,7 +214,7 @@ impl NativeNetwork {
     #[napi]
     pub fn refine(&self, access: &NativeMotion, request: String) -> Result<AsyncTask<Refine>> {
         Ok(AsyncTask::new(Refine {
-            world: access.world.clone(),
+            world: access.world.for_search(),
             rules: access.rules,
             request: parse(&request)?,
             cancelled: self.cancelled.borrow().clone(),

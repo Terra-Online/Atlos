@@ -25,6 +25,12 @@ const maxProof = 8 * 1024 ** 2;
 const checksum = (binding: string, key: string, bytes: Buffer) =>
   sha256(Buffer.concat([Buffer.from(binding + key), bytes]));
 const digest = (value: unknown) => sha256(Buffer.from(JSON.stringify(value)));
+type Origin = Pick<RouteQuery['starts'][number], 'position' | 'groundRange'>;
+export function sameProjection(a: Origin, b: Origin) {
+  return (
+    isDeepStrictEqual(a.position, b.position) && isDeepStrictEqual(a.groundRange, b.groundRange)
+  );
+}
 export function targetKey({ goal, interaction: rule }: Pick<RouteQuery, 'goal' | 'interaction'>) {
   return digest([goal, interaction.parse(rule)]);
 }
@@ -92,18 +98,22 @@ export async function buildRoutes(
   }
 }
 
-export async function withRoutes(
+export async function readRoutes(root: string, binding: string, catalog: Catalog) {
+  const dir = join(root, 'routes');
+  if (!existsSync(dir)) return;
+  const record = table.parse(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')));
+  if (record.binding !== identity(binding, catalog))
+    throw Error('Collection route index binding mismatch');
+  return record;
+}
+
+export function withRoutes(
   root: string,
-  binding: string,
+  { binding: stored, entries }: z.infer<typeof table>,
   catalog: Catalog,
   regional: Regional,
-): Promise<Regional> {
+): Regional {
   const dir = join(root, 'routes');
-  if (!existsSync(dir)) return regional;
-  const { binding: stored, entries } = table.parse(
-    JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')),
-  );
-  if (stored !== identity(binding, catalog)) throw Error('Collection route index binding mismatch');
   const origins = new Map(
     catalog.anchors
       .map((a) => collectionStart(a))
@@ -136,8 +146,7 @@ export async function withRoutes(
         !Number.isFinite(a.cost) ||
         a.cost < 0 ||
         a.cost < cost ||
-        !isDeepStrictEqual(known.position, a.position) ||
-        !isDeepStrictEqual(known.groundRange, a.groundRange)
+        !sameProjection(known, a)
       )
         return;
     }
@@ -152,7 +161,18 @@ export async function withRoutes(
       if (!hit) return regional.solve(request);
       if (performance.now() >= deadline) return { reason: 'budget' };
       const { key, record, cost } = hit;
-      const bytes = await readFile(join(dir, key + '.zst'), { signal });
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(join(dir, key + '.zst'), { signal });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+          return {
+            failure: 'input-unavailable',
+            reason: 'input-unavailable: missing prepared route ' + key,
+          };
+        throw error;
+      }
       if (checksum(stored, key, bytes) !== record.digest)
         throw Error('Corrupt prepared route ' + key);
       const { plan, replay }: Proof = JSON.parse(

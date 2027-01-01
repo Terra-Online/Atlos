@@ -28,6 +28,8 @@ export interface Preparation {
   catalog: Catalog;
   /** A solver-owned directory, reused read-only once built. */
   directory: string;
+  /** Solvers with a pinned preparation verify it before accepting requests. */
+  indexId?: string;
   options?: Record<string, number | string | boolean>;
 }
 export interface Conditions {

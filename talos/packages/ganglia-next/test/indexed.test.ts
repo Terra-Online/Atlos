@@ -6,8 +6,9 @@ import { test } from 'node:test';
 
 import type { Surface } from '@opendfieldmap/ganglia-data';
 
-import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
+import { buildRoutes, readRoutes, withRoutes } from '#@/src/indexed/collection.ts';
 import { buildGuide, readGuide } from '#@/src/indexed/guide.ts';
+import { openPrepared } from '#@/src/indexed/index.ts';
 import { prepareRegional } from '#@/src/indexed/solver.ts';
 import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { longActions } from '#@/src/indexed/world.ts';
@@ -362,8 +363,18 @@ test('a prepared collection route is scoped to its physics, live starts and inte
   const regional = prepareRegional(world, index);
   t.after(() => regional.clear());
   const binding = index.manifest.binding;
+  const config = { directory: dir, rules: 'standard' } as const;
+  const before = await openPrepared(config, world);
   await buildRoutes(dir, binding, world, regional);
-  const ready = await withRoutes(dir, binding, world, regional);
+  const pinned = { ...config, indexId: before.id };
+  await assert.rejects(openPrepared(pinned, world), /changed/i);
+  assert.equal(
+    (await openPrepared({ ...pinned, options: { routes: false } }, world)).id,
+    before.id,
+  );
+  const { table } = await openPrepared(config, world);
+  assert.ok(table);
+  const ready = withRoutes(dir, table, world, regional);
   const fromBoth = { ...query, starts: starts.map((s) => ({ ...s, cost: 3 })) };
   const cached = await ask(ready, fromBoth);
   assert.equal(cached.diagnostics?.preparedRoute, true);
@@ -397,7 +408,7 @@ test('a prepared collection route is scoped to its physics, live starts and inte
     { ...fromBoth, starts: [{ ...fromBoth.starts[0], position: [1, 0.005, 2] as Vec3 }] },
   ])
     assert.notEqual((await ask(ready, modified)).diagnostics?.preparedRoute, true);
-  await assert.rejects(withRoutes(dir, 'other', world, regional), /binding/i);
+  await assert.rejects(readRoutes(dir, 'other', world), /binding/i);
   const cancelled = new AbortController();
   cancelled.abort();
   await assert.rejects(ask(ready, fromBoth, cancelled.signal), { name: 'AbortError' });
@@ -405,6 +416,11 @@ test('a prepared collection route is scoped to its physics, live starts and inte
   assert(entry);
   await writeFile(join(dir, 'routes', entry), 'damaged');
   await assert.rejects(ask(ready, fromBoth), /corrupt/i);
+  await rm(join(dir, 'routes', entry));
+  const missing = await ask(ready, fromBoth);
+  assert.equal(missing.failure, 'input-unavailable');
+  assert.match(missing.reason ?? '', /^input-unavailable/);
+  assert.equal(missing.plans.length, 0);
 });
 
 test('a public corridor can leave the start and goal district to get around a gap', async (t) => {
@@ -459,7 +475,15 @@ test('a public corridor can leave the start and goal district to get around a ga
   };
   await buildIndex(dir, world);
   const index = await openIndex(dir, world);
+  const config = { directory: dir, rules: 'standard' } as const;
+  const before = await openPrepared(config, world);
   await buildGuide(dir, index, world);
+  const pinned = { ...config, indexId: before.id };
+  await assert.rejects(openPrepared(pinned, world), /changed/i);
+  assert.equal(
+    (await openPrepared({ ...pinned, options: { corridors: false } }, world)).id,
+    before.id,
+  );
   const guide = await readGuide(dir, index, world);
   const solver = prepareRegional(world, { ...index, guide }, { detourRegions: 0 });
   t.after(() => solver.clear());
@@ -470,4 +494,47 @@ test('a public corridor can leave the start and goal district to get around a ga
   );
   const locked = await ask(solver, { ...query, starts: [{ ...query.starts[0], state: 'locked' }] });
   assert.equal(locked.best, undefined);
+});
+
+test('collision replay gets the floor when an arrival needs navigation settling', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'district-floor-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // The raised start is inside the settling band but outside the tolerance
+  // for direct collision support. Only the navigation mesh can locate it.
+  const raised = { ...starts[0], id: 'raised', position: [2, 0.44, 2] as Vec3 };
+  const terrain = {
+    ...flat,
+    span: 38.4,
+    locomotion: physical.locomotion,
+    anchors: [...flat.anchors, { ...raised, kind: 'teleport', level: 'flat' }],
+  };
+  await buildIndex(dir, terrain);
+  let offline = true;
+  const solver = prepareRegional(
+    {
+      ...terrain,
+      async withSurfaces(_window, use) {
+        if (offline) throw Error('navigation layer offline');
+        return use(physical.ground.surfaces);
+      },
+      async withWindow(window, use) {
+        if (window.deferNavigation)
+          return use({ ...physical, ground: { ...physical.ground, surfaces: [] } });
+        if (offline) throw Error('navigation layer offline');
+        return use(physical);
+      },
+    },
+    await openIndex(dir, terrain),
+  );
+  t.after(() => solver.clear());
+  const ordinary = await ask(solver, { ...query, starts: [starts[0]] });
+  assert.ok(ordinary.best);
+  offline = false;
+  const elevated = { ...query, starts: [raised] };
+  const answer = await ask(solver, elevated);
+  assert.ok(answer.best, JSON.stringify(answer.diagnostics));
+  assert.deepEqual(
+    answer.trajectories,
+    prepareMotion(physical).execute(answer.plans.map((plan) => ({ query: elevated, plan }))),
+  );
 });

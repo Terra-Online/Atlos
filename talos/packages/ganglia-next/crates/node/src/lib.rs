@@ -12,13 +12,8 @@ use napi::{
 };
 use napi_derive::napi;
 
-fn geometry(
-    physical: &mut Physical,
-    surface_vertices: Float64Array,
-    surface_ends: Uint32Array,
-    positions: Float64Array,
-    indices: Float64Array,
-) -> Result<()> {
+fn surfaces(surface_vertices: Float64Array, surface_ends: Uint32Array) -> Result<Vec<Surface>> {
+    let mut surfaces = Vec::with_capacity(surface_ends.len());
     let mut start = 0;
     for &end in surface_ends.iter() {
         let end = end as usize * 3;
@@ -33,12 +28,26 @@ fn geometry(
             }
             vertices.push([x, y, z]);
         }
-        physical.ground.surfaces.push(Surface { vertices });
+        surfaces.push(Surface { vertices });
         start = end;
     }
     if start != surface_vertices.len() {
         return Err(napi::Error::from_reason("Invalid navigation vertices"));
     }
+    Ok(surfaces)
+}
+
+fn geometry(
+    physical: &mut Physical,
+    surface_vertices: Float64Array,
+    surface_ends: Uint32Array,
+    positions: Float64Array,
+    indices: Float64Array,
+) -> Result<()> {
+    physical
+        .ground
+        .surfaces
+        .extend(surfaces(surface_vertices, surface_ends)?);
     // Validate before casting so binary transport cannot silently repair
     // malformed geometry through truncation or integer saturation.
     if positions.iter().any(|value| !value.is_finite()) {
@@ -59,6 +68,22 @@ fn parse<T: serde::de::DeserializeOwned>(input: &str) -> Result<T> {
     serde_json::from_str(input).map_err(|error| napi::Error::from_reason(error.to_string()))
 }
 
+// The playback window is sparse. Device facts cover the entire map and
+// are identical for all windows opened through a single scene.
+#[napi]
+pub struct NativeDevices {
+    facts: std::sync::Arc<ganglia_kernel::types::DeviceFacts>,
+}
+#[napi]
+impl NativeDevices {
+    #[napi(constructor)]
+    pub fn new(input: String) -> Result<Self> {
+        Ok(Self {
+            facts: parse(&input)?,
+        })
+    }
+}
+
 #[napi]
 pub struct NativeMotion {
     world: World,
@@ -73,6 +98,7 @@ impl NativeMotion {
         surface_ends: Uint32Array,
         positions: Float64Array,
         indices: Float64Array,
+        shared: Option<&NativeDevices>,
     ) -> Result<Self> {
         #[derive(serde::Deserialize)]
         struct Setup {
@@ -83,6 +109,9 @@ impl NativeMotion {
             mut physical,
             rules,
         } = parse(&input)?;
+        if let Some(devices) = shared {
+            physical.devices = Some(devices.facts.clone());
+        }
         geometry(
             &mut physical,
             surface_vertices,
@@ -95,6 +124,18 @@ impl NativeMotion {
         Ok(Self {
             world: World::for_replay(physical).map_err(napi::Error::from_reason)?,
             rules,
+        })
+    }
+    #[napi]
+    pub fn used_navigation(&self) -> bool {
+        self.world.used_navigation()
+    }
+    #[napi]
+    pub fn with_navigation(&self, vertices: Float64Array, ends: Uint32Array) -> Result<Self> {
+        let ground = surfaces(vertices, ends)?;
+        Ok(Self {
+            world: self.world.with_navigation(ground),
+            rules: self.rules,
         })
     }
     #[napi]

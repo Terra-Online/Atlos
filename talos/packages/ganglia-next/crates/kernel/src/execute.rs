@@ -135,8 +135,10 @@ struct Walks {
 
 impl Walks {
     fn walk_to(&mut self, world: &World, from: Point, to: Point) -> Result<Segment, MotionError> {
-        const MAX_TRACES: usize = 512;
-        const MAX_SAMPLES: usize = 8192; // 256 KiB of point and time buffers.
+        // A cross-map route alone can have a thousand walks. Evicting
+        // its prefix every pass defeats reuse on the very next replay.
+        const MAX_TRACES: usize = 4096;
+        const MAX_SAMPLES: usize = 131072; // 4 MiB of point and time buffers.
         let key = [from.map(f64::to_bits), to.map(f64::to_bits)];
         if let Some(segment) = self.traces.get(&key) {
             return segment.clone();

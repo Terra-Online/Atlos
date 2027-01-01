@@ -2,7 +2,11 @@
 mod contacts;
 use crate::{devices::RopeDrop, geometry::*, types::*, walls::Walls};
 pub use contacts::{Contact, PoseTransition};
-use std::{collections::HashSet, sync::Arc, thread};
+use std::{
+    collections::HashSet,
+    sync::{Arc, OnceLock},
+    thread,
+};
 
 pub(crate) const STANDING_OFFSET: f64 = 0.005;
 const CONTACT_ENVELOPE: f64 = 0.02;
@@ -18,7 +22,7 @@ pub struct World {
     contacts: Arc<contacts::Catalog>,
     rope_drops: Arc<Vec<RopeDrop>>,
     ground: Arc<Vec<[Point; 3]>>,
-    ground_index: Arc<Index>,
+    ground_index: Arc<OnceLock<Index>>,
     collision: Arc<Vec<[Point; 3]>>,
     collision_index: Arc<CollisionIndex>,
     static_support_index: Arc<Index>,
@@ -116,6 +120,16 @@ fn static_boxes(collision: &Collision) -> Vec<[Point; 8]> {
                 }
             }
             Some(body)
+        })
+        .collect()
+}
+
+fn triangulate(surfaces: &[Surface]) -> Vec<[Point; 3]> {
+    surfaces
+        .iter()
+        .flat_map(|s| {
+            (1..s.vertices.len().saturating_sub(1))
+                .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
         })
         .collect()
 }
@@ -225,13 +239,7 @@ impl World {
                 circular_surfaces.extend(support.surfaces.iter().cloned());
             }
         }
-        let circular: Vec<_> = circular_surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
+        let circular = triangulate(&circular_surfaces);
         let circular_index = Index::new(
             &circular
                 .iter()
@@ -250,25 +258,11 @@ impl World {
             .collect();
         // These are alternative support contacts, not solids occupying every
         // pose at once. Keep them out of the collision sweep index.
-        let moving: Vec<_> = moving_surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
+        let moving = triangulate(&moving_surfaces);
         let moving_index =
             Index::new(&moving.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
         physical.ground.surfaces.extend(moving_surfaces);
-        let ground: Vec<_> = physical
-            .ground
-            .surfaces
-            .iter()
-            .flat_map(|s| {
-                (1..s.vertices.len().saturating_sub(1))
-                    .map(|i| [s.vertices[0], s.vertices[i], s.vertices[i + 1]])
-            })
-            .collect();
+        let ground = triangulate(&physical.ground.surfaces);
         let positions = &physical.collision.positions;
         if positions.len() % 3 != 0
             || physical.collision.indices.len() % 3 != 0
@@ -307,8 +301,8 @@ impl World {
         physical.collision.positions = Vec::new();
         physical.collision.indices = Vec::new();
         let collision_bounds: Arc<[Bounds]> = collision.iter().map(|t| Bounds::points(t)).collect();
-        let build_ground =
-            || Index::new(&ground.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>());
+        let ground_index = OnceLock::new();
+        let build_ground = || ground_index.get_or_init(|| Self::navigation(&ground));
         let build_collision = || CollisionIndex::new(collision_bounds.clone(), fast_probes);
         let build_support = || {
             let minimum_up = physical.movement.max_slope.to_radians().cos();
@@ -324,16 +318,21 @@ impl World {
             let index = Index::with_items(collision_bounds.clone(), items);
             (index, normals)
         };
-        let (ground_index, collision_index, (static_support_index, static_support_normals)) =
+        let (collision_index, (static_support_index, static_support_normals)) =
             if ground.len() + collision.len() >= 20_000 {
                 thread::scope(|scope| {
-                    let ground = scope.spawn(build_ground);
+                    if !fast_probes {
+                        scope.spawn(build_ground);
+                    }
                     let collision = scope.spawn(build_collision);
                     let support = build_support();
-                    (ground.join().unwrap(), collision.join().unwrap(), support)
+                    (collision.join().unwrap(), support)
                 })
             } else {
-                (build_ground(), build_collision(), build_support())
+                if !fast_probes {
+                    build_ground();
+                }
+                (build_collision(), build_support())
             };
         let contacts = Arc::new(contacts::Catalog::new(&physical));
         Ok(Self {
@@ -561,10 +560,50 @@ impl World {
         within(feet).then_some(feet).ok_or(MotionError::Support)
     }
 
+    // All access to navigation triangles in replay goes through this
+    // shared index, including joint layouts derived from this world.
+    pub fn used_navigation(&self) -> bool {
+        self.ground_index.get().is_some()
+    }
+
+    /// Restore the omitted static surfaces before the circular and moving
+    /// supports, matching the combined index and projection tie order exactly.
+    pub fn with_navigation(&self, mut surfaces: Vec<Surface>) -> Self {
+        let mut world = self.clone();
+        let physical = Arc::make_mut(&mut world.physical);
+        surfaces.append(&mut physical.ground.surfaces);
+        world.ground = Arc::new(triangulate(&surfaces));
+        physical.ground.surfaces = surfaces;
+        world.ground_index = Arc::default();
+        world
+    }
+
+    /// A failed shortcut may consult the navigation fallback. Do not
+    /// attribute those speculative probes to a later proof of the winner.
+    pub fn for_search(&self) -> Self {
+        let mut world = self.clone();
+        if !self.used_navigation() {
+            world.ground_index = Arc::default();
+        }
+        world
+    }
+
+    fn navigation(ground: &[[Point; 3]]) -> Index {
+        Index::new(&ground.iter().map(|t| Bounds::points(t)).collect::<Vec<_>>())
+    }
+
+    // Capsule motion normally obtains support from collision triangles.
+    // Build the ordered navigation fallback on the first projection that
+    // needs it, preserving the same tie order as district compilation.
+    fn navigation_index(&self) -> &Index {
+        self.ground_index
+            .get_or_init(|| Self::navigation(&self.ground))
+    }
+
     fn nearest_ground(&self, p: Point, min: f64, max: f64) -> Option<Point> {
         let mut best = None;
         let mut delta = f64::INFINITY;
-        self.ground_index.query(
+        self.navigation_index().query(
             Bounds {
                 min: [p[0] - 1e-8, min, p[2] - 1e-8],
                 max: [p[0] + 1e-8, max, p[2] + 1e-8],
@@ -846,12 +885,7 @@ impl World {
                 Some(self.static_support_normals.as_slice()),
             )
         } else {
-            (
-                self.ground_index.as_ref(),
-                self.ground.as_slice(),
-                false,
-                None,
-            )
+            (self.navigation_index(), self.ground.as_slice(), false, None)
         };
         let minimum_up = self.physical.movement.max_slope.to_radians().cos();
         let mut bounds = Bounds::points(&path).expand(radius + envelope);
@@ -1197,7 +1231,7 @@ impl World {
         // local collision faces as terminal contacts without adding query nodes
         // to the prepared backbone. Standing and obstruction proofs still apply.
         for (index, triangles, physical) in [
-            (self.ground_index.as_ref(), &self.ground, false),
+            (self.navigation_index(), &self.ground, false),
             (self.box_support_index.as_ref(), &self.box_support, false),
             (self.collision_index.ordered(), &self.collision, true),
         ] {

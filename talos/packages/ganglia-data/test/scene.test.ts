@@ -101,10 +101,14 @@ test('overlapping sparse windows reuse a verified block and select independent m
       { min: [0, 0], max: [76, 38], tiles: [{ x, z: 0 }] },
       undefined,
       ({ collision }) => collision,
+      'collision',
     );
   const west = await read(0);
-  const { collisionReads } = loader.stats();
+  const { collisionReads, reads } = loader.stats();
+  assert.equal(reads, collisionReads);
   west.indices.fill(0);
+  west.records[0].bounds.min[0] = 50;
+  west.records[0].bounds.max[0] = 51;
   const east = await read(1);
   assert.deepEqual(
     east.records.map((r) => r.id),
@@ -118,4 +122,44 @@ test('overlapping sparse windows reuse a verified block and select independent m
   );
   assert.deepEqual([...again.indices], [0, 2, 1]);
   assert.equal(loader.stats().collisionReads, collisionReads);
+});
+
+test('deferring navigation preserves the memory admission of a complete replay', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ganglia-budget-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const vertices: [number, number, number][] = [
+    [1, 0, 1],
+    [2, 0, 1],
+    [1, 0, 2],
+  ];
+  await writeScenePack(dir, header, (append) =>
+    append(
+      {
+        positions: vertices.flat(),
+        indices: [0, 2, 1],
+        records: [{ id: 1, first: 0, count: 1, bounds: { min: [1, 0, 1], max: [2, 0, 2] } }],
+        coverage: {},
+        exclusions: [],
+      },
+      [
+        {
+          x: 0,
+          z: 0,
+          surfaces: Array.from({ length: 128 }, (_, i) => ({ id: String(i), vertices })),
+        },
+      ],
+    ),
+  );
+  const loader = await openSceneLoader(dir, header.scene, source, 4096);
+  t.after(() => loader.close());
+  const window = {
+    min: [0, 0] as [number, number],
+    max: [38.4, 38.4] as [number, number],
+    tiles: [{ x: 0, z: 0 }],
+  };
+  for (const layer of ['all', 'collision'] as const)
+    await assert.rejects(
+      loader.withWindow(window, undefined, () => {}, layer),
+      /memory budget/,
+    );
 });

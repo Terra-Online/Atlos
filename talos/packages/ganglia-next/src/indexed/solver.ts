@@ -1,17 +1,21 @@
+import { availableParallelism } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 
 import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { WindowLimit, type World } from '#@/src/data/world.ts';
+import { sameProjection } from '#@/src/indexed/collection.ts';
 import { coverage } from '#@/src/indexed/corridor.ts';
 import { districtAt } from '#@/src/indexed/grid.ts';
 import type { Guide } from '#@/src/indexed/guide.ts';
 import type { Refinement } from '#@/src/indexed/native.ts';
 import { accessTo } from '#@/src/indexed/replay.ts';
 import { encode, nativeLibrary } from '#@/src/kernel/binary.ts';
+import { prepareWindows } from '#@/src/kernel/native.ts';
 import type { Vec3, Plan, PhysicalInput, Execution, Rules } from '#@/src/kernel/types.ts';
 import type { Online, Outcome, Catalog } from '#@/src/solver.ts';
 type Terrain = Pick<World, 'withWindow' | 'span' | 'locomotion'> &
+  Partial<Pick<World, 'withSurfaces'>> &
   Pick<PhysicalInput, 'devices'> &
   Catalog;
 interface Index {
@@ -85,6 +89,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       encode({ rules: index.rules, locomotion, devices: world.devices?.devices ?? [] }),
     );
   }
+  const makeMotion = prepareWindows(world.devices, index.rules);
   let movement = world.locomotion;
   let network = create(movement);
   const anchors = new Map(world.anchors.map((a) => [a.id, a]));
@@ -117,7 +122,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
 
     // A widening is useful only as a complete graph. Bound transient buffers,
     // settle all reads on cancellation, then install validated groups atomically.
-    const width = 4;
+    const width = Math.min(8, availableParallelism());
     for (let i = 0; i < cold.length; i += width) {
       const group = cold.slice(i, i + width);
       const batch = await Promise.allSettled(
@@ -166,7 +171,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
     };
     const model = accessTo(
       world,
-      index.rules,
+      makeMotion,
       conditions,
       checkpoint,
       world.devices?.followingSupports,
@@ -245,7 +250,8 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
     // Rebuild coverage from each proposed control sequence at delivery, just
     // as for the initial search. A chord can cross tiles absent from a bend.
     const select = async (plans: Plan[], best?: Offer, targetCost?: number) => {
-      for (const plan of plans) {
+      for (let i = 0; i < plans.length; i++) {
+        const plan = plans[i];
         const key = JSON.stringify(plan);
         if (tried.has(key)) continue;
         tried.add(key);
@@ -257,7 +263,9 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
         if (outcome.status !== 'valid') {
           const shorter = prefix(plan, outcome);
           if (shorter) {
-            plans.push(shorter);
+            // A first hit can precede the proposed endpoint by one step.
+            // Recheck that prefix before paying for another long alternative.
+            plans.splice(i + 1, 0, shorter);
             continue;
           }
           motionFailure = outcome;
@@ -339,11 +347,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       const points = query.starts.flatMap((s) => {
         if (s.state !== 'available') return [];
         const a = anchors.get(s.id);
-        return a &&
-          isDeepStrictEqual(a.position, s.position) &&
-          isDeepStrictEqual(a.groundRange, s.groundRange)
-          ? []
-          : [s.position];
+        return a && sameProjection(a, s) ? [] : [s.position];
       });
       if (
         !query.interaction ||
@@ -355,12 +359,12 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       )
         points.push(query.goal);
       const access = points.length ? await model.local(points, signal) : undefined;
-      const { order, direct, incomplete, omittedStart } = coverage(
+      const { order, direct, incomplete, omittedStart, opening } = coverage(
         query,
         index.manifest.regions,
         config.maxRegions,
         config.detourRegions,
-        index.guide?.(query),
+        index.guide?.approach(query),
       );
       if (!order.length || !config.maxExpanded) {
         truncated = true;
@@ -368,7 +372,7 @@ export function prepareRegional(world: Terrain, index: Index, limits: RegionalLi
       }
       const keys: string[] = [];
       let loaded = 0;
-      let stage = 1;
+      let stage = opening;
       let deepen = false;
       while (loaded < order.length && stats.expanded < config.maxExpanded) {
         checkpoint();

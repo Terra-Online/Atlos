@@ -3,41 +3,64 @@ import { tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
 
 import { planWindow, chordTiles, windowFor } from '#@/src/data/window.ts';
 import { type World, WindowLimit } from '#@/src/data/world.ts';
-import { prepareMotion } from '#@/src/kernel/native.ts';
-import type { PhysicalInput, Rules, Request, Execution, Vec3 } from '#@/src/kernel/types.ts';
+import type { prepareWindows } from '#@/src/kernel/native.ts';
+import type { PhysicalInput, Request, Execution, Vec3 } from '#@/src/kernel/types.ts';
 import { snapshot, type Conditions } from '#@/src/solver.ts';
 
 export function accessTo(
-  world: Pick<World, 'span' | 'withWindow'>,
-  rules: Rules,
+  world: Pick<World, 'span' | 'withWindow'> & Partial<Pick<World, 'withSurfaces'>>,
+  makeMotion: ReturnType<typeof prepareWindows>,
   conditions: Conditions,
   checkpoint: () => void,
   boxes: NonNullable<PhysicalInput['devices']>['followingSupports'] = [],
 ) {
-  type Motion = ReturnType<typeof prepareMotion>;
-  let last: { key: string; model: Motion } | undefined;
-  async function load(tiles: Tile[], signal: AbortSignal) {
+  type Motion = ReturnType<typeof makeMotion>['motion'];
+  const projected = new Set<string>();
+  let last: { key: string; model: Motion; complete?: () => Promise<Motion> } | undefined;
+  async function complete() {
+    if (!last?.complete) return last?.model;
+    const model = await last.complete();
+    checkpoint();
+    last = { key: last.key, model };
+    return model;
+  }
+  async function load(tiles: Tile[], signal: AbortSignal, deferNavigation = false) {
     checkpoint();
     if (!tiles.length || tiles.length > 512) return;
     const window = windowFor(tiles, world.span);
     const key = window.tiles.map(tileKey).join(';');
-    if (last?.key === key) return last.model;
+    if (last?.key === key) return deferNavigation ? last.model : complete();
+    const { withSurfaces } = world;
+    deferNavigation &&= !!withSurfaces;
     last = undefined;
-    const model = await world.withWindow(
-      window,
+    const prepared = await world.withWindow(
+      { ...window, deferNavigation },
       (input) => {
         checkpoint();
-        return prepareMotion(snapshot(input, conditions), rules);
+        return makeMotion(snapshot(input, conditions));
       },
       signal,
       () => undefined,
     );
     checkpoint();
-    if (model) last = { key, model };
-    return model;
+    if (!prepared) return;
+    last = {
+      key,
+      model: prepared.motion,
+      complete:
+        deferNavigation && withSurfaces
+          ? () => withSurfaces(window, prepared.withNavigation, signal)
+          : undefined,
+    };
+    return last.model;
   }
   async function prepare(request: Request, signal: AbortSignal) {
-    return load(planWindow(world, request, boxes).tiles, signal);
+    const start = request.query.starts.find((a) => a.id === request.plan.start);
+    return load(
+      planWindow(world, request, boxes).tiles,
+      signal,
+      !start?.groundRange && !projected.has(request.plan.start),
+    );
   }
   async function execute(request: Request, signal: AbortSignal): Promise<Execution> {
     if (
@@ -48,7 +71,14 @@ export function accessTo(
       return { status: 'rejected', reason: 'placement', index: 0 };
     const model = await prepare(request, signal);
     if (!model) return { status: 'missing', reason: 'no physical coverage', index: 0 };
-    return model.execute([request])[0];
+    const result = model.execute([request])[0];
+    // A lookup can affect either verdict, even when navigation only chooses
+    // between two contacts. Discard the provisional replay in both cases.
+    if (!last?.complete || !model.native.usedNavigation()) return result;
+    projected.add(request.plan.start);
+    const full = await complete();
+    if (!full) return { status: 'missing', reason: 'no physical coverage', index: 0 };
+    return full.execute([request])[0];
   }
   const margin = 14;
   function placementSpawns(goal: Vec3) {

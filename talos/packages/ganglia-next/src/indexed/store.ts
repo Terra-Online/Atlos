@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { zstdCompressSync, zstdDecompress } from 'node:zlib';
 
 import '#@/src/indexed/native.ts';
 import { sha256, tileKey, type Tile } from '@opendfieldmap/ganglia-data/scene-pack';
@@ -93,11 +93,16 @@ function identify(world: DistrictSource, rules: Rules, producer: typeof recipe |
   );
 }
 
+const expand = promisify(zstdDecompress);
 async function unpack(directory: string, meta: Block, signal?: AbortSignal) {
   const bytes = await readFile(file(directory, meta), { signal });
   if (bytes.length !== meta.bytes || sha256(bytes) !== meta.sha256)
     throw new Error('Corrupt region ' + tileKey(meta));
-  const data = zstdDecompressSync(bytes, { maxOutputLength: Math.max(1, meta.rawBytes) });
+  const data = await expand(bytes, {
+    maxOutputLength: Math.max(1, meta.rawBytes),
+    chunkSize: Math.min(8 * 1024 ** 2, Math.max(64, meta.rawBytes + 1)),
+  });
+  signal?.throwIfAborted();
   if (data.length !== meta.rawBytes) throw new Error('Invalid region length');
   return data;
 }

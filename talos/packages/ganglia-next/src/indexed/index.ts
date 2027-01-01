@@ -1,16 +1,17 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { sha256 } from '@opendfieldmap/ganglia-data/scene-pack';
 import { z } from 'zod';
 
-import { buildRoutes, withRoutes } from '#@/src/indexed/collection.ts';
+import { buildRoutes, readRoutes, withRoutes } from '#@/src/indexed/collection.ts';
 import { buildGuide, readGuide } from '#@/src/indexed/guide.ts';
 import { prepareRegional, regionalDefaults, type IndexedRequest } from '#@/src/indexed/solver.ts';
-import { buildIndex, openIndex } from '#@/src/indexed/store.ts';
+import { buildIndex, openIndex, type DistrictSource } from '#@/src/indexed/store.ts';
 import { openMap } from '#@/src/indexed/world.ts';
 import type { Adapter, Preparation } from '#@/src/solver.ts';
 
-function settings(config: Preparation) {
+function settings(config: Pick<Preparation, 'options'>) {
   const { routes, corridors, ...limits } = config.options ?? {};
   return {
     routes: z.boolean().optional().parse(routes),
@@ -19,6 +20,46 @@ function settings(config: Preparation) {
       .partialRecord(z.enum(Object.keys(regionalDefaults)), z.int().nonnegative())
       .parse(limits),
   };
+}
+
+// Verify exactly the resources this configuration will use. Pin their data
+// and routing metadata, leaving timestamps and offline work counters out.
+export async function openPrepared(
+  config: Pick<Preparation, 'directory' | 'rules' | 'options' | 'indexId'>,
+  world: DistrictSource,
+) {
+  const { routes, corridors, limits } = settings(config);
+  const index = await openIndex(config.directory, world, config.rules);
+  const guide = corridors === false ? undefined : await readGuide(config.directory, index, world);
+  if (corridors && !guide) throw Error('Missing district corridors. Prepare them with --build.');
+  const useRoutes = routes ?? Object.keys(limits).length === 0;
+  const table = useRoutes
+    ? await readRoutes(config.directory, index.manifest.binding, world)
+    : undefined;
+  if (routes && !table)
+    throw Error('Missing prepared collection routes. Use --build with the same routes option.');
+  const { binding, regions } = index.manifest;
+  const id = sha256(
+    Buffer.from(
+      JSON.stringify([
+        binding,
+        regions.map(({ x, z, nodes, seams, bytes, rawBytes, sha256 }) => [
+          x,
+          z,
+          nodes,
+          seams,
+          bytes,
+          rawBytes,
+          sha256,
+        ]),
+        guide?.digest,
+        table,
+      ]),
+    ),
+  );
+  if (config.indexId !== undefined && config.indexId !== id)
+    throw Error('Indexed preparation changed since registration');
+  return { id, index, guide, table, limits };
 }
 
 export default {
@@ -81,21 +122,11 @@ export default {
     }
   },
   async load(config) {
-    const { routes, corridors, limits } = settings(config);
     const world = await openMap(config);
     try {
-      const index = await openIndex(config.directory, world, config.rules);
-      const guide =
-        corridors === false ? undefined : await readGuide(config.directory, index, world);
-      if (corridors && !guide)
-        throw Error('Missing district corridors. Prepare them with --build.');
+      const { index, guide, table, limits } = await openPrepared(config, world);
       const regional = prepareRegional(world, { ...index, guide }, limits);
-      const useRoutes = routes ?? Object.keys(limits).length === 0;
-      const solver = useRoutes
-        ? await withRoutes(config.directory, index.manifest.binding, world, regional)
-        : regional;
-      if (routes && solver === regional)
-        throw Error('Missing prepared collection routes. Use --build with the same routes option.');
+      const solver = table ? withRoutes(config.directory, table, world, regional) : regional;
       return {
         async solve(request: IndexedRequest) {
           const result = await solver.solve(request);

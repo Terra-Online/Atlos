@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { encode, nativeInput, nativeLibrary } from '#@/src/kernel/binary.ts';
+import {
+  encode,
+  nativeInput,
+  nativeLibrary,
+  surfaceBuffers,
+  type Library,
+} from '#@/src/kernel/binary.ts';
 import { recordUsedBoxes } from '#@/src/kernel/layout.ts';
 import type {
   PhysicalInput,
@@ -40,8 +46,36 @@ export function prepareMotion(physical: PhysicalInput, profile: Rules = 'standar
   const { library } = nativeLibrary();
   if (!library.NativeMotion) throw new Error('Missing motion executor. Rebuild with pnpm native.');
   const { input, binding } = prepareInput(physical, profile);
-  const model = new library.NativeMotion(...input);
-  const supports = physical.devices?.followingSupports;
+  return {
+    ...executor(physical.devices?.followingSupports, new library.NativeMotion(...input)),
+    binding,
+  };
+}
+
+/** Search opens many transient windows for one immutable map. Transfer its
+ * device catalog once and build only the requested geometry on each replay.
+ * A replacement catalog gets its own facts, even at the same coordinates. */
+export function prepareWindows(devices: PhysicalInput['devices'], rules: Rules) {
+  const { library } = nativeLibrary();
+  const catalog = devices ? new library.NativeDevices(encode(devices)) : undefined;
+  return (physical: PhysicalInput) => {
+    const shared = physical.devices === devices ? catalog : undefined;
+    const input = nativeInput(shared ? { ...physical, devices: null } : physical, { rules });
+    const model = new library.NativeMotion(...input, shared);
+    const supports = physical.devices?.followingSupports;
+    return {
+      motion: executor(supports, model),
+      withNavigation(surfaces: PhysicalInput['ground']['surfaces']) {
+        return executor(supports, model.withNavigation(...surfaceBuffers(surfaces)));
+      },
+    };
+  };
+}
+
+function executor(
+  supports: NonNullable<PhysicalInput['devices']>['followingSupports'],
+  model: InstanceType<Library['NativeMotion']>,
+) {
   function run(requests: readonly Request[], prefix: boolean): Execution[] {
     const outcomes = JSON.parse(model.execute(encode(requests), prefix)) as Execution[];
     if (outcomes.length !== requests.length) throw new Error('Missing motion verdict');
@@ -56,7 +90,6 @@ export function prepareMotion(physical: PhysicalInput, profile: Rules = 'standar
     sweeps(paths: readonly Sweep[]): SweepResult[] {
       return JSON.parse(model.sweeps(encode(paths)));
     },
-    binding,
     rideEndpoints(connections: readonly string[]): ([Vec3, Vec3] | null)[] {
       const results = JSON.parse(model.rideEndpoints(connections)) as ([Vec3, Vec3] | null)[];
       if (results.length !== connections.length) throw new Error('Missing ride endpoints');
