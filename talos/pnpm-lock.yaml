@@ -377,6 +377,9 @@ importers:
 
   integrations/noclip/source/apps/noclip/packer:
     dependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:../../../../../../packages/3d-data-builder
       '@endfield/cli':
         specifier: workspace:*
         version: link:../../../packages/cli
@@ -590,6 +593,16 @@ importers:
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
   packages/3d-data-builder:
+    dependencies:
+      '@endfield/formats':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/formats
+      '@endfield/game-data':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/game-data
+      '@endfield/install':
+        specifier: workspace:*
+        version: link:../../integrations/noclip/source/packages/install
     devDependencies:
       '@types/node':
         specifier: 24.19.2

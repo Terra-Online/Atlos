@@ -2,7 +2,7 @@ const commands = {
 	'air-walls': () => import('@opendfieldmap/ganglia-data/extractor/commands/air-walls'),
 	'collision-inputs': () => import('../commands/collision-inputs.ts'),
 	filters: () => import('../commands/filters.ts'),
-	'interaction-points': () => import('@endfield/game-data/commands/interaction-points'),
+	'interaction-points': () => import('../commands/interaction-points.ts'),
 	'movement-settings': () => import('@endfield/game-data/commands/movement-settings'),
 	navmesh: () => import('@endfield/game-data/commands/navmesh'),
 	'oem-check': () => import('../commands/oem-check.ts'),
@@ -13,7 +13,7 @@ const commands = {
 	'player-ground': () => import('@opendfieldmap/ganglia-data/extractor/commands/player-ground'),
 	'player-route': () => import('../commands/player-route.ts'),
 	'player-scene': () => import('@opendfieldmap/ganglia-data/extractor/commands/player-scene'),
-	'travel-points': () => import('@endfield/game-data/commands/travel-points'),
+	'travel-points': () => import('../commands/travel-points.ts'),
 	'traversal-devices': () => import('@opendfieldmap/ganglia-data/extractor/commands/traversal-devices'),
 	'walk-routes': () => import('../commands/walk-routes.ts'),
 };

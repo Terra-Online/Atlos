@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -79,36 +79,50 @@ export interface Producer {
     provenance?: Record<string, unknown>;
     travel(): Promise<unknown>;
     interactions(): Promise<unknown>;
+    /** Read both outputs in one pass when the producer supports it. */
+    catalog?(): Promise<{ travel: unknown; interactions: unknown }>;
     physics(dir: string): Promise<void>;
     check(): Promise<void>;
   }>;
 }
 
-// The adapter owns the command protocol. No game files are needed to plan or open a hit.
+export async function catalogInputs(client: Client, scene: Scene) {
+  const { readLevels } = await import('3d-data-builder/levels');
+  return withContext(client.config, (ctx) =>
+    readLevels(ctx, { travel: true, interactions: scene }),
+  );
+}
+
+// Keep the level decoder off the offline plan and snapshot-open paths.
 export const game: Producer = {
   compatibility: 'pc164-v1',
   async open(client, root, scene) {
     await select(root, client.identity);
     if (Number(process.versions.node.split('.')[0]) < 26)
       throw Error('Game extraction requires Node 26.');
+    const { readLevels } = await import('3d-data-builder/levels');
     let tested: Promise<void> | undefined;
     const test = () => (tested ??= probe(client, scene));
-    async function extract(command: Command, which?: Scene) {
-      const dir = await mkdtemp(join(root, '.extract-'));
-      try {
-        const result = await fromGame(client, dir, command, which);
-        await unchanged(client);
-        return result;
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
-    }
     return {
-      provenance: { tool: '@endfield/game-data', modelBytes: 96 },
-      travel: () => extract('travel-points'),
+      provenance: { tool: '3d-data-builder/levels', modelBytes: 96 },
+      async travel() {
+        const { travel } = await withContext(client.config, (ctx) =>
+          readLevels(ctx, { travel: true }),
+        );
+        await unchanged(client);
+        return travel;
+      },
       async interactions() {
         await test();
-        return extract('interaction-points', scene);
+        const { interactions } = await withContext(client.config, (ctx) =>
+          readLevels(ctx, { interactions: scene }),
+        );
+        await unchanged(client);
+        return interactions;
+      },
+      async catalog() {
+        await test();
+        return catalogInputs(client, scene);
       },
       async physics(dir) {
         await test();
