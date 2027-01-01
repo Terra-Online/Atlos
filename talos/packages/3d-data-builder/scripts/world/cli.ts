@@ -18,6 +18,7 @@ pnpm --filter 3d-data-builder world:plan|world:build --game BUILD --target
 pnpm --filter 3d-data-builder world:open|world:serve (--game BUILD | --key KEY) [--target preview] [--scene NAME] [--deep]
 pnpm --filter 3d-data-builder world:clean [--key KEY] [--apply]
 
+Use --jobs N for parallel scene conversion and camera work.
 Preview accepts --points IDS or --subregions IDS for camera updates, --arrivals FILE,
 --colours DIR, --surfaces DIR and --probes DIR or --colour-profile balanced|compact|lean,\n--surface-profile surfaces|planes and --convert-probes. Delivery accepts --mode range|parts,
 --target-kib N, --flatten-layers and --compact-materials. Use --json for machine output.`;

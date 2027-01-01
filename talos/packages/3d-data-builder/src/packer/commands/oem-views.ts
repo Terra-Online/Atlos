@@ -1,12 +1,11 @@
-import { type DecodeJob, type DecodePool, type Decoded, type PackageSource, SharedBytes, buildTileTree, decodeData, openViewerPackage, pointPreview, pointViewKey } from '@endfield/noclip-viewer/offline';
+import { openViewerPackage, pointViewKey } from '@endfield/noclip-viewer/offline';
 import { createHash, hash, randomUUID } from 'node:crypto';
-import { open, readFile, mkdir, mkdtemp, writeFile, rename, link, realpath, rm } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, writeFile, rename, link, realpath, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants } from 'node:zlib';
 
 import { viewState, writeJson } from './oem-release.ts';
-import { chainHashMap } from '@endfield/noclip-format/instances';
 import { CORE_ARCHIVE, CORE_BROTLI } from '@endfield/noclip-format/manifest';
 import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
 import {
@@ -18,15 +17,15 @@ import {
 	type Companion,
 	type Catalog,
 	type Point,
+	type PointView,
 } from '@endfield/noclip-format/oem';
 import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
-import { isTerrainHole, TERRAIN_PAGE_SAMPLES, terrainHeight } from '@endfield/noclip-format/terrain';
-import { tileAt, tileId } from '@endfield/noclip-format/tiles';
 
-import { arrivalFraming } from '../game/arrival-view.ts';
+import { orderedWorkers } from '../../workers.ts';
 import { writeClothPages } from '../game/cloth-pages.ts';
-import { firstViewBlobs } from '../game/first-view.ts';
 
+import { packageSource, terrainPages } from './oem-view-source.ts';
+import type { Frame, Pose, Scene } from './oem-view-worker.ts';
 import { writeBoot } from './oem-boot.ts';
 import { readCore } from './oem.ts';
 
@@ -37,51 +36,6 @@ export const summary =
 /** command usage, available without opening the install */
 export const usage =
 	'usage: oem-views <release> -o <releases> --cache <work-directory> [--preview [--colours <directory>] [--surfaces <directory>] [--probes <directory>]] [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
-
-
-const packageSource = (dir: string, scene: string) => {
-	const handles = new Map<string, ReturnType<typeof open>>();
-	const handle = (path: string) => {
-		let pending = handles.get(path);
-		if (!pending) {
-			pending = open(join(dir, path), 'r');
-			handles.set(path, pending);
-		}
-		return pending;
-	};
-	const source: PackageSource = {
-		label: scene,
-		async readFile(path) {
-			return Uint8Array.from(await readFile(join(dir, path)));
-		},
-		readRanges(path, ranges, signal) {
-			return Promise.all(ranges.map((range) => source.readRange(path, range, signal)));
-		},
-		async readRange(path, range, signal) {
-			signal?.throwIfAborted();
-			const file = await handle(path);
-			if ((await file.stat()).size !== range.fileSize) {
-				throw new Error(`archive size mismatch ${scene}/${path}`);
-			}
-			const bytes = new Uint8Array(range.length);
-			let offset = 0;
-			while (offset < bytes.length) {
-				const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, range.offset + offset);
-				if (bytesRead === 0) {
-					throw new Error(`short archive read ${path}`);
-				}
-				offset += bytesRead;
-			}
-			return bytes;
-		},
-	};
-	const close = async () => {
-		for (const file of handles.values()) {
-			await (await file).close();
-		}
-	};
-	return { source, close };
-};
 
 export const run = async (args: string[], log = console.log): Promise<void> => {
 	const { values, positionals } = parseArgs({
@@ -126,6 +80,7 @@ export const run = async (args: string[], log = console.log): Promise<void> => {
 };
 
 interface ViewRequest {
+	jobs?: number;
 	root: string;
 	output: string;
 	cache: string;
@@ -153,6 +108,39 @@ type ViewLog = (
 				destination?: string;
 		  },
 ) => void;
+
+const openCheckpoint = async (checkpoint: string) => {
+	const saved = new Map<string, PointView>();
+	try {
+		const value: unknown = JSON.parse(await readFile(checkpoint, 'utf8'));
+		if (!value || typeof value !== 'object' || Array.isArray(value)) {
+			throw new Error('invalid view checkpoint');
+		}
+		for (const [id, view] of Object.entries(value)) {
+			if (!isPointView(view)) throw new Error('invalid view checkpoint');
+			saved.set(id, view);
+		}
+	} catch (error) {
+		if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+			throw error;
+		}
+	}
+	let dirty = false;
+	return {
+		get: (id: string) => saved.get(id),
+		set(id: string, view: PointView) {
+			saved.set(id, view);
+			dirty = true;
+		},
+		async flush() {
+			if (!dirty) return;
+			const pending = checkpoint + '.' + randomUUID() + '.tmp';
+			await writeFile(pending, JSON.stringify(Object.fromEntries(saved)));
+			await rename(pending, checkpoint);
+			dirty = false;
+		},
+	};
+};
 
 /** Resolve every pose before deciding whether the immutable preview needs assembly. */
 export const prepareViews = async (values: ViewRequest, log: ViewLog) => {
@@ -254,18 +242,6 @@ export const prepareViews = async (values: ViewRequest, log: ViewLog) => {
 		const { source, close } = packageSource(dir, scene);
 		try {
 			const pkg = await openViewerPackage(source, () => {});
-			const focus = values.preview ? firstViewBlobs(pkg) : undefined;
-			const chains = chainHashMap(pkg.chains);
-			const decoder: Pick<DecodePool, 'run'> = {
-				async run<J extends DecodeJob>(job: J): Promise<Extract<Decoded, { kind: J['kind'] }>> {
-					const { response } = await decodeData({ ...job, id: 0, buffer: 0, last: true }, job.bytes.data, chains);
-					if (response.kind === 'error' || response.kind !== job.kind) {
-						throw new Error('offline decoder kind mismatch');
-					}
-					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- discriminant checked against the generic job above
-					return response as Extract<Decoded, { kind: J['kind'] }>;
-				},
-			};
 			if (
 				pkg.manifest.generation !== entry.generation ||
 				pkg.manifest.scene.id !== scene ||
@@ -280,176 +256,85 @@ export const prepareViews = async (values: ViewRequest, log: ViewLog) => {
 				coreSha256: hash('sha256', await readFile(join(dir, CORE_ARCHIVE))),
 				bootSha256: undefined,
 			};
-			const tree = buildTileTree(pkg.manifest, pkg.tree),
-				heights = new Map<number, Uint16Array>();
-			const terrain = pkg.manifest.terrain;
-			const heightAt = (x: number, z: number): number | null => {
-				if (!terrain) {
-					return null;
-				}
-				for (let level = tree.terrainLeafLevel; level >= tree.terrainRootLevel; level--) {
-					const node = tree.byId.get(tileId(tileAt(pkg.manifest.tree, level, x, z))),
-						blob = node?.terrain?.blob;
-					const samples = blob === undefined ? undefined : heights.get(blob);
-					if (!node || !samples) {
+			const prepareTerrain = terrainPages(pkg, source);
+			const data: Scene = {
+				dir, scene, generation: entry.generation, preview: values.preview,
+				companions: new Map([...partitions].map(([id, { controls, missions }]) => [id, { controls, missions }])),
+			};
+			const worker = new URL('./oem-view-worker.ts', import.meta.url);
+			await orderedWorkers<Frame, Pose>(worker, values.jobs ?? 1, async (send, drain) => {
+				for (const [subregion, partition] of partitions) {
+					if (subregions && !subregions.has(subregion)) {
 						continue;
 					}
-					const side = TERRAIN_PAGE_SAMPLES,
-						spacing = node.size / (side - 1),
-						fx = Math.min(side - 1, Math.max(0, (x - node.minX) / spacing)),
-						fz = Math.min(side - 1, Math.max(0, (z - node.minZ) / spacing));
-					const sample = samples[Math.round(fz) * side + Math.round(fx)];
-					return isTerrainHole(sample) ? null : terrainHeight(terrain, sample);
-				}
-				return null;
-			};
-			const prepareTerrain = async (point: Point) => {
-				if (!terrain) {
-					return;
-				}
-				for (let level = tree.terrainRootLevel; level <= tree.terrainLeafLevel; level++) {
-					const min = tileAt(pkg.manifest.tree, level, point.position[0] - 16, point.position[2] - 16),
-						max = tileAt(pkg.manifest.tree, level, point.position[0] + 16, point.position[2] + 16);
-					for (let x = min.x; x <= max.x; x++) {
-						for (let z = min.z; z <= max.z; z++) {
-							const blob = tree.byId.get(tileId({ level, x, z }))?.terrain?.blob;
-							if (blob === undefined || heights.has(blob)) {
-								continue;
-							}
-							const record = pkg.blobs[blob];
-							let data: ArrayBuffer;
-							if (record.archive === 0) {
-								data = await pkg.readCoreBlob(blob);
-							} else {
-								const range = pkg.blobRange(blob);
-								data = (
-									await source.readRange(range.path, {
-										offset: range.start,
-										length: range.length,
-										fileSize: range.archiveSize,
-									})
-								).buffer;
-							}
-							const decoded = await decoder.run(
-								{
-									kind: 'heights',
-									bytes: new SharedBytes(data, 1),
-									offset: 0,
-									length: data.byteLength,
-									codec: record.codec,
-									rawLength: record.rawLength,
-								},
-								new AbortController().signal,
+					const rows = partition.points
+						.filter((p) => p.scene === scene && (!points || points.has(p.id)))
+						.toSorted(
+							(a, b) =>
+								Math.floor(a.position[0] / 64) - Math.floor(b.position[0] / 64) ||
+								Math.floor(a.position[2] / 64) - Math.floor(b.position[2] / 64),
+						);
+					if (rows.length === 0) {
+						continue;
+					}
+					const states = companionStates(pkg.manifest.states, partition);
+					const completed = openTraversalPicksByIndex(states.controls);
+					const checkpoint = join(
+						cache,
+						`${scene}-${subregion}${routeBinding === 'none' ? '' : '-' + routeBinding}.json`,
+					);
+					const saved = await openCheckpoint(checkpoint);
+					const record = async (point: Point, view: PointView) => {
+						point.view = view;
+						count++;
+						fallback += Number(!view.clear);
+						if (count % 100 === 0) {
+							await saved.flush();
+							log(
+								`${scene}: ${count} points, ${fallback} fallbacks, ${Math.round((performance.now() - started) / 1000)} s`,
 							);
-							heights.set(blob, decoded.samples);
+						}
+					};
+					for (const point of rows) {
+						const level = pkg.manifest.levels.find((l) => l.id === point.level);
+						if (!level) {
+							throw new Error(`missing point level ${point.id}`);
+						}
+						const { picks, shown } = viewState(states, point, completed);
+						const key = await pointViewKey(pkg.manifest.generation, point.level, point.position, shown);
+						const view = saved.get(point.id);
+						if (
+							values.rebuild ||
+							!view ||
+							view.key !== key ||
+							(values.preview && !view.focus) ||
+							(view.focus && !validFocus(view.focus, pkg.blobs))
+						) {
+							const heights = await prepareTerrain(point);
+							const arrival = arrivals.get(point.id);
+							if (arrival && Math.hypot(...arrival.at(-1)!.map((v, axis) => v - point.position[axis])) > 1) {
+								throw new Error(`arrival route misses target ${point.id}`);
+							}
+							await send({
+								subregion,
+								position: point.position,
+								level: pkg.manifest.levels.indexOf(level),
+								picks,
+								heights,
+								arrival,
+							}, async (pose) => {
+								const next = { key, ...pose };
+								saved.set(point.id, next);
+								await record(point, next);
+							});
+						} else {
+							await record(point, view);
 						}
 					}
+					await drain();
+					await saved.flush();
 				}
-			};
-			for (const [subregion, partition] of partitions) {
-				if (subregions && !subregions.has(subregion)) {
-					continue;
-				}
-				const rows = partition.points
-					.filter((p) => p.scene === scene && (!points || points.has(p.id)))
-					.toSorted(
-						(a, b) =>
-							Math.floor(a.position[0] / 64) - Math.floor(b.position[0] / 64) ||
-							Math.floor(a.position[2] / 64) - Math.floor(b.position[2] / 64),
-					);
-				if (rows.length === 0) {
-					continue;
-				}
-				const states = companionStates(pkg.manifest.states, partition);
-				const completed = openTraversalPicksByIndex(states.controls);
-				const checkpoint = join(
-					cache,
-					`${scene}-${subregion}${routeBinding === 'none' ? '' : '-' + routeBinding}.json`,
-				);
-				let saved: Record<string, NonNullable<Point['view']>> = {};
-				try {
-					const value: unknown = JSON.parse(await readFile(checkpoint, 'utf8'));
-					if (
-						!value ||
-						typeof value !== 'object' ||
-						Array.isArray(value) ||
-						!Object.values(value).every(isPointView)
-					) {
-						throw new Error('invalid view checkpoint');
-					}
-					saved = Object.fromEntries(
-						Object.entries(value).filter((item): item is [string, NonNullable<Point['view']>] =>
-							isPointView(item[1]),
-						),
-					);
-				} catch (error) {
-					if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
-						throw error;
-					}
-				}
-				let dirty = false;
-				const flush = async () => {
-					if (!dirty) {
-						return;
-					}
-					const pending = checkpoint + '.' + randomUUID() + '.tmp';
-					await writeFile(pending, JSON.stringify(saved));
-					await rename(pending, checkpoint);
-					dirty = false;
-				};
-				for (const point of rows) {
-					const level = pkg.manifest.levels.find((l) => l.id === point.level);
-					if (!level) {
-						throw new Error(`missing point level ${point.id}`);
-					}
-					const { picks, shown } = viewState(states, point, completed);
-					const key = await pointViewKey(pkg.manifest.generation, point.level, point.position, shown);
-					let view = saved[point.id];
-					if (
-						values.rebuild ||
-						!view ||
-						view.key !== key ||
-						(focus && !view.focus) ||
-						(view.focus && !validFocus(view.focus, pkg.blobs))
-					) {
-						await prepareTerrain(point);
-						const arrival = arrivals.get(point.id);
-						if (arrival && Math.hypot(...arrival.at(-1)!.map((v, axis) => v - point.position[axis])) > 1) {
-							throw new Error(`arrival route misses target ${point.id}`);
-						}
-						const framing = arrival ? arrivalFraming(arrival) : undefined;
-						const pose = await pointPreview(
-							pkg,
-							decoder,
-							point.position,
-							states,
-							pkg.manifest.levels.indexOf(level),
-							picks,
-							heightAt,
-							new AbortController().signal,
-							framing,
-							focus,
-						);
-						view = { key, ...pose };
-						saved[point.id] = view;
-						dirty = true;
-					}
-					point.view = view;
-					count++;
-					fallback += Number(!view.clear);
-					if (count % 100 === 0) {
-						await flush();
-						log(
-							`${scene}: ${count} points, ${fallback} fallbacks, ${Math.round((performance.now() - started) / 1000)} s`,
-						);
-					}
-					// Keep only height pages needed around the next target; instances/geometry have their own bounded cache.
-					if (heights.size > 512) {
-						heights.clear();
-					}
-				}
-				await flush();
-			}
+			}, data);
 		} finally {
 			await close();
 		}

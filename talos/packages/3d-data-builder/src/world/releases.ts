@@ -177,6 +177,7 @@ async function views(
       const { prepareViews } = await import('3d-data-builder/packer/commands/oem-views');
       const options = {
         root: releasePath(base),
+        jobs: install.jobs,
         preview: true,
         output: cache,
         cache,
