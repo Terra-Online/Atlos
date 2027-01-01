@@ -33,8 +33,8 @@ const IRRADIANCE_GROUP = 'A63D7E6A';
 /** zstd level of cells: a scene's gigabytes of them are too slow to compress at the blob default */
 const ZSTD_LEVEL = 9;
 
-/** cells decoded and compressed at once; a few past the libuv pool keeps it busy */
-const CELLS_IN_FLIGHT = 8;
+/** Keep compression workers fed while earlier cells wait for disk or ordered collection. */
+const CELLS_IN_FLIGHT = 32;
 
 /** what {@link packIrradiance} reports */
 export interface IrradianceReport {
