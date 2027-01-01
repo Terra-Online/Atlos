@@ -3,6 +3,14 @@ import type { PointCondition, Preset } from '@endfield/noclip-format/oem';
 import type { StatesInfo } from '@endfield/noclip-format/states';
 import { storyPointPicks, storyPoints } from '@endfield/noclip-format/story';
 
+// A missing control stays at -1, so its requirement fails closed.
+export const indexedCondition = (states: StatesInfo, condition: PointCondition | null) =>
+	condition && {
+		alternatives: condition.alternatives.map((alt) =>
+			alt.map(({ control, mask }) => ({ control: states.controls.findIndex((c) => c.id === control), mask })),
+		),
+	};
+
 /**
  * finds story-consistent candidates using the viewer's existing story-point semantics. unknown, unplaceable
  * quests are never assigned independently to manufacture a passing preset.
@@ -12,12 +20,7 @@ import { storyPointPicks, storyPoints } from '@endfield/noclip-format/story';
  * @returns defaults and satisfying story points ordered by number of changed control values
  */
 export const pointPresets = (states: StatesInfo, condition: PointCondition | null): Preset[] => {
-	// Resolve wire IDs once per condition. A missing control stays at -1, so its requirement fails closed.
-	const indexed = condition && {
-		alternatives: condition.alternatives.map((alt) =>
-			alt.map(({ control, mask }) => ({ control: states.controls.findIndex((c) => c.id === control), mask })),
-		),
-	};
+	const indexed = indexedCondition(states, condition);
 	const defaults = resolveSceneValues(states, new Map());
 	const satisfies = indexed === null || conditionVisible(indexed, defaults);
 	const result: Preset[] = [{ id: 'default', label: 'Viewer defaults', picks: {}, satisfies }];
