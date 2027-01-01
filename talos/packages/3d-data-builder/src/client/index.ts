@@ -8,7 +8,7 @@ import { withContext } from '3d-data-builder/install/context';
 import { pc164 } from '3d-data-builder/install/layout';
 import { z } from 'zod';
 
-import { defaultJobs, orderedWorkers } from '../workers.ts';
+import { checksumFiles } from '../storage.ts';
 
 export const home = () =>
   resolve(process.env.GANGLIA_HOME || join(import.meta.dirname, '../../../../../.local/ganglia'));
@@ -49,7 +49,7 @@ async function inputs(file: string, deep: boolean) {
   if (!files.some((f) => f.endsWith('.blc')))
     throw Error('Missing VFS catalogs. Check the PC installation before registration.');
   const stamps = [];
-  const content: [name: string, size: string, digest?: string][] = [];
+  const selected = [];
   for (const name of files) {
     const path = join(gameRoot, name);
     const s = await lstat(path, { bigint: true });
@@ -62,23 +62,10 @@ async function inputs(file: string, deep: boolean) {
       String(s.ctimeNs),
       String(s.size),
     ]);
-    if (deep) content.push([name, String(s.size)]);
+    if (deep) selected.push({ name, size: s.size });
   }
-  if (deep) {
-    // Keep the identity in manifest order while hashing independent VFS
-    // chunks in parallel. Only paths and digests cross the worker boundary.
-    await orderedWorkers<string, string>(
-      new URL('./checksum-worker.ts', import.meta.url),
-      defaultJobs(4, 1),
-      async (send) => {
-        for (const row of content) {
-          await send(join(gameRoot, row[0]), async (digest) => {
-            row[2] = digest;
-          });
-        }
-      },
-    );
-  }
+  const digests = await checksumFiles(gameRoot, selected);
+  const content = digests.map(({ name, size, sha256 }) => [name, String(size), sha256]);
   return { stamp: fingerprint(stamps), digest: fingerprint(content) };
 }
 
