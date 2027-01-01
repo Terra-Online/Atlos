@@ -105,7 +105,12 @@ export default function Progress({ uid, onUnauthorized }: Props) {
     const [comparison, setComparison] = useState<Review>();
     const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState(false);
-    const [refresh, reload] = useState(0);
+    const [refresh, setRefresh] = useState(0);
+    const reload = () => {
+        // Retire the old revision before the refresh effect can start a request.
+        setPage(undefined);
+        setRefresh((i) => i + 1);
+    };
     const request = useRef<AbortController | null>(null);
     const auth = useRef(onUnauthorized);
     useEffect(() => {
@@ -120,7 +125,6 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         setReviewOpen(false);
         setComparison(undefined);
         select([]);
-        setPage(undefined);
         void getHistory(controller.signal)
             .then((result) => {
                 if (!controller.signal.aborted) setPage(result);
@@ -154,7 +158,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
             .catch((cause: unknown) => {
                 if (controller.signal.aborted) return;
                 if (isUnauthorized(cause)) auth.current();
-                else if (isStale(cause)) reload((i) => i + 1);
+                else if (isStale(cause)) reload();
                 else setFailed(true);
             });
         return () => controller.abort();
@@ -197,7 +201,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                     channel.postMessage(uid);
                     channel.close();
                 }
-                reload((i) => i + 1);
+                reload();
                 return;
             }
             if (operation === 'compare' && newer) {
@@ -213,8 +217,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         } catch (cause) {
             if (signal.aborted) return;
             if (isUnauthorized(cause)) auth.current();
-            else if (operation === 'restore' || isStale(cause))
-                reload((i) => i + 1);
+            else if (operation === 'restore' || isStale(cause)) reload();
             else setFailed(true);
         } finally {
             if (!signal.aborted) setBusy(false);
@@ -302,7 +305,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
             {failed && !page && (
                 <PillButton
                     showCloseIcon={false}
-                    onClick={() => reload((i) => i + 1)}
+                    onClick={reload}
                 >
                     {translate('userHub.retry')}
                 </PillButton>

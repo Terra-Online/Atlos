@@ -102,6 +102,11 @@ it('prevents a stale confirmation being retried', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'restore' }));
     const confirm = await screen.findByRole('button', { name: 'confirm' });
     expect(api.restoreSnapshot).not.toHaveBeenCalled();
+    // Try a second click as soon as the conflict starts a history refresh.
+    api.getHistory.mockImplementationOnce(() => {
+        confirm.click();
+        return Promise.resolve(page);
+    });
     fireEvent.click(confirm);
     await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('alert')).toBeNull();
