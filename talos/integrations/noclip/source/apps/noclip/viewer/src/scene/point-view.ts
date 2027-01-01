@@ -1,7 +1,7 @@
 /* oxlint-disable no-await-in-loop -- avoid a burst of requests while examining local instances */
 import { DrawRole } from '@endfield/noclip-format/instances';
 import { CORE_ARCHIVE_INDEX } from '@endfield/noclip-format/manifest';
-import { ContentKind } from '@endfield/noclip-format/tree';
+import { ContentKind, type ContentRef } from '@endfield/noclip-format/tree';
 import type { Vec3 } from '@endfield/noclip-format/values';
 
 import { rideRows, RowKind, ROW_WORDS } from '../content/instance-rows.ts';
@@ -17,7 +17,9 @@ import type { CameraPose } from './noclip-controls.ts';
 // only resolved decodes are shared: cancelling one target must not poison later reads.
 type Decoded = DecodedInstances | DecodedGeometry;
 const decodedCache = new WeakMap<ViewerPackage, { entries: Map<number, Decoded>; bytes: number }>();
-const opaqueCache = new WeakMap<ViewerPackage, boolean[]>();
+// The first-view priority list depends on package order, including duplicate
+// references to one blob. Share that order across targets.
+const sceneCache = new WeakMap<ViewerPackage, { opaque: boolean[]; refs: ContentRef[] }>();
 const size = (v: DecodedInstances | DecodedGeometry): number =>
 	v.kind === 'instances'
 		? v.rows.byteLength + v.cull.byteLength + v.runs.byteLength
@@ -384,19 +386,22 @@ export const pointTriangles = async (
 	options?: { radius: number; sources?: boolean; onTarget?: (draw: PointDraw) => void },
 ): Promise<Triangle[]> => {
 	const radius = options?.radius ?? 16;
-	let opaque = opaqueCache.get(pkg);
-	if (!opaque) {
-		opaque = materialLooks(pkg.materials).map(
+	let scene = sceneCache.get(pkg);
+	if (!scene) {
+		const opaque = materialLooks(pkg.materials).map(
 			(look) =>
 				look.drawn &&
 				!look.unsupported &&
 				(look.queue === 'opaque' || look.queue === 'cutout') &&
 				(look.flags & LookFlags.Effect) === 0,
 		);
-		opaqueCache.set(pkg, opaque);
+		const refs = [...pkg.tree.global, ...pkg.tree.refs].filter(
+			(ref) => ref.kind === ContentKind.Detail || ref.kind === ContentKind.Conditional,
+		);
+		scene = { opaque, refs };
+		sceneCache.set(pkg, scene);
 	}
-	const near = (center: readonly number[], extent: readonly number[]): boolean =>
-		center.every((v, i) => Math.abs(v - target[i]) <= radius + extent[i]);
+	const { opaque, refs } = scene;
 	const read = async (blob: number): Promise<ArrayBuffer> => {
 		signal.throwIfAborted();
 		if (pkg.blobs[blob].archive === CORE_ARCHIVE_INDEX) {
@@ -434,12 +439,8 @@ export const pointTriangles = async (
 	const blocks = new Map<number, Promise<DecodedInstances>>(),
 		meshes = new Map<number, Promise<DecodedGeometry>>();
 	const triangles: Triangle[] = [];
-	for (const ref of [...pkg.tree.global, ...pkg.tree.refs]) {
-		if (
-			(ref.kind !== ContentKind.Detail && ref.kind !== ContentKind.Conditional) ||
-			!shown[ref.group] ||
-			!nearby.has(ref.blob)
-		) {
+	for (const ref of refs) {
+		if (!shown[ref.group] || !nearby.has(ref.blob)) {
 			continue;
 		}
 		let pending = blocks.get(ref.blob);
@@ -480,15 +481,17 @@ export const pointTriangles = async (
 			for (let row = first; row < end; row++) {
 				signal.throwIfAborted();
 				const at = row * ROW_WORDS;
-				const center = block.origin.map((v, i) => v + rows[at + 12 + i]);
-				const extents = [rows[at + 16], rows[at + 17], rows[at + 18]];
-				if (!near(center, extents)) {
+				const dx = Math.abs(block.origin[0] + rows[at + 12] - target[0]);
+				const dy = Math.abs(block.origin[1] + rows[at + 13] - target[1]);
+				const dz = Math.abs(block.origin[2] + rows[at + 14] - target[2]);
+				const ex = rows[at + 16], ey = rows[at + 17], ez = rows[at + 18];
+				if (!(dx <= radius + ex && dy <= radius + ey && dz <= radius + ez)) {
 					continue;
 				}
 				// The collectible itself should arrive early without blocking its own camera ray.
 				const atTarget =
-					extents.every((e) => e <= 1.5) &&
-					center.every((v, i) => Math.abs(v - target[i]) <= extents[i] + 0.05) &&
+					ex <= 1.5 && ey <= 1.5 && ez <= 1.5 &&
+					dx <= ex + 0.05 && dy <= ey + 0.05 && dz <= ez + 0.05 &&
 					!pkg.manifest.states.conditionalSets[
 						pkg.manifest.states.groups[ref.group].condition ?? -1
 					]?.alternatives.some((requirements) =>
@@ -558,7 +561,8 @@ export const pointTriangles = async (
 					}
 					// Indexed geometry shares most vertices. Transform each once
 					// per draw, preserving the exact dequantization and row order.
-					const transformed: (Vec3 | undefined)[] = Array.from({ length: vertices.length / 4 });
+					// A submesh may use only a small fraction of a large vertex buffer.
+					const transformed = new Array<Vec3 | undefined>(vertices.length / 4);
 					const { positionOffset: offset, positionScale: scale } = geometry;
 					const vertex = (index: number): Vec3 => {
 						const cached = transformed[index];
