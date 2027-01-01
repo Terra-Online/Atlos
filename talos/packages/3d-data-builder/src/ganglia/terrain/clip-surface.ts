@@ -22,15 +22,17 @@ function convexHull(vertices: Vec3[]): Vec3[] {
   hull.pop();
   return hull;
 }
-export function clipSurface(
-  vertices: Vec3[],
-  bounds: NonNullable<BuildOptions['bounds']>,
-): Vec3[] | null {
-  const [a, b, c] = vertices;
-  const determinant = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
-  if (Math.abs(determinant) <= tolerance * tolerance) return null;
-  const riseX = ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])) / determinant;
-  const riseZ = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / determinant;
+function clipToBounds(vertices: Vec3[], bounds: NonNullable<BuildOptions['bounds']>) {
+  if (
+    vertices.every(
+      (p) =>
+        p[0] >= bounds.min[0] &&
+        p[0] <= bounds.max[0] &&
+        p[2] >= bounds.min[1] &&
+        p[2] <= bounds.max[1],
+    )
+  )
+    return vertices;
   let clipped = vertices;
   for (const [axis, boundary, keepAbove] of [
     [0, bounds.min[0], true],
@@ -56,8 +58,22 @@ export function clipSurface(
         output.push(point);
       }
     }
+    if (!output.length) return output;
     clipped = output;
   }
+  return clipped;
+}
+export function clipSurface(
+  vertices: Vec3[],
+  bounds: NonNullable<BuildOptions['bounds']>,
+): Vec3[] | null {
+  const [a, b, c] = vertices;
+  const determinant = (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+  if (Math.abs(determinant) <= tolerance * tolerance) return null;
+  const riseX = ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])) / determinant;
+  const riseZ = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / determinant;
+  let clipped = clipToBounds(vertices, bounds);
+  if (!clipped.length) return null;
   // Recast returns Float32 world coordinates. A vertex just inside a core plane
   // must share that exact grid plane with its clipped neighbors. Preserve the
   // original detail triangle's height while correcting the horizontal rounding.
@@ -79,10 +95,13 @@ export function clipSurface(
   // Snapping can fold a sub-millimetre sliver back along a core boundary.
   // Only these clipped triangle vertices are canonicalized, preserving the
   // original support plane and winding without bridging unrelated surfaces.
-  const key = (point: Vec3) => point.map((value) => Math.round(value * 10000)).join('/');
-  const points = convexHull(clipped).filter(
-    (point, index, hull) => key(point) !== key(hull[(index + hull.length - 1) % hull.length]),
-  );
+  const points = convexHull(clipped).filter((point, index, hull) => {
+    const previous = hull[(index + hull.length - 1) % hull.length];
+    for (let axis = 0; axis < 3; axis++) {
+      if (Math.round(point[axis] * 10000) !== Math.round(previous[axis] * 10000)) return true;
+    }
+    return false;
+  });
   if (determinant < 0) points.reverse();
   const origin = points[0];
   const area = points.reduce((sum, point, index) => {
