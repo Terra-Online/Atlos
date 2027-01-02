@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isCoarsePointer } from '@/platform/browser';
 import { usePresence } from '@/lib/dom/usePresence';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import type { createMinimap, Sample } from './minimap';
@@ -16,7 +17,7 @@ function initialPreference() {
     } catch {
         // Continue with the device default when storage is unavailable.
     }
-    return typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches;
+    return !isCoarsePointer();
 }
 
 export function useMinimap(point: boolean, uiVisible: boolean) {

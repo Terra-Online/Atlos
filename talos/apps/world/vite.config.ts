@@ -1,6 +1,6 @@
-import { sceneCatalog } from './scene-resources';
-import { bakeWatermark } from './bake-watermark';
-import { shaderPrograms } from './shader-programs';
+import { sceneCatalog } from './dev/routing/scene-resources';
+import { bakeWatermark } from './vite/bake-watermark';
+import { shaderPrograms } from './vite/shader-programs';
 import { sourceRoot } from '@atlos/world-packer/paths';
 import { createRequire } from 'node:module';
 import { routeIdentity } from '../../scripts/world-source.mjs';
@@ -66,7 +66,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         throw new Error('Configure the main map CDN or VITE_WORLD_MAP_ASSETS_URL before building World');
     const devRoutes =
         command === 'serve' && !isPreview
-            ? (await import('./dev-route-server')).routeServer
+            ? (await import('./dev/routing/dev-route-server')).routeServer
             : null;
     return {
         // A single browser-only artifact can be mounted at / or /world/.

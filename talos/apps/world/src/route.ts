@@ -2,7 +2,7 @@ import {
     decodePointIdToken,
     encodePointIdToken,
 } from '@/services/routing/pointToken';
-import { worldRoot } from '@/services/noclip/route';
+import { worldRoot } from '@/services/world/route';
 import { DEFAULT_REGION, REGION_DICT } from '@/data/map';
 import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import { canonicalPointId } from '@/data/marker/pointId';

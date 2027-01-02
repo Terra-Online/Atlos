@@ -1,21 +1,10 @@
-// JSON contract v1; the producer and canonical contract live in endfield-noclip/package-format/oem.
+// Main-site subset of the catalog produced by @atlos/world-format/oem.
 export const VERSION = 1;
 export interface CameraView {
     groundY: number;
     fovY: number;
     aspect: number;
 }
-export const isCameraView = (v: unknown): v is CameraView =>
-    record(v) &&
-    typeof v.groundY === 'number' &&
-    Number.isFinite(v.groundY) &&
-    typeof v.fovY === 'number' &&
-    Number.isFinite(v.fovY) &&
-    v.fovY > 0 &&
-    v.fovY < Math.PI &&
-    typeof v.aspect === 'number' &&
-    Number.isFinite(v.aspect) &&
-    v.aspect > 0;
 /** Location-only camera target; legacy messages may contain additional companion fields. */
 export interface Point {
     id: string;
@@ -45,21 +34,6 @@ export const vector = (v: unknown): v is [number, number, number] =>
     Array.isArray(v) &&
     v.length === 3 &&
     v.every((n) => typeof n === 'number' && Number.isFinite(n));
-export const isPoint = (v: unknown): v is Point =>
-    record(v) &&
-    typeof v.id === 'string' &&
-    typeof v.scene === 'string' &&
-    typeof v.level === 'string' &&
-    typeof v.region === 'string' &&
-    typeof v.subregion === 'string' &&
-    Number.isInteger(v.tier) &&
-    vector(v.position);
-export const isCameraSample = (v: unknown): v is CameraSample =>
-    record(v) &&
-    isPoint(v.point) &&
-    vector(v.position) &&
-    vector(v.forward) &&
-    (v.view === undefined || isCameraView(v.view));
 // A different port is another origin. Only local development uses variable ports.
 function matchesOrigin(origin: string, hosts: string[]): boolean {
     try {
@@ -74,15 +48,6 @@ function matchesOrigin(origin: string, hosts: string[]): boolean {
         return false;
     }
 }
-
-export const isPreviewOrigin = (origin: string): boolean =>
-    matchesOrigin(origin, [
-        'world.opendfieldmap.org',
-        'world.oem.re',
-        'oem-world.pages.dev',
-        'opendfieldmap.org',
-        'opendfieldmap.cn',
-    ]);
 
 const dictionary = (value: unknown): value is Record<string, string> =>
     record(value) && Object.values(value).every((v) => typeof v === 'string');

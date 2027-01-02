@@ -1,5 +1,5 @@
 import { encodePointIdToken } from '@/services/routing/pointToken';
-import { pointPath } from '@/services/noclip/route';
+import { pointPath } from '@/services/world/route';
 import { expect, it } from 'vitest';
 import { areaPath, readLaunch } from './route';
 import { REGION_DICT } from '@/data/map';

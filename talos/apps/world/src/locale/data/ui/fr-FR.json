@@ -30,10 +30,6 @@
       "unavailable": "Service de commentaires indisponible. Réessayez plus tard.",
       "failed": "Échec de l’envoi. Vérifiez votre connexion et réessayez."
     },
-    "guard": {
-      "message": "Le démarrage automatique de la 3D est suspendu pour limiter le risque de blocage du GPU. Si cet appareil a déjà cessé de répondre, fermez cet onglet.",
-      "start": "Démarrer en mode allégé (30 IPS)"
-    },
     "graphics": {
       "minimap": "Afficher la mini-carte",
       "title": "Paramètres graphiques",

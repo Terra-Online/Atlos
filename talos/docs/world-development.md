@@ -454,7 +454,7 @@ Chromium. A mismatch can leave black tiles even when all assets load
 and the page reports no validation errors.
 
 Production builds run the TypeGPU transform for fixed programs in
-`apps/world/shader-programs.ts`. The Vite plugin stores shared WGSL
+`apps/world/vite/shader-programs.ts`. The Vite plugin stores shared WGSL
 declarations once and restores the original source and line numbers on
 demand. Keep device-dependent layouts in the runtime path. WebGPU compiles
 pipelines for the active adapter. The WebGL2 path translates the same WGSL
@@ -998,6 +998,6 @@ pnpm build --app world
 ```
 
 World builds need the verified `VITE_WORLD_CATALOG_URL`. For extractor edits, run
-affected generated extractor tests and verify a real export. For UI integration,
+`pnpm type-check --app extractor` and verify a real export. For UI integration,
 exercise **5173 detail → 5176 route** with the same release served on 5199. Record
 actual checks, input bindings and unresolved failures with the change.

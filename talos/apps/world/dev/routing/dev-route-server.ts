@@ -15,7 +15,7 @@ import {
 import { relative, resolve } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { supportBoxes, type SupportBox } from './src/moving-bounds.ts';
+import { supportBoxes, type SupportBox } from '../../src/moving-bounds.ts';
 import {
     type GroundArrival,
     type GroundOptions,
@@ -27,8 +27,8 @@ import {
     type Vec3,
 } from '@opendfieldmap/ganglia';
 import { planMovingCoin, readCoinLoop } from './moving-coin.ts';
-import type { MovingContact } from './src/moving-contact.ts';
-import type { RoutePreview } from './src/services/routing.ts';
+import type { MovingContact } from '../../src/moving-contact.ts';
+import type { RoutePreview } from '../../src/services/routing.ts';
 import { physicalRouteBuilder, type Job } from './physical-route-builder.ts';
 
 import { travelArrivals, type TravelPoint } from './travel-arrivals.ts';

@@ -7,6 +7,7 @@ import {
     useSyncExternalStore,
 } from 'react';
 import { useViewerState, type GraphicsAttempt, type Viewer } from '@atlos/world-viewer/host';
+import { isCoarsePointer } from '@/platform/browser';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
@@ -103,9 +104,7 @@ export function CameraBar({
     const t = useTranslate();
     const { camera: labels } = useWorld();
     const feedback = t('ui.feedback.title');
-    const coarse =
-        typeof matchMedia !== 'undefined' &&
-        matchMedia('(pointer: coarse)').matches;
+    const coarse = isCoarsePointer();
     const runs = useMemo<TextRun[]>(
         () =>
             feedback

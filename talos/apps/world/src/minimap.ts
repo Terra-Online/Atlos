@@ -25,12 +25,12 @@ import {
     getLayerTileSuffix,
     useLayerStore,
 } from '@/store/layer';
-import { type Point, type CameraSample } from '@/services/noclip/types';
+import { type Point, type CameraSample } from '@/services/world/types';
 import {
     minimapZoom,
     minimapBearing,
     targetEdge,
-} from '@/services/noclip/view';
+} from '@/services/world/view';
 
 const IMAGE_RETRY_MS = 800;
 

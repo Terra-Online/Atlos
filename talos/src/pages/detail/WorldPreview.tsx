@@ -5,9 +5,9 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { EntryButton } from '@/component/button/EntryButton';
 import modalStyles from '@/component/modal/modal.module.scss';
 import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
-import { loadCatalog, previewLink } from '@/services/noclip/client';
-import { openPreview } from '@/services/noclip/preview';
-import type { Catalog } from '@/services/noclip/types';
+import { loadCatalog, previewLink } from '@/services/world/client';
+import { openPreview } from '@/services/world/preview';
+import type { Catalog } from '@/services/world/types';
 import styles from './detail.module.scss';
 
 const noticeKey = 'oem-world-notice';
@@ -54,7 +54,7 @@ function pendingNotice() {
     return 'unknown';
 }
 
-export default function NoclipPreview({ pointId, regionKey, children }: {
+export default function WorldPreview({ pointId, regionKey, children }: {
     pointId: string;
     regionKey: string;
     children?: ReactNode;

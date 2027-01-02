@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { resolvePrograms } from '../../shader-programs';
+import { resolvePrograms } from '../../vite/shader-programs';
 import lines from '../route-lines.wgsl?raw';
 import { Shader } from './shader';
 import { fragmentKernel } from './kernel-shader';

@@ -1,4 +1,4 @@
-import { supportBoxes } from './src/moving-bounds.ts';
+import { supportBoxes } from '../../src/moving-bounds.ts';
 import { isDeepStrictEqual } from 'node:util';
 import {
     type InteractionGoal,

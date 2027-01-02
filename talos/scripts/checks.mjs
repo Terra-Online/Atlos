@@ -127,8 +127,8 @@ export const test = async (runner, app = 'all') => {
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
         await runner.run('node', ['--test', '--test-concurrency=4', ...worldPackages.map((pkg) => pkg + '/**/*.test.ts')]);
-        await runner.run('node', ['--test', 'apps/world/dev-route-server.test.mjs', 'apps/world/route-worker.test.mjs',
-            'apps/world/moving-coin.test.mjs', 'apps/world/bench/network.test.mjs']);
+        await runner.run('node', ['--test', 'apps/world/dev/routing/dev-route-server.test.mjs', 'apps/world/dev/routing/route-worker.test.mjs',
+            'apps/world/dev/routing/moving-coin.test.mjs', 'apps/world/bench/network.test.mjs']);
     }
     if (app === 'all' || app === 'layers')
         await runner.run('pnpm', ['--filter', '@atlos/layers', 'test']);

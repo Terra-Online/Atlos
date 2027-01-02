@@ -20,7 +20,7 @@ import {
 } from '@opendfieldmap/ganglia/solver/host';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Job, physicalRouteBuilder } from './physical-route-builder.ts';
-import type { MovingContact } from './src/moving-contact.ts';
+import type { MovingContact } from '../../src/moving-contact.ts';
 import type { TravelArrival } from './travel-arrivals.ts';
 
 type Source = MovingContact['source'];

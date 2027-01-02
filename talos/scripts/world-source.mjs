@@ -38,8 +38,8 @@ export const rendererIdentity = () => sourceDigest(root, [
     'src/data/map', 'src/data/marker', 'src/data/files.json', 'src/data/types.json',
     'src/assets/images', 'src/assets/logos', 'public/favicon.svg',
     'apps/world/src', 'apps/world/public', 'apps/world/package.json', 'apps/world/index.html',
-    'apps/world/tsconfig.json', 'apps/world/scene-resources.ts', 'apps/world/vite.config.ts',
-    'apps/world/shader-programs.ts', 'apps/world/bake-watermark.ts',
+    'apps/world/tsconfig.json', 'apps/world/dev/routing/scene-resources.ts', 'apps/world/vite.config.ts',
+    'apps/world/vite',
     'scripts/world.mjs', 'scripts/world-source.mjs', 'scripts/world-cdn.mjs', 'scripts/world-scene.mjs',
     'scripts/world-overviews.json', 'scripts/fonts/vite-plugin.mjs', 'scripts/fonts/requirements.mjs',
     'scripts/fonts/catalog-data.mjs', 'scripts/fonts/catalog.mjs', 'scripts/fonts/generate.py',
@@ -51,10 +51,7 @@ export const routeIdentity = () => sourceDigest(root, [
     'packages/world-format', 'packages/world-packer/src', 'packages/world-packer/paths.ts',
     'packages/world-packer/package.json', 'packages/endfield-cli', 'packages/endfield-formats',
     'packages/endfield-install', 'packages/ganglia/src', 'pnpm-lock.yaml',
-    'apps/world/physical-route-builder.ts', 'apps/world/physical-task.ts', 'apps/world/solver-worker.ts',
-    'apps/world/route-worker.ts', 'apps/world/dev-route-server.ts', 'apps/world/moving-coin.ts',
-    'apps/world/travel-arrivals.ts', 'apps/world/terminal-routes.ts', 'apps/world/water-contact.ts',
-    'apps/world/scene-resources.ts', 'apps/world/src/moving-bounds.ts', 'apps/world/src/moving-contact.ts',
+    'apps/world/dev/routing', 'apps/world/src/moving-bounds.ts', 'apps/world/src/moving-contact.ts',
 ]);
 
 export function assertWorldBuild(saved, renderer, files, delivery) {

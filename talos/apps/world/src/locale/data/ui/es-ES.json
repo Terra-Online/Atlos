@@ -30,10 +30,6 @@
       "unavailable": "El servicio de comentarios no está disponible. Inténtalo más tarde.",
       "failed": "Error de envío. Comprueba tu conexión y vuelve a intentarlo."
     },
-    "guard": {
-      "message": "El inicio automático de la vista 3D se ha pausado para reducir el riesgo de bloqueo de la GPU. Si este dispositivo ya se ha bloqueado, cierra esta pestaña.",
-      "start": "Iniciar en modo de baja carga (30 FPS)"
-    },
     "graphics": {
       "minimap": "Mostrar minimapa",
       "title": "Ajustes gráficos",

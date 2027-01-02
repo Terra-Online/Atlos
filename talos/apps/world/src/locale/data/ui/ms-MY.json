@@ -30,10 +30,6 @@
       "unavailable": "Perkhidmatan maklum balas tidak tersedia. Cuba lagi kemudian.",
       "failed": "Penghantaran gagal. Semak sambungan dan cuba lagi."
     },
-    "guard": {
-      "message": "Permulaan 3D automatik dijeda bagi mengurangkan risiko GPU tergantung. Jika peranti ini pernah tergantung, tutup tab ini.",
-      "start": "Mulakan dengan beban rendah (30 FPS)"
-    },
     "graphics": {
       "minimap": "Paparkan peta mini",
       "title": "Tetapan grafik",

@@ -11,7 +11,7 @@ import {
     destinationKey,
     rebasePosition,
 } from './navigation';
-import { pointPath, worldRoot } from '@/services/noclip/route';
+import { pointPath, worldRoot } from '@/services/world/route';
 import { areaPath, savedPath } from './route';
 import {
     type Catalog,

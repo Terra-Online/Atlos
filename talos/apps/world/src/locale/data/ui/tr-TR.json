@@ -30,10 +30,6 @@
       "unavailable": "Geri bildirim hizmeti kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
       "failed": "Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin."
     },
-    "guard": {
-      "message": "GPU donma riskini azaltmak için 3D görünümün otomatik başlatılması duraklatıldı. Bu cihaz daha önce donduysa bu sekmeyi kapatın.",
-      "start": "Düşük yük modunda başlat (30 FPS)"
-    },
     "graphics": {
       "minimap": "Mini haritayı göster",
       "title": "Grafik ayarları",

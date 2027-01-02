@@ -1,4 +1,4 @@
-import { record, VERSION, isMapOrigin } from '@/services/noclip/types';
+import { record, VERSION, isMapOrigin } from '@/services/world/types';
 
 /** Bind only to the actual opener after a nonce challenge; shared links work without an opener. */
 export function connectWorld(

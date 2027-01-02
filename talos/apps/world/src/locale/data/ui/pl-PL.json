@@ -30,10 +30,6 @@
       "unavailable": "Usługa zgłoszeń jest niedostępna. Spróbuj ponownie później.",
       "failed": "Wysyłanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie."
     },
-    "guard": {
-      "message": "Automatyczny start widoku 3D został wstrzymany, aby zmniejszyć ryzyko zawieszenia karty graficznej. Jeśli urządzenie już się zawiesiło, zamknij tę kartę.",
-      "start": "Uruchom z mniejszym obciążeniem (30 FPS)"
-    },
     "graphics": {
       "minimap": "Pokaż minimapę",
       "title": "Ustawienia grafiki",

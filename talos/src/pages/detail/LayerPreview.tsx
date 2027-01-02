@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslateUI } from '@/locale';
 import { hasLayerPreview, layerPreviewUrl, type MapScope } from '@/services/routing/mapView';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
-import NoclipPreview from './NoclipPreview';
+import WorldPreview from './WorldPreview';
 
 export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen }: {
     regionKey: string;
@@ -28,7 +28,7 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
     const link = onOpen && available === pointId ? layerPreviewUrl(scope, window.location) : null;
     const external = link && link.origin !== window.location.origin;
     return (
-        <NoclipPreview pointId={pointId} regionKey={regionKey}>
+        <WorldPreview pointId={pointId} regionKey={regionKey}>
             {onOpen && link && (
                 <a
                     href={link.href}
@@ -43,6 +43,6 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
                     {t('detail.noclip.layers')}
                 </a>
             )}
-        </NoclipPreview>
+        </WorldPreview>
     );
 }

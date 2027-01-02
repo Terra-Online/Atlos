@@ -3,7 +3,7 @@ import {
     FOCUS_MEMBERS,
 } from '@atlos/world-format/oem';
 import { canWarmBlocks, type ByteRange } from '@atlos/world-viewer/package-source';
-import { record } from '@/services/noclip/types';
+import { record } from '@/services/world/types';
 import { transport } from './transport';
 
 type Batch = { path: string; ranges: ByteRange[] };

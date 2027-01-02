@@ -1,6 +1,6 @@
 import { createServer, type Plugin } from 'vite';
 import typegpu from 'unplugin-typegpu/vite';
-import { record } from '../../src/services/noclip/types.ts';
+import { record } from '../../../src/services/world/types.ts';
 
 const isGenerator = (value: unknown): value is () => unknown => typeof value === 'function';
 

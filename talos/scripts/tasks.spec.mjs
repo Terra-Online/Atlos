@@ -1092,7 +1092,7 @@ test('CI check builds all targets after preparing types only once and covers sta
     ));
     assert.ok(f.calls.some(({ args }) => args.includes('@atlos/layers') && args.includes('test')));
     for (const suite of ['./scripts/world-source.test.mjs', './scripts/world-cdn.test.mjs',
-        'packages/world-packer/**/*.test.ts', 'packages/world-viewer/**/*.test.ts', 'apps/world/moving-coin.test.mjs'])
+        'packages/world-packer/**/*.test.ts', 'packages/world-viewer/**/*.test.ts', 'apps/world/dev/routing/moving-coin.test.mjs'])
         assert.ok(f.calls.some(({ args }) => args.includes('--test') && args.includes(suite)));
     assert.equal(
         f.calls.filter(({ args }) => args.includes('vitest')).length,

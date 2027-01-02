@@ -30,10 +30,6 @@
       "unavailable": "Serviço de feedback indisponível. Tente novamente mais tarde.",
       "failed": "Falha ao enviar. Verifique sua conexão e tente novamente."
     },
-    "guard": {
-      "message": "O início automático do 3D foi pausado para reduzir o risco de travamento da GPU. Se este dispositivo já travou, feche esta aba.",
-      "start": "Iniciar com carga reduzida (30 FPS)"
-    },
     "graphics": {
       "minimap": "Mostrar minimapa",
       "title": "Configurações gráficas",

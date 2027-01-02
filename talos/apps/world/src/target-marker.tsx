@@ -4,9 +4,6 @@ import { useLayoutEffect, useRef } from 'react';
 
 import type { Viewer } from '@atlos/world-viewer/host';
 
-const dot = (a: readonly number[], b: readonly number[]) =>
-    a.reduce((sum, v, i) => sum + v * b[i], 0);
-
 /** positions the target each camera frame without re-rendering the preview's condition panel */
 export const TargetMarker = ({
     viewer,
@@ -23,19 +20,14 @@ export const TargetMarker = ({
                 return;
             }
             const camera = viewer.camera;
-            const delta = point.position.map((v, i) => v - camera.position[i]);
-            const depth = dot(delta, camera.forward());
-            const aspect = window.innerWidth / window.innerHeight;
-            const f = 1 / Math.tan(camera.fovY / 2);
-            const x =
-                depth > 0
-                    ? 50 +
-                      ((dot(delta, camera.right()) * f) / aspect / depth) * 50
-                    : 50;
-            const y =
-                depth > 0
-                    ? 50 - ((dot(delta, camera.up()) * f) / depth) * 50
-                    : 95;
+            const [px, py, pz] = point.position;
+            const [cx, cy, cz] = camera.position;
+            const projected = camera.projectDirection(
+                [px - cx, py - cy, pz - cz],
+                window.innerWidth / window.innerHeight,
+            );
+            const x = projected ? projected[0] * 100 : 50;
+            const y = projected ? projected[1] * 100 : 95;
             marker.style.left = `${Math.min(97, Math.max(3, x))}%`;
             marker.style.top = `${Math.min(95, Math.max(5, y))}%`;
         };

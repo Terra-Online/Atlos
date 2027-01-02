@@ -1,12 +1,71 @@
-import { physicalWork } from '@opendfieldmap/ganglia/solver/host';
 // @vitest-environment node
+import { sampleJourney, type GroundArrival, type Surface, type Vec3 } from '@opendfieldmap/ganglia';
+import type { Corridor } from '@opendfieldmap/ganglia/solver';
+import { createGroundPlanner, createWindowRoute, physicalWork } from '@opendfieldmap/ganglia/solver/host';
 import { writePhysicalAdapter } from '../../../test-support/physical-adapter.mjs';
 import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { expect, test } from 'vitest';
-import { physicalRouteBuilder } from '../physical-route-builder';
+import { physicalRouteBuilder } from '../dev/routing/physical-route-builder';
+
+const floor = (x: number, z: number, y = 0): Surface => ({
+    id: [x, y, z].join('/'),
+    vertices: [[x, y, z], [x + 8, y, z], [x + 8, y, z + 8], [x, y, z + 8]],
+});
+const arrival: GroundArrival = { id: 'start', position: [4, 0, 4], cost: 0, state: 'available' };
+const movement = { speed: 1, maxVertical: 0.5, profile: { height: 1.7, radius: 0.35 }, walls: [] };
+
+test('detours and unknown approaches remain proposals until physical data arrives', async () => {
+    const surfaces = [floor(0, 0), floor(8, 0), floor(16, 0), floor(24, 0), floor(24, 8),
+        floor(24, 16), floor(16, 16), floor(8, 16), floor(0, 16)];
+    const before = structuredClone(surfaces);
+    const target: Vec3 = [4, 0, 20];
+    const guide = createGroundPlanner(surfaces, movement).plan([arrival], target);
+    if (guide.status !== 'complete') throw new Error('Expected a detour');
+    const unexpected = (): never => { throw new Error('Cannot solve a queued window'); };
+    for (const points of [guide.points, [arrival.position, target]]) {
+        const proposals: Corridor[] = [];
+        const window = createWindowRoute({
+            query: (_scene, _source, _start, _end, { corridor }) => {
+                proposals.push(corridor);
+                return Promise.resolve({ status: 'queued' as const });
+            },
+            key: unexpected, ground: unexpected, route: unexpected, solve: unexpected,
+        }, { scene: 'test', source: {}, arrival, target, walls: [] }, points, {
+            tileSpan: 8, gridSpan: 8, margin: 1, maxTiles: 64,
+            locomotion: { speed: 1, sprintSpeed: 2, sprintAcceleration: 4 },
+        });
+        expect((await window.advance()).status).toBe('pending');
+        const [proposal] = proposals;
+        expect(proposal.kind).toBe('corridor-proposal');
+        expect(proposal).not.toHaveProperty('route');
+        expect(proposal).not.toHaveProperty('status');
+        expect(proposal.tiles).toEqual(expect.arrayContaining([{ x: 0, z: 0 }, { x: 0, z: 2 }]));
+        expect(proposal.coarse.path.some(([x]) => x > 20)).toBe(points === guide.points);
+        expect(proposal.coarse.path[0]).toEqual(arrival.position);
+        expect(proposal.coarse.path.at(-1)).toEqual(target);
+    }
+    expect(surfaces).toEqual(before);
+});
+
+test('a directed launch retains its authored timing when sampled for playback', () => {
+    const upper: Vec3 = [4, 8, 4];
+    const planner = createGroundPlanner([floor(0, 0), floor(0, 0, 8)], {
+        ...movement,
+        connections: [{
+            id: 'launch', mode: 'launch', state: 'open',
+            points: [arrival.position, [4, 6, 4], upper], times: [0, 0.5, 1],
+        }],
+    });
+    const route = planner.plan([arrival], upper);
+    if (route.status !== 'complete') throw new Error('Expected launch route');
+    expect(sampleJourney(route, 0.75)).toEqual({
+        position: [4, 7, 4], mode: 'launch', connection: 'launch',
+    });
+    expect(planner.plan([{ ...arrival, position: upper }], arrival.position).status).toBe('no-verified-route');
+});
 
 type LogRecord = {
     event: string;
