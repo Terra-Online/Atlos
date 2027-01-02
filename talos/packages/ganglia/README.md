@@ -39,8 +39,8 @@ complete route or a partial approach. If the search reaches its budget, further
 search may find a route or improve the returned route.
 
 See [package exports](package.json) for supported entry points. Atlos consumes this
-editable workspace package; generated noclip source is maintained through Atlos's
-integration patches.
+editable workspace package. The physical extractor lives in
+[World packer](../world-packer/src/game/physical-input.ts).
 
 ## Development
 

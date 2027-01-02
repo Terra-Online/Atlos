@@ -6,7 +6,7 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react';
-import { useViewerState, type GraphicsAttempt, type Viewer } from '@endfield/noclip-viewer/host';
+import { useViewerState, type GraphicsAttempt, type Viewer } from '@atlos/world-viewer/host';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';

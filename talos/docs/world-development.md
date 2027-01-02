@@ -1,18 +1,16 @@
 # Local World development
 
 Use this guide to provision game inputs, run local previews and validate World
-integration. Commands use the pinned noclip archive and patches. For solver
+integration. For solver
 changes, follow the [Ganglia development rules](../packages/ganglia/AGENTS.md).
 
 ## Prepare the workspace
 
 Use Node 26, the package manager pinned by `talos/package.json`, and a browser
-with WebGPU or WebGL2 for World. Run installation from `talos`. Invoking pnpm inside generated
-noclip can select its nested workspace and modify the cache's lockfile.
+with WebGPU or WebGL2 for World. Run installation from `talos`.
 
 ```sh
 export TALOS=/absolute/path/Atlos/talos
-export NOCLIP="$TALOS/.cache/noclip"
 export LOCAL="$TALOS/../.local"
 export DATA="$LOCAL/data"
 export CLIENT="$DATA/client"
@@ -21,7 +19,6 @@ mkdir -p "$DATA/packages" "$DATA/releases" "$DATA/routing" "$LOCAL/config"
 cd "$TALOS"
 test -e config/config.json || cp config/config.template.json config/config.json
 test -e config/config.r2.json || cp config/config.r2.template.json config/config.r2.json
-pnpm noclip:prepare
 pnpm install --frozen-lockfile
 pnpm data prepare
 ```
@@ -30,10 +27,6 @@ Provision the [local frontend assets](local-assets.md) for the Talos workspace.
 Keep private configuration, game assets and evidence under ignored `.local/`,
 or select verified external paths. Preserve dataset provenance and hard links
 when relocating inputs.
-
-For adapter or renderer edits, read the
-[noclip integration workflow](../integrations/noclip/README.md).
-Edit its committed patches and regenerate the cache before validating consumers.
 
 ## Prepare client inputs
 
@@ -49,28 +42,27 @@ VFS directly; a separate bundle dump is unnecessary.
 Initialize the private config using compatible local key sources:
 
 ```sh
-cd "$NOCLIP"
-node packages/cli/src/cli.ts init --game "$CLIENT" \
+cd "$TALOS"
+pnpm ef init --game "$CLIENT" \
   --keys-from /absolute/path/Endfield-map-extractor \
   --keys-from /absolute/path/AnimeStudio \
   --config "$GAME_CONFIG"
 ```
 
-Resolve key, file and build errors before exporting. For accepted key-source layouts,
-read generated `talos/.cache/noclip/docs/datamining.md` after preparation.
+Resolve key, file and build errors before exporting. Use `pnpm ef init --help` for supported inputs.
 
 ## Export and verify a release
 
-Use the patched CLI. A full OEM catalog requires all seven complete scenes;
+Use the workspace CLI. A full OEM catalog requires all seven complete scenes;
 `--level`, `--bounds` and `--no-assets` produce incomplete inputs for this workflow.
 
 ```sh
-cd "$NOCLIP"
+cd "$TALOS"
 for scene in map01 map02 indie_dg005 indie_dg007 indie_dg016 base01_lv001 dung01_wrdg001; do
-  node apps/noclip/packer/src/cli.ts pack "$scene" --config "$GAME_CONFIG" \
+  pnpm world:pack pack "$scene" --config "$GAME_CONFIG" \
     -o "$DATA/packages/$scene" || break
 done
-node apps/noclip/packer/src/cli.ts oem --config "$GAME_CONFIG" --atlos "$TALOS" \
+pnpm world:pack oem --config "$GAME_CONFIG" --atlos "$TALOS" \
   --packages "$DATA/packages" -o "$DATA/releases"
 ```
 
@@ -80,7 +72,7 @@ directory name, then verify it:
 
 ```sh
 export RELEASE_ID=REPLACE_WITH_EXPORTED_RELEASE_ID
-node apps/noclip/packer/src/cli.ts oem-check "$DATA/releases/$RELEASE_ID"
+pnpm world:pack oem-check "$DATA/releases/$RELEASE_ID"
 ```
 
 ## Build a preview from a verified native release
@@ -92,10 +84,10 @@ simulation groups, and completed-profile point views. Run it on the same
 filesystem as the originals. It needs no game install or route inputs.
 
 ```sh
-cd "$NOCLIP"
+cd "$TALOS"
 export NATIVE="$DATA/releases/$RELEASE_ID"
 export POSES="$LOCAL/poses/$RELEASE_ID"
-node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview \
+pnpm world:pack oem-views "$NATIVE" --preview \
   --cache "$POSES" -o "$DATA/releases"
 ```
 
@@ -118,16 +110,16 @@ and a fresh directory on the release filesystem. After an interruption
 resume with the remaining scenes.
 
 ```sh
-cd "$NOCLIP"
+cd "$TALOS"
 export PROFILE=compact
 export COLOURS="$LOCAL/colour-layers/$RELEASE_ID/$PROFILE"
 python3.12 -m venv "$LOCAL/colour-env"
 "$LOCAL/colour-env/bin/python3" -m pip install numpy==2.5.5 Pillow==11.3.0 pillow-avif-plugin==1.6.0
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node packages/world-packer/src/prepare-colours.ts \
     "$NATIVE/packages/$scene" "$COLOURS/$scene" "$PROFILE" || break
 done
-node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview --colours "$COLOURS" \
+pnpm world:pack oem-views "$NATIVE" --preview --colours "$COLOURS" \
   --cache "$POSES" -o "$DATA/releases"
 ```
 
@@ -170,17 +162,17 @@ native release. Lean is retained only for reproducing the colour experiment.
 Use the Python environment above and new output directories for each build.
 
 ```sh
-cd "$NOCLIP"
+cd "$TALOS"
 export PROFILE=planes
 export SURFACES="$LOCAL/surfaces/$RELEASE_ID/$PROFILE"
 export PROBES="$LOCAL/probes/$RELEASE_ID"
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node packages/world-packer/src/prepare-colours.ts \
     "$NATIVE/packages/$scene" "$SURFACES/$scene" "$PROFILE" || break
-  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-probes.ts \
+  PATH="$LOCAL/colour-env/bin:$PATH" node packages/world-packer/src/prepare-probes.ts \
     "$NATIVE/packages/$scene" "$PROBES/$scene" || break
 done
-node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview \
+pnpm world:pack oem-views "$NATIVE" --preview \
   --surfaces "$SURFACES" --probes "$PROBES" --cache "$POSES" -o "$DATA/releases"
 ```
 
@@ -221,8 +213,8 @@ is at most 256 MiB. It rebuilds the tables and binds the existing poses
 to the new generation without modifying the original checkpoints.
 
 ```sh
-node apps/noclip/packer/src/cli.ts oem-web "$DATA/releases/$PREVIEW_ID" -o "$LOCAL/web-releases"
-node apps/noclip/packer/src/cli.ts oem-check "$LOCAL/web-releases/$WEB_ID"
+pnpm world:pack oem-web "$DATA/releases/$PREVIEW_ID" -o "$LOCAL/web-releases"
+pnpm world:pack oem-check "$LOCAL/web-releases/$WEB_ID"
 ```
 
 Set `WEB_ID` from the first command's output. Serve the complete directory,
@@ -239,7 +231,7 @@ private plan in a fresh directory without duplicating the large archives:
 
 ```sh
 node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" --out "$LOCAL/world-range"
-node --test scripts/world-cdn.test.mjs .cache/noclip/apps/noclip/viewer/src/package/package-source.test.ts
+node --test scripts/world-cdn.test.mjs packages/world-viewer/src/package/package-source.test.ts
 node scripts/verify-world-edge.mjs
 ```
 
@@ -684,13 +676,13 @@ For each scene under investigation, export source inputs, then import the
 selected navigation state:
 
 ```sh
-node apps/noclip/packer/src/cli.ts travel-points --config "$GAME_CONFIG" -o "$DATA/routing/travel-points.json"
-node apps/noclip/packer/src/cli.ts movement-settings --config "$GAME_CONFIG" -o "$DATA/routing/movement-settings-current.json"
+pnpm world:pack travel-points --config "$GAME_CONFIG" -o "$DATA/routing/travel-points.json"
+pnpm world:pack movement-settings --config "$GAME_CONFIG" -o "$DATA/routing/movement-settings-current.json"
 export SCENE=map02
-node apps/noclip/packer/src/cli.ts navmesh "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-navigation.json"
-node apps/noclip/packer/src/cli.ts air-walls "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-walls.json"
-node apps/noclip/packer/src/cli.ts interaction-points "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-interaction-points.json"
-node apps/noclip/packer/src/cli.ts walk-routes --navigation "$DATA/routing/$SCENE-navigation.json" \
+pnpm world:pack navmesh "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-navigation.json"
+pnpm world:pack air-walls "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-walls.json"
+pnpm world:pack interaction-points "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-interaction-points.json"
+pnpm world:pack walk-routes --navigation "$DATA/routing/$SCENE-navigation.json" \
   --walls "$DATA/routing/$SCENE-walls.json" \
   --travel-points "$DATA/routing/travel-points.json" \
   --movement-settings "$DATA/routing/movement-settings-current.json" \
@@ -717,8 +709,7 @@ The game generates rainbow bridge collision at runtime, so the fitted deck is a
 phase-free route model. Other scene collision and reset volumes still apply.
 
 World creates physical ground and route caches on demand with `WORLD_GAME_CONFIG`.
-Offline `player-ground` and camera-view precomputation are optional; consult generated
-`talos/.cache/noclip/docs/navigation.md` for those commands.
+Offline `player-ground` and camera-view precomputation are optional. Run `pnpm world:pack` to list commands.
 
 ## Rebuild point guides
 
@@ -767,8 +758,8 @@ In one terminal, serve the matching packages and release on 5199:
 
 ```sh
 cd "$TALOS"
-NOCLIP_PACKAGES="$DATA/packages" NOCLIP_RELEASES="$DATA/releases" \
-  pnpm --filter @endfield/noclip-viewer dev --host 127.0.0.1 --port 5199 --strictPort
+WORLD_PACKAGES="$DATA/packages" WORLD_RELEASES="$DATA/releases" \
+  pnpm --filter @atlos/world-viewer dev --host 127.0.0.1 --port 5199 --strictPort
 ```
 
 Verify `http://127.0.0.1:5199/oem/RELEASE_ID/index.json` is available. In a second

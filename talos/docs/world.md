@@ -22,11 +22,11 @@ second full-frame load. Keep its SVG free of embedded shadows so the entire silh
 one shadow with transparent space around it. Multi-pass overlays still run afterwards.
 Route inspection, the route worker, workload hooks and the solver server are development tools.
 
-The renderer and extractor are generated from the pinned upstream archive and local patches in
-`integrations/noclip`. `pnpm noclip:prepare` materializes `.cache/noclip`; that ignored directory is a
-build input, not another Git checkout. Edit the integration patches, never the generated source.
-All six generated packages join the pnpm workspace. Game keys and exported game content stay
-outside the Atlos build and repository. See [the integration workflow](../integrations/noclip/README.md).
+The renderer, packer and shared formats live in `packages/world-viewer`,
+`packages/world-packer` and `packages/world-format`. The Endfield CLI, install
+reader and binary formats live in the three `packages/endfield-*` packages.
+The six packages retain Mary's original 0BSD notice in each package's `LICENSE`.
+Keep local game keys and exported game content outside Git and the site build.
 World consumes the viewer's host interface. React is deduplicated in the World bundle; type checking
 resolves the same Atlos React types. World uses TypeScript 7 to match the renderer's platform types.
 The hosted viewer prefers WebGPU and can load a WebGL2 backend during startup.
@@ -84,10 +84,8 @@ start the main site and World, inspect routes and run integration checks.
 The independent build writes `dist/world` and a private receipt at `dist/.world-build.json`
 with the renderer pin, catalog and file hashes. Its build checks the source pin and uses an immutable
 catalog; local HTTP-catalog artifacts are reviewable but cannot be deployed by the release command.
-To update the renderer, update the archive and patches together against the latest upstream commit,
-prepare the source and validate the complete World and extractor pipeline. Keep only the current
-source archive, patches and Ganglia artifact. Repack incompatible maps instead of retaining old-format
-compatibility code. The upstream noclip checkout remains unmodified.
+Validate renderer changes with the World and extractor checks.
+Repack incompatible maps when the scene format changes.
 
 ## Deployment
 

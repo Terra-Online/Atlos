@@ -23,7 +23,7 @@ it('reads route occlusion depth without a comparison sampler on the WebGL2 path'
 });
 
 it('translates the shipped weather, water and lighting programs within 16 texture units', async () => {
-    const id = createRequire(import.meta.url).resolve('@endfield/noclip-viewer/shader-programs');
+    const id = createRequire(import.meta.url).resolve('@atlos/world-viewer/shader-programs');
     const programs = await resolvePrograms(resolve(import.meta.dirname, '../../../..'), 'test', id);
     const snow = new Shader({ code: programs.snow });
     const vertex = snow.stage('vertex', 'vsSnow');

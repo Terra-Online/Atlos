@@ -61,7 +61,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         'user-hub': 'apps/user-hub',
         layers: 'apps/layers',
         world: 'apps/world',
-        extractor: '.cache/noclip/apps/noclip/packer',
+        extractor: 'packages/world-packer',
         ganglia: 'packages/ganglia',
         search: 'oem-search',
         relink: 'oem-relink',
@@ -73,7 +73,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         if (app !== 'all' && app !== name) continue;
         const packageName = name === 'world'
             ? '@atlos/world'
-            : name === 'extractor' ? '@endfield/noclip-packer'
+            : name === 'extractor' ? '@atlos/world-packer'
             : name === 'ganglia' ? '@opendfieldmap/ganglia' : null;
         await runner.run('pnpm', [
             ...(packageName ? ['--filter', packageName] : []),
@@ -93,7 +93,7 @@ export const test = async (runner, app = 'all') => {
     )
         throw new Error(`Unknown test app: ${app}`);
     if (app === 'all' || app === 'scripts')
-        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
+        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs']);
     if (app === 'all' || app === 'main' || app === 'relink') {
         await runner.run('pnpm', [
             'exec',

@@ -36,7 +36,7 @@ const { values } = parseArgs({
       type: 'string',
       default: resolve(root, '../../../.local/data/mechanisms-266-pack'),
     },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: resolve(root, '../world-packer') },
     'memory-budget-mib': { type: 'string', default: '2048' },
     adapter: { type: 'string', default: 'ganglia-v1-ts' },
     ids: { type: 'string' },

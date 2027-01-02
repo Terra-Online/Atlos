@@ -1,4 +1,4 @@
-import { inverseTransformPoint, transformPoint, trsMatrix, unityEulerQuaternion } from '../../../../.cache/noclip/packages/formats/src/unity/transform.ts';
+import { inverseTransformPoint, transformPoint, trsMatrix, unityEulerQuaternion } from '@atlos/endfield-formats/unity/transform';
 
 // Centerline samples from the state=1 colliders of the three drawbridge view states.
 const lowered = {

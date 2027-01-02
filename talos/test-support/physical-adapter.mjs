@@ -1,6 +1,9 @@
-import { URL } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const physicalInput = createRequire(import.meta.url).resolve('@atlos/world-packer/game/physical-input');
 
 /** Run the fixture's synthetic solver through the same resource-adapter seam
  * as a real worker, while keeping its ground-export CLI available. */
@@ -18,7 +21,7 @@ export async function writePhysicalAdapter(extractor) {
         join(source, 'game/physical-input.ts'),
         `${imports.join('\n')}
 import {readFileSync as readFixtureResult} from 'node:fs';
-export {physicalResources} from ${JSON.stringify(new URL('../.cache/noclip/packages/extractor/src/game/physical-input.ts', import.meta.url).href)};
+export {physicalResources} from ${JSON.stringify(pathToFileURL(physicalInput).href)};
 export const preparePhysicalRoute=async(resources,request,context)=>({solve:async(options)=>{
     const input=${JSON.stringify(join(extractor, 'physical-fixture-'))}+process.pid+'-request.json';
     const output=input+'-output.json';

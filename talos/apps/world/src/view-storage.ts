@@ -1,4 +1,4 @@
-import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@atlos/world-viewer/host';
 import { record, vector } from '@/services/noclip/types';
 import { savedPath } from './route';
 

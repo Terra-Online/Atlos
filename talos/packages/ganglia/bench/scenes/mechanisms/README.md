@@ -71,13 +71,13 @@ the service generator below does not create this retained/per-case layout.
 
 ## Generate service inputs
 
-Use Node 26, a game installation matching `suite.json.requiredSource`, the pinned extractor
+Use Node 26, a game installation matching `suite.json.requiredSource`, the workspace packer
 and a validated private config. From repository root:
 
 ```sh
 export GANGLIA_CONFIG=/absolute/path/to/private-config.json
 export GANGLIA_INPUT_ROOT="$PWD/.local/data/mechanisms-266-pack"
-export GANGLIA_EXTRACTOR="$PWD/talos/.cache/noclip"
+export GANGLIA_EXTRACTOR="$PWD/talos/packages/world-packer"
 pnpm --dir talos/packages/ganglia benchmark:prepare-mechanisms \
   --config "$GANGLIA_CONFIG" --extractor "$GANGLIA_EXTRACTOR" \
   --output "$GANGLIA_INPUT_ROOT"

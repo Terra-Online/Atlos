@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { isWindowsChrome } from '@/platform/platform';
-import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
-import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/pipeline-cache';
-import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
-import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
-import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
-import { splitInstances } from '../../../.cache/noclip/apps/noclip/viewer/src/render/core/limits';
-import { FrameQueue } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue';
+import { createGfxDevice } from '../../../packages/world-viewer/src/gfx/device';
+import { PipelineCache } from '../../../packages/world-viewer/src/gfx/pipeline-cache';
+import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../packages/world-viewer/src/gfx/preferred-adapter';
+import { guardedAdapter, limitOptions, outputSize } from '../../../packages/world-viewer/src/gfx/workload';
+import { DEFAULT_OPTIONS } from '../../../packages/world-viewer/src/viewer/options';
+import { splitInstances } from '../../../packages/world-viewer/src/render/core/limits';
+import { FrameQueue } from '../../../packages/world-viewer/src/viewer/frame-queue';
 import { Timeline } from './webgl/readback';
 import type { Programs } from './webgl/program';
 

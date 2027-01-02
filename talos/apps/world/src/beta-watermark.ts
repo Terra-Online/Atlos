@@ -1,4 +1,4 @@
-import type { OverlayFrame } from '@endfield/noclip-viewer/host';
+import type { OverlayFrame } from '@atlos/world-viewer/host';
 import type { loadBadge } from './beta-pixels';
 
 type Badge = Awaited<ReturnType<typeof loadBadge>>;

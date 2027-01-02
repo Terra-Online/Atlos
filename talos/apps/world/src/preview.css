@@ -1,5 +1,5 @@
 /* Viewer defaults such as button:hover must not override the shared site controls. */
-@import url('@endfield/noclip-viewer/style.css') layer(viewer);
+@import url('@atlos/world-viewer/style.css') layer(viewer);
 
 .viewer-app.hosted-viewer:has(> .oem-minimap) {
     --world-minimap-height: 220px;

@@ -1,8 +1,8 @@
+import { extractorSource } from '@atlos/world-packer/paths';
 import type { PhysicalTask } from './physical-task.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 
 /** One serial solver lane. Completed result files remain owned by the caller. */
@@ -14,7 +14,7 @@ export function createRouteWorker(options: {
 }) {
     const entry =
         options.entry ??
-        resolve(options.extractor, 'packages/extractor/src/route-worker.ts');
+        extractorSource(options.extractor, 'route-worker.ts');
     let available: Promise<boolean> | undefined;
     let child: ChildProcess | undefined;
     let fallback: ChildProcess | undefined;
@@ -138,10 +138,7 @@ export function createRouteWorker(options: {
                     options.node,
                     [
                         '--max-old-space-size=6144',
-                        resolve(
-                            options.extractor,
-                            'packages/extractor/src/cli.ts',
-                        ),
+                        extractorSource(options.extractor, 'cli.ts'),
                         ...args,
                     ],
                     {

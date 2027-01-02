@@ -1,4 +1,4 @@
-import { RangeAllocator } from '@endfield/noclip-viewer/host';
+import { RangeAllocator } from '@atlos/world-viewer/host';
 import { rowTexels } from './storage-shader.ts';
 
 type GL = WebGL2RenderingContext;

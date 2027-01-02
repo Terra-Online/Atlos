@@ -1,4 +1,4 @@
-import type { GraphicsAttempt, GraphicsInfo } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo } from '@atlos/world-viewer/host';
 import type { Submission } from '@/services/feedback';
 import { UGCClientError } from '@/services/ugc/error';
 

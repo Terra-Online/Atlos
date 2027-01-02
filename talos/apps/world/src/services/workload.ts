@@ -1,7 +1,7 @@
 import { sceneReference } from './scene';
-import { BlobKind } from '@endfield/noclip-format/blobs';
-import type { Viewer } from '@endfield/noclip-viewer/host';
-import type { Point } from '@endfield/noclip-format/oem';
+import { BlobKind } from '@atlos/world-format/blobs';
+import type { Viewer } from '@atlos/world-viewer/host';
+import type { Point } from '@atlos/world-format/oem';
 import { sampleJourney, type Vec3 } from '@opendfieldmap/ganglia';
 import { routing, type Candidate } from './routing';
 import { transport } from './transport';

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { GraphicsAttempt, GraphicsInfo, RetryAction } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo, RetryAction } from '@atlos/world-viewer/host';
 import { EntryButton } from '@/component/button/EntryButton';
 import { useLocale, useTranslateUI } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';

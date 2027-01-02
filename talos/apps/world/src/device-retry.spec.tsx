@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { App } from '../../../.cache/noclip/apps/noclip/viewer/src/app';
-import type { Viewer } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer';
-import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
+import { App } from '../../../packages/world-viewer/src/app';
+import type { Viewer } from '../../../packages/world-viewer/src/viewer/viewer';
+import type { GraphicsInfo } from '@atlos/world-viewer/host';
 import { Failure } from './failure';
 import { world } from './locale/data/ui/en-US.json';
 
 const create = vi.hoisted(() => vi.fn<typeof Viewer.create>());
-vi.mock('../../../.cache/noclip/apps/noclip/viewer/src/viewer/viewer', () => ({
+vi.mock('../../../packages/world-viewer/src/viewer/viewer', () => ({
     Viewer: { create },
 }));
 

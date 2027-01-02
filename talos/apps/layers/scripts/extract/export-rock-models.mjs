@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Matrix3, Matrix4, Vector3 } from 'three';
-import { withContext } from '../../../../.cache/noclip/packages/extractor/src/context.ts';
-import { loadMesh } from '../../../../.cache/noclip/packages/extractor/src/game/assets/asset-decode.ts';
-import { PrefabRoots } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-root.ts';
-import { readPrefabRenderers } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/prefab.ts';
-import { MeshTopology } from '../../../../.cache/noclip/packages/formats/src/unity/mesh.ts';
+import { withContext } from '@atlos/endfield-install/context';
+import { loadMesh } from '@atlos/endfield-install/assets/asset-decode';
+import { PrefabRoots } from '@atlos/world-packer/game/prefabs/prefab-root';
+import { readPrefabRenderers } from '@atlos/world-packer/game/prefabs/prefab';
+import { MeshTopology } from '@atlos/endfield-formats/unity/mesh';
 import { layersDataFile, requireLayersPath } from '../config/local-sources.mjs';
 
 const config = requireLayersPath('gameConfig', { cli: process.argv[2] });
-// The noclip readers cache shared prefab data with this API on newer Node versions.
+// The Endfield readers cache shared prefab data with this API on newer Node versions.
 for (const Collection of [Map, WeakMap]) {
     Collection.prototype.getOrInsertComputed ??= function (key, create) {
         if (!this.has(key)) this.set(key, create(key));

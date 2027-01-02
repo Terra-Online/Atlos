@@ -1,4 +1,5 @@
-import { preparePhysicalRoute } from '../../.cache/noclip/packages/extractor/src/game/physical-input.ts';
+import { extractorSource } from '@atlos/world-packer/paths';
+import { preparePhysicalRoute } from '@atlos/world-packer/game/physical-input';
 import type {
     PhysicalSnapshot,
     SweptSupport,
@@ -164,7 +165,7 @@ export function physicalRouteBuilder(options: Options) {
         generator ??= promisify(execFile)(
             options.node || process.execPath,
             [
-                resolve(options.extractor!, 'packages/extractor/src/cli.ts'),
+                extractorSource(options.extractor!, 'cli.ts'),
                 'player-ground',
                 '--identity',
             ],
@@ -295,10 +296,7 @@ export function physicalRouteBuilder(options: Options) {
                         : spawn(
                               options.node || process.execPath,
                               [
-                                  resolve(
-                                      options.extractor!,
-                                      'packages/extractor/src/cli.ts',
-                                  ),
+                                  extractorSource(options.extractor!, 'cli.ts'),
                                   ...args,
                               ],
                               {

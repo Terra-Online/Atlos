@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { boxInFrustum, type OverlayFrame, type Viewer } from '@endfield/noclip-viewer/host';
-import type { Point } from '@endfield/noclip-format/oem';
+import { boxInFrustum, type OverlayFrame, type Viewer } from '@atlos/world-viewer/host';
+import type { Point } from '@atlos/world-format/oem';
 import { getItemIconUrl } from '@/services/assets/resource';
 import { createLineLayer } from '../line-layer';
 import { guideGeometry, loadGuide, type Guide } from './scene';

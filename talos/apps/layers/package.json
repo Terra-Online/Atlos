@@ -11,6 +11,12 @@
     "dial:prepare": "node scripts/dial/prepare-dial.mjs"
   },
   "dependencies": {
+    "@atlos/endfield-cli": "workspace:*",
+    "@atlos/endfield-formats": "workspace:*",
+    "@atlos/endfield-install": "workspace:*",
+    "@atlos/world-format": "workspace:*",
+    "@atlos/world-packer": "workspace:*",
+    "meshoptimizer": "1.3.0",
     "three": "^0.187.0",
     "three-mesh-bvh": "0.9.18"
   },

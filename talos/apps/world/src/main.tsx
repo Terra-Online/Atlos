@@ -1,6 +1,6 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo, type OpenFallback } from '@endfield/noclip-viewer/host';
+import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo, type OpenFallback } from '@atlos/world-viewer/host';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';

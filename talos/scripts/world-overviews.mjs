@@ -2,11 +2,8 @@
 // non-pinned instance blocks and geometry, never textures or private camera data.
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
-
-const require = createRequire(new URL('../.cache/noclip/apps/noclip/packer/package.json', import.meta.url));
-const { FOCUS_BYTES, FOCUS_MEMBERS } = await import(require.resolve('@endfield/noclip-format/oem'));
-const { BlobKind } = await import(require.resolve('@endfield/noclip-format/blobs'));
+import { FOCUS_BYTES, FOCUS_MEMBERS } from '@atlos/world-format/oem';
+import { BlobKind } from '@atlos/world-format/blobs';
 const [first, second] = process.argv.slice(2);
 const hints = {};
 for (const file of (await readdir(first)).sort()) {

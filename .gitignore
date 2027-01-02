@@ -58,6 +58,9 @@ talos/.pages-dist/
 talos/.release-work/
 talos/release-artifacts/
 talos/.cache/
+talos/endfield.local.json
+talos/packages/*/out/
+talos/out/
 talos/locale/data
 talos/rum
 

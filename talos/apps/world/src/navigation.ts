@@ -2,7 +2,7 @@ import {
     containsVolume,
     type Navigation,
     type Route,
-} from '@endfield/noclip-format/navigation';
+} from '@atlos/world-format/navigation';
 import { resolveSubregionAtLocation } from '@/services/map/subregionArea';
 import {
     convertEFPosition,

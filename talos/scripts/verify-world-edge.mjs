@@ -1,5 +1,5 @@
 // Local HTTP experiment, not a prediction of Cloudflare's eviction or fill policy.
-// Use the actual World client, including the prepared noclip multipart reader.
+// Use the actual World client, including its multipart reader.
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { once } from 'node:events';

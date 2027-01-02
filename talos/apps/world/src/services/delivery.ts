@@ -1,18 +1,18 @@
-import { webArchivePath } from '@endfield/noclip-format/manifest';
-import type { Catalog } from '@endfield/noclip-format/oem';
+import { webArchivePath } from '@atlos/world-format/manifest';
+import type { Catalog } from '@atlos/world-format/oem';
 import {
     httpSource,
     PackageChangedError,
     type ByteRange,
     type PackageSource,
-} from '@endfield/noclip-viewer/package-source';
+} from '@atlos/world-viewer/package-source';
 import { loadMetadata, transport } from './transport';
 import {
     regionCatalog,
     regionLayout,
     regionMetadata,
     regionFolder,
-} from '@/services/noclip/regionDelivery';
+} from '@atlos/world-format/region-delivery';
 import { record } from '@/services/noclip/types';
 
 type Bytes = Uint8Array<ArrayBuffer>;

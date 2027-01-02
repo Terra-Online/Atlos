@@ -1116,7 +1116,7 @@ test('ci-build prepares map data once and stops before building when type checki
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
     assert.equal(typeChecks.length, 10);
-    for (const required of ['@endfield/noclip-packer', '@opendfieldmap/ganglia', 'tsconfig.worker.json'])
+    for (const required of ['@atlos/world-packer', '@opendfieldmap/ganglia', 'tsconfig.worker.json'])
         assert.ok(typeChecks.some(({ args }) => args.includes(required)));
     assert.ok(typeChecks.some(({ args }) => args.includes('apps/layers')));
     assert.equal(f.calls.some(({ args }) => args.includes('vite')), false);

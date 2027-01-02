@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
+import type { GraphicsInfo } from '@atlos/world-viewer/host';
 import { submitFeedback } from '@/services/feedback';
 import { feedbackFailure, worldIssue } from './issue';
 

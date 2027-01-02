@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { containsVolume } from '../../../../.cache/noclip/packages/package-format/src/navigation.ts';
-import { traversalDevice } from '../../../../.cache/noclip/packages/extractor/src/game/traversal-devices.ts';
+import { containsVolume } from '@atlos/world-format/navigation';
+import { traversalDevice } from '@atlos/world-packer/game/traversal-devices';
 import { mapRegionKeyToLocaleCode } from '../../../../src/data/map/label/placeIndex.ts';
 import { outdoorMapTransforms } from '../../../../src/services/endfield/outdoorMapTransforms.ts';
 import { formatRuby, normalizeRuby } from '../../../../src/lib/i18n/ruby.js';

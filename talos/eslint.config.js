@@ -19,6 +19,7 @@ export default [
       'performance/**', 'public/**', 'originData/**',
       // Ganglia owns its stricter native TypeScript lint configuration.
       'packages/ganglia/**',
+      'packages/{world-format,world-viewer,world-packer,endfield-formats,endfield-install,endfield-cli}/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
       'apps/layers/.dial-runtime/**', '.local/**',
     ],

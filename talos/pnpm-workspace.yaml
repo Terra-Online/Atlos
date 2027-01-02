@@ -5,10 +5,10 @@ packages:
   - apps/layers
   - oem-search
   - oem-relink
-  - .cache/noclip/apps/noclip/viewer
-  - .cache/noclip/apps/noclip/format
-  - .cache/noclip/apps/noclip/packer
-  - .cache/noclip/packages/cli
-  - .cache/noclip/packages/formats
-  - .cache/noclip/packages/install
+  - packages/world-viewer
+  - packages/world-format
+  - packages/world-packer
+  - packages/endfield-cli
+  - packages/endfield-formats
+  - packages/endfield-install
   - packages/ganglia

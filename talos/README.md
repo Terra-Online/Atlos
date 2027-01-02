@@ -1,13 +1,11 @@
 # talos
 
-Use Node 26 and the pinned pnpm version. From `Atlos/talos`, prepare the
-workspace before installing dependencies. Copy the two config templates
+Use Node 26 and the pinned pnpm version. From `Atlos/talos`, copy the two config templates
 only on first setup. Keep credentials out of Git.
 
 ```sh
 cp -n config/config.template.json config/config.json
 cp -n config/config.r2.template.json config/config.r2.json
-node scripts/noclip.mjs prepare
 pnpm install --frozen-lockfile
 ```
 

@@ -116,6 +116,15 @@ importers:
         specifier: ^5.0.3
         version: 5.0.3(@types/react@19.0.10)(react@19.0.0)
     devDependencies:
+      '@atlos/endfield-formats':
+        specifier: workspace:*
+        version: link:packages/endfield-formats
+      '@atlos/world-format':
+        specifier: workspace:*
+        version: link:packages/world-format
+      '@atlos/world-packer':
+        specifier: workspace:*
+        version: link:packages/world-packer
       '@aws-sdk/client-s3':
         specifier: ^3.958.0
         version: 3.958.0
@@ -125,6 +134,9 @@ importers:
       '@eslint/js':
         specifier: ^9.22.0
         version: 9.22.0
+      '@mary-ext/czar':
+        specifier: ^0.1.2
+        version: 0.1.2
       '@testing-library/dom':
         specifier: ^10.4.0
         version: 10.4.0
@@ -194,6 +206,9 @@ importers:
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
       playwright:
         specifier: 1.66.0
         version: 1.66.0
@@ -252,165 +267,28 @@ importers:
         specifier: ^4.104.0
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
-  .cache/noclip/apps/noclip/format: {}
-
-  .cache/noclip/apps/noclip/packer:
-    dependencies:
-      '@endfield/cli':
-        specifier: workspace:*
-        version: link:../../../packages/cli
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../../../packages/formats
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../../../packages/install
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../format
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@mary-ext/czar':
-        specifier: ^0.1.2
-        version: 0.1.2
-      '@mary-ext/ds-queue':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@opendfieldmap/ganglia':
-        specifier: workspace:*
-        version: link:../../../../../packages/ganglia
-      '@optique/core':
-        specifier: ^1.4.0
-        version: 1.4.0
-      '@optique/run':
-        specifier: ^1.4.0
-        version: 1.4.0
-      dds-ktx-parser:
-        specifier: ^2.0.0
-        version: 2.0.0
-      meshoptimizer:
-        specifier: 1.3.0
-        version: 1.3.0
-    devDependencies:
-      '@types/node':
-        specifier: 24.19.2
-        version: 24.19.2
-      '@webgpu/types':
-        specifier: 0.1.74
-        version: 0.1.74
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  .cache/noclip/apps/noclip/viewer:
-    dependencies:
-      '@endfield/noclip-format':
-        specifier: workspace:*
-        version: link:../format
-      '@jsquash/avif':
-        specifier: 2.1.1
-        version: 2.1.1
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@mary-ext/czar':
-        specifier: ^0.1.2
-        version: 0.1.2
-      '@mary-ext/simple-event-emitter':
-        specifier: ^1.1.0
-        version: 1.1.0
-      core-js:
-        specifier: 3.52.0
-        version: 3.52.0
-      dds-ktx-parser:
-        specifier: ^2.0.0
-        version: 2.0.0
-      meshoptimizer:
-        specifier: 1.3.0
-        version: 1.3.0
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
-      typegpu:
-        specifier: ^0.12.11
-        version: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
-      zstddec:
-        specifier: 0.3.4
-        version: 0.3.4
-    devDependencies:
-      '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.0)
-      '@vitejs/plugin-react':
-        specifier: ^6.3.0
-        version: 6.3.1(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
-      '@webgpu/types':
-        specifier: ^0.1.74
-        version: 0.1.74
-      sirv:
-        specifier: ^3.0.2
-        version: 3.0.2
-      unplugin-typegpu:
-        specifier: ^0.12.9
-        version: 0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.5.1)(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
-      vite:
-        specifier: ^8.3.8
-        version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)
-
-  .cache/noclip/packages/cli:
-    dependencies:
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../formats
-      '@endfield/install':
-        specifier: workspace:*
-        version: link:../install
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@optique/core':
-        specifier: ^1.4.0
-        version: 1.4.0
-      '@optique/run':
-        specifier: ^1.4.0
-        version: 1.4.0
-
-  .cache/noclip/packages/formats:
-    dependencies:
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@noble/ciphers':
-        specifier: ^2.4.0
-        version: 2.4.0
-    devDependencies:
-      ktx-parse:
-        specifier: 2.0.0
-        version: 2.0.0
-
-  .cache/noclip/packages/install:
-    dependencies:
-      '@endfield/formats':
-        specifier: workspace:*
-        version: link:../formats
-      '@mary-ext/array-fns':
-        specifier: ^0.1.0
-        version: 0.1.0
-      '@mary-ext/ds-queue':
-        specifier: ^0.1.0
-        version: 0.1.0
-
   apps/intel: {}
 
   apps/layers:
     dependencies:
+      '@atlos/endfield-cli':
+        specifier: workspace:*
+        version: link:../../packages/endfield-cli
+      '@atlos/endfield-formats':
+        specifier: workspace:*
+        version: link:../../packages/endfield-formats
+      '@atlos/endfield-install':
+        specifier: workspace:*
+        version: link:../../packages/endfield-install
+      '@atlos/world-format':
+        specifier: workspace:*
+        version: link:../../packages/world-format
+      '@atlos/world-packer':
+        specifier: workspace:*
+        version: link:../../packages/world-packer
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
       three:
         specifier: ^0.187.0
         version: 0.187.0
@@ -426,12 +304,12 @@ importers:
 
   apps/world:
     dependencies:
-      '@endfield/noclip-format':
+      '@atlos/world-format':
         specifier: workspace:*
-        version: link:../../.cache/noclip/apps/noclip/format
-      '@endfield/noclip-viewer':
+        version: link:../../packages/world-format
+      '@atlos/world-viewer':
         specifier: workspace:*
-        version: link:../../.cache/noclip/apps/noclip/viewer
+        version: link:../../packages/world-viewer
       '@fontsource-variable/noto-sans-arabic':
         specifier: 5.3.1
         version: 5.3.1
@@ -454,6 +332,9 @@ importers:
         specifier: 31.1.0
         version: 31.1.0
     devDependencies:
+      '@atlos/world-packer':
+        specifier: workspace:*
+        version: link:../../packages/world-packer
       '@webgpu/types':
         specifier: ^0.1.74
         version: 0.1.74
@@ -492,6 +373,49 @@ importers:
         specifier: ^4.104.0
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
+  packages/endfield-cli:
+    dependencies:
+      '@atlos/endfield-formats':
+        specifier: workspace:*
+        version: link:../endfield-formats
+      '@atlos/endfield-install':
+        specifier: workspace:*
+        version: link:../endfield-install
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@optique/core':
+        specifier: ^1.4.0
+        version: 1.4.0
+      '@optique/run':
+        specifier: ^1.4.0
+        version: 1.4.0
+
+  packages/endfield-formats:
+    dependencies:
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@noble/ciphers':
+        specifier: ^2.4.0
+        version: 2.4.0
+    devDependencies:
+      ktx-parse:
+        specifier: 2.0.0
+        version: 2.0.0
+
+  packages/endfield-install:
+    dependencies:
+      '@atlos/endfield-formats':
+        specifier: workspace:*
+        version: link:../endfield-formats
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@mary-ext/ds-queue':
+        specifier: ^0.1.0
+        version: 0.1.0
+
   packages/ganglia:
     dependencies:
       '@recast-navigation/core':
@@ -513,6 +437,127 @@ importers:
       zod:
         specifier: 4.3.6
         version: 4.3.6
+
+  packages/world-format: {}
+
+  packages/world-packer:
+    dependencies:
+      '@atlos/endfield-cli':
+        specifier: workspace:*
+        version: link:../endfield-cli
+      '@atlos/endfield-formats':
+        specifier: workspace:*
+        version: link:../endfield-formats
+      '@atlos/endfield-install':
+        specifier: workspace:*
+        version: link:../endfield-install
+      '@atlos/world-format':
+        specifier: workspace:*
+        version: link:../world-format
+      '@atlos/world-viewer':
+        specifier: workspace:*
+        version: link:../world-viewer
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@mary-ext/czar':
+        specifier: ^0.1.2
+        version: 0.1.2
+      '@mary-ext/ds-queue':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@opendfieldmap/ganglia':
+        specifier: workspace:*
+        version: link:../ganglia
+      '@optique/core':
+        specifier: ^1.4.0
+        version: 1.4.0
+      '@optique/run':
+        specifier: ^1.4.0
+        version: 1.4.0
+      dds-ktx-parser:
+        specifier: ^2.0.0
+        version: 2.0.0
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/world-viewer:
+    dependencies:
+      '@atlos/world-format':
+        specifier: workspace:*
+        version: link:../world-format
+      '@jsquash/avif':
+        specifier: 2.1.1
+        version: 2.1.1
+      '@mary-ext/array-fns':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@mary-ext/czar':
+        specifier: ^0.1.2
+        version: 0.1.2
+      '@mary-ext/simple-event-emitter':
+        specifier: ^1.1.0
+        version: 1.1.0
+      core-js:
+        specifier: 3.52.0
+        version: 3.52.0
+      dds-ktx-parser:
+        specifier: ^2.0.0
+        version: 2.0.0
+      meshoptimizer:
+        specifier: 1.3.0
+        version: 1.3.0
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      typegpu:
+        specifier: ^0.12.11
+        version: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
+      zstddec:
+        specifier: 0.3.4
+        version: 0.3.4
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      '@vitejs/plugin-react':
+        specifier: ^6.3.0
+        version: 6.3.1(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
+      '@webgpu/types':
+        specifier: ^0.1.74
+        version: 0.1.74
+      sirv:
+        specifier: ^3.0.2
+        version: 3.0.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      unplugin-typegpu:
+        specifier: ^0.12.9
+        version: 0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.5.1)(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
+      vite:
+        specifier: ^8.3.8
+        version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)
 
 packages:
 

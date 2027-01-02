@@ -23,7 +23,7 @@ const { values } = parseArgs({
     'solver-config': { type: 'string' },
     scene: { type: 'string', default: 'map02' },
     'data-root': { type: 'string' },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: resolve(root, '../world-packer') },
   },
 });
 if (values.help) {

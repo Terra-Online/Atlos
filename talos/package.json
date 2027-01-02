@@ -30,7 +30,8 @@
     "dev:world": "node ./scripts/dev-app.mjs world",
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
-    "noclip:prepare": "node ./scripts/noclip.mjs prepare",
+    "world:pack": "node ./packages/world-packer/src/cli.ts",
+    "ef": "node ./packages/endfield-cli/src/cli.ts",
     "bench:world": "node scripts/bench-world.mjs",
     "dev:layers": "node ./scripts/dev-layers.mjs"
   },
@@ -71,9 +72,13 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@atlos/endfield-formats": "workspace:*",
+    "@atlos/world-format": "workspace:*",
+    "@atlos/world-packer": "workspace:*",
     "@aws-sdk/client-s3": "^3.958.0",
     "@aws-sdk/lib-storage": "^3.1014.0",
     "@eslint/js": "^9.22.0",
+    "@mary-ext/czar": "^0.1.2",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
@@ -97,6 +102,7 @@
     "fs-extra": "^11.3.0",
     "globals": "^16.0.0",
     "jsdom": "^26.1.0",
+    "oxlint": "1.93.0",
     "playwright": "1.66.0",
     "postcss": "^8.5.6",
     "prettier": "3.6.2",

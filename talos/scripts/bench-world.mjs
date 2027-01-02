@@ -1,4 +1,5 @@
 /* global window, localStorage */
+import { rendererIdentity } from './world-source.mjs';
 import { createNetworkTrace } from './lib/network-trace.mjs';
 import { parseArgs } from 'node:util';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -75,9 +76,7 @@ sourceHash.update(await readFile(new URL(import.meta.url)));
 sourceHash.update(
     await readFile(new URL('./lib/network-trace.mjs', import.meta.url)),
 );
-const viewerBinding = JSON.parse(
-    await readFile('.cache/noclip/.generated.json', 'utf8'),
-);
+const viewerBinding = { identity: await rendererIdentity() };
 const solverHash = createHash('sha256');
 for (const name of (
     await readdir('packages/ganglia/src', { recursive: true })

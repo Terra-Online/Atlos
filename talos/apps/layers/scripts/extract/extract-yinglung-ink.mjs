@@ -1,15 +1,13 @@
-// Run from the Layers package with the noclip toolchain's Node 26:
-// node extract-yinglung-ink.mjs [noclip-local-config] [point-release-dir] [--write]
+// Run from the Layers package with Node 26:
+// node extract-yinglung-ink.mjs [game-config] [point-release-dir] [--write]
 // Without --write, verifies the sidecar under data/ against the package and VFS.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { withContext } from '../../../../.cache/noclip/packages/extractor/src/context.ts';
-import { resolveObjectArg } from '../../../../.cache/noclip/packages/extractor/src/cli/commands/inspect/shared.ts';
-import { loadMesh } from '../../../../.cache/noclip/packages/extractor/src/game/assets/asset-decode.ts';
-import { walkPrefab } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-walk.ts';
+import { withContext } from '@atlos/endfield-install/context';
+import { resolveObjectArg } from '@atlos/endfield-cli/commands/inspect/shared';
+import { loadMesh } from '@atlos/endfield-install/assets/asset-decode';
+import { walkPrefab } from '@atlos/world-packer/game/prefabs/prefab-walk';
 import { inkSidecar, openInkPackage, readInkSidecar, sameInkSource } from '../region/ink-surfaces.mjs';
 import { requireLayersPath } from '../config/local-sources.mjs';
 
@@ -17,20 +15,15 @@ const args = process.argv.slice(2);
 const write = args.includes('--write');
 const positional = args.filter((arg) => arg !== '--write');
 if (positional.some((arg) => arg.startsWith('-')) || positional.length > 2) {
-    throw new Error('Usage: node extract-yinglung-ink.mjs [noclip-local-config] [point-release-dir] [--write]');
+    throw new Error('Usage: node extract-yinglung-ink.mjs [game-config] [point-release-dir] [--write]');
 }
 const config = requireLayersPath('gameConfig', { cli: positional[0] });
 const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
 
-// Resolve the formats and package-format exports from the noclip workspace.
-const noclip = createRequire(new URL('../../../../.cache/noclip/packages/extractor/package.json', import.meta.url));
-const fromNoclip = (entry) => import(pathToFileURL(noclip.resolve(entry)));
-const [{ readCollisionMesh }, { UnityClass }, { asPPtr, objectsField, pptrField }, { DrawRole }] = await Promise.all([
-    fromNoclip('@endfield-noclip/formats/unity/collision-mesh'),
-    fromNoclip('@endfield-noclip/formats/unity/serialized-file'),
-    fromNoclip('@endfield-noclip/formats/unity/values'),
-    fromNoclip('@endfield-noclip/package-format/instances'),
-]);
+import { readCollisionMesh } from '@atlos/endfield-formats/unity/collision-mesh';
+import { UnityClass } from '@atlos/endfield-formats/unity/serialized-file';
+import { asPPtr, objectsField, pptrField } from '@atlos/endfield-formats/unity/values';
+import { DrawRole } from '@atlos/world-format/instances';
 const meshColliderClass = 64;
 
 async function bridgeTriangles(ctx, resolver, ref, { id, prefab }) {

@@ -12,7 +12,6 @@ import {
     stat,
     writeFile,
 } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync, constants, zstdDecompressSync } from 'node:zlib';
@@ -22,15 +21,12 @@ import {
     regionLayout,
     regionMetadata,
     regionFolder,
-} from '../src/services/noclip/regionDelivery.ts';
+} from '@atlos/world-format/region-delivery';
 import { joinCatalogs, selectScene } from './world-scene.mjs';
-import { OPENING_PAGE_SIZE, openingPage, packIndex } from '../apps/world/src/services/edition.ts';
+import { OPENING_PAGE_SIZE, openingPage, packIndex } from '@atlos/world-format/edition';
 import overviewHints from './world-overviews.json' with { type: 'json' };
 
-const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
-const load = createRequire(new URL('package.json', packer));
-const importer = (command) =>
-    import(new URL('src/commands/' + command + '.ts', packer));
+const importer = (command) => import('@atlos/world-packer/commands/' + command);
 const sha = (data) => hash('sha256', data);
 const MiB = 1024 * 1024;
 const defaultRange = 192 * MiB;
@@ -310,7 +306,7 @@ async function readEdition(root, destination, mount, shared) {
     const original = await readFile(join(root, 'public', file));
     if (sha(original) !== verified.catalogSha256) throw new Error('Changed input: ' + file);
     const { delivery, ...catalog } = JSON.parse(brotliDecompressSync(original));
-    const { isCatalog } = await import(load.resolve('@endfield/noclip-format/oem'));
+    const { isCatalog } = await import('@atlos/world-format/oem');
     if (!isCatalog(catalog) || !/^[0-9a-f]{16}$/.test(catalog.release) || catalog.release !== verified.release)
         throw new Error('Invalid input release');
     return {
@@ -324,7 +320,7 @@ async function readEdition(root, destination, mount, shared) {
 
 async function restoreEdition({ catalog, delivery, from }, source, restored, release) {
     const multiple = Object.keys(catalog.packages).length > 1;
-    const { isNavigation, matchesNavigation } = await import(load.resolve('@endfield/noclip-format/navigation'));
+    const { isNavigation, matchesNavigation } = await import('@atlos/world-format/navigation');
     let navigation;
     for (const [key, digest] of Object.entries(delivery.files)) {
         const encoded = await readFile(await localFile(from, regionMetadata(key, multiple)));
@@ -446,15 +442,15 @@ async function writeDelivery(
 ) {
     const { readCore } = await importer('oem');
     const { checkBoot } = await importer('oem-boot');
-    const { openArchive } = await import(load.resolve('@mary-ext/czar'));
+    const { openArchive } = await import('@mary-ext/czar');
     const { fromFileHandle } = await import(
-        load.resolve('@mary-ext/czar/node')
+        '@mary-ext/czar/node'
     );
     const { webArchivePath, AUTHORED_AVIF } = await import(
-        load.resolve('@endfield/noclip-format/manifest')
+        '@atlos/world-format/manifest'
     );
     const { layerKinds } = await import(
-        load.resolve('@endfield/noclip-format/colour-layer')
+        '@atlos/world-format/colour-layer'
     );
     const multiple = Object.keys(catalog.packages).length > 1;
     const plan = {
@@ -861,13 +857,13 @@ export async function openingRanges(editions, directories) {
             if (sha(bytes) !== data.delivery.files[file]) throw new Error('Changed opening input: ' + file);
             return brotliDecompressSync(bytes);
         };
-        const { openArchive, fromUint8Array } = await import(load.resolve('@mary-ext/czar'));
-        const { CORE_PATHS } = await import(load.resolve('@endfield/noclip-format/manifest'));
-        const { decodeBlobTable } = await import(load.resolve('@endfield/noclip-format/blob-table'));
-        const { decodeTextureTable } = await import(load.resolve('@endfield/noclip-format/texture-table'));
-        const { TEXTURE_FORMATS } = await import(load.resolve('@endfield/noclip-format/textures'));
-        const { BlobKind } = await import(load.resolve('@endfield/noclip-format/blobs'));
-        const { validFocus } = await import(load.resolve('@endfield/noclip-format/oem'));
+        const { openArchive, fromUint8Array } = await import('@mary-ext/czar');
+        const { CORE_PATHS } = await import('@atlos/world-format/manifest');
+        const { decodeBlobTable } = await import('@atlos/world-format/blob-table');
+        const { decodeTextureTable } = await import('@atlos/world-format/texture-table');
+        const { TEXTURE_FORMATS } = await import('@atlos/world-format/textures');
+        const { BlobKind } = await import('@atlos/world-format/blobs');
+        const { validFocus } = await import('@atlos/world-format/oem');
         const views = new Map();
         for (const [area, { scene, level, generation, focus }] of Object.entries(overviewHints)) {
             if (!data.files[area] || data.packages[scene]?.generation !== generation) continue;

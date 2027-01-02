@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@atlos/world-viewer/host';
 import {
     displayOptions,
     readView,

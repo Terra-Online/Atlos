@@ -9,8 +9,8 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
-    "@endfield/noclip-format": "workspace:*",
-    "@endfield/noclip-viewer": "workspace:*",
+    "@atlos/world-format": "workspace:*",
+    "@atlos/world-viewer": "workspace:*",
     "@fontsource-variable/noto-sans-arabic": "5.3.1",
     "@fontsource-variable/noto-sans-devanagari": "5.3.2",
     "@fontsource-variable/noto-sans-kr": "5.3.2",
@@ -20,6 +20,7 @@
     "naga-wasm": "31.1.0"
   },
   "devDependencies": {
+    "@atlos/world-packer": "workspace:*",
     "@webgpu/types": "^0.1.74",
     "typescript": "7.0.2"
   }

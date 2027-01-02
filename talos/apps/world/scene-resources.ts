@@ -1,4 +1,4 @@
-import { isCatalog, type Catalog } from '@endfield/noclip-format/oem';
+import { isCatalog, type Catalog } from '@atlos/world-format/oem';
 /** A release is immutable; failed reads may be retried without caching failure. */
 export function sceneCatalog(url: string | undefined) {
     let pending: Promise<Catalog> | undefined;

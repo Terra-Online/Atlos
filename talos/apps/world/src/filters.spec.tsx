@@ -6,12 +6,12 @@ import {
     cleanup,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Viewer } from '@endfield/noclip-viewer/host';
-import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
-import { PanelProvider } from '../../../.cache/noclip/apps/noclip/viewer/src/ui/panel';
-import { PhotoFiltersPanel } from '../../../.cache/noclip/apps/noclip/viewer/src/ui/photo-filters';
-import { SettingsPanel } from '../../../.cache/noclip/apps/noclip/viewer/src/ui/settings-panel';
-import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
+import type { Viewer } from '@atlos/world-viewer/host';
+import type { PhotoFilter } from '@atlos/world-format/photo-filters';
+import { PanelProvider } from '../../../packages/world-viewer/src/ui/panel';
+import { PhotoFiltersPanel } from '../../../packages/world-viewer/src/ui/photo-filters';
+import { SettingsPanel } from '../../../packages/world-viewer/src/ui/settings-panel';
+import { DEFAULT_OPTIONS } from '../../../packages/world-viewer/src/viewer/options';
 import { Panel } from './panel';
 
 vi.mock('@/locale/fontLoader', () => ({
