@@ -10,7 +10,11 @@ If the WebGPU API is missing, no adapter qualifies or the browser declines devic
 
 World can start reduced WebGL2 on a fresh canvas after D3D12 device removal, a WebGPU canvas setup failure, a fatal pipeline error or confirmed WebGPU device loss. A reported out-of-memory failure first tries reduced WebGPU once. If that device also runs out of memory, World can try reduced WebGL2. A loss or refused creation of a standard WebGL2 context can reopen it once with lower load. These attempts complete before the error panel appears.
 
-Each recovery uses a fresh canvas and the last requested point or area. Lower load caps output and residency and enables the 1,250 ms queue watchdog. Cancellation, hangs, explicit driver resets and timeouts stop automatic recovery. WebGL2 capability failures such as missing render-target support end with compatibility guidance.
+Each recovery uses a fresh canvas and the last requested point or area. If the first WebGL2 context is refused after a WebGPU pipeline failure, World allows one delayed attempt on another canvas within the existing recovery limit. Missing WebGL2 capabilities such as floating-point render targets still end with compatibility guidance.
+
+Lower load caps output and residency and enables the 1,250 ms queue watchdog. It also uses the environment's ambient probe so the renderer can keep placeholder textures instead of allocating and updating the full irradiance volume outside the streaming budget. An unrestricted launch retains its original lighting settings.
+
+Cancellation, hangs, explicit driver resets and timeouts stop automatic recovery. After a D3D12 renderer hang or a reduced WebGPU queue timeout, the user can select a lower-load WebGL2 retry when available. A stalled WebGL2 queue stops without opening another device.
 
 At the deadline, reduced WebGL2 checks the outstanding frame's fence once with zero wait. A signaled fence completes the existing submission even if its polling timer ran late. A failed fence still reports queue or context loss. A pending fence stops rendering, and the optional issue report records the wait time and the reduced workload alongside the earlier attempt.
 

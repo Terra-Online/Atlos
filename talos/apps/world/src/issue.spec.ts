@@ -103,6 +103,22 @@ it('keeps validation and limits from the WebGPU attempt that actually failed lay
     expect(report.body.length).toBeLessThanOrEqual(1200);
 });
 
+it('reports the reduced WebGPU workload when a replacement queue stalls after memory exhaustion', () => {
+    const original: NonNullable<GraphicsInfo['workload']> = {
+        output: [1879, 919], budgetMiB: 1536, residentBytes: 917 * 1024 ** 2, textureBytes: 0, poolBytes: 632 * 1024 ** 2,
+    };
+    const report = worldIssue('GPU work timed out. Rendering has stopped.', 'ja-JP', {
+        stage: 'renderer', preference: 'low-power', reduced: true, progress: 3, failure: 'queue-timeout',
+        workload: { ...original, output: [1371, 670], budgetMiB: 384, residentBytes: 0, poolBytes: 270 * 1024 ** 2 },
+    }, false, { attempts: [{ reason: 'Out of Memory', graphics: {
+        stage: 'renderer', preference: 'high-performance', workload: original,
+    } }] });
+    expect(report.body).toContain('Before recovery: 1879×919, resident=917 MiB');
+    expect(report.body).toContain('At timeout: 1371×670, resident=0 MiB, budget=384 MiB, pool=270 MiB');
+    expect(report.body).not.toContain('WebGL2 fence');
+    expect(report.issue?.stage).toContain('submitted=3 / reduced / queue-timeout');
+});
+
 it('reports the pre-recovery graphics evidence and sanitizes user notes within the existing wire format', () => {
     const graphics: GraphicsInfo = {
         stage: 'renderer', preference: 'default', failure: 'pipeline-layout',

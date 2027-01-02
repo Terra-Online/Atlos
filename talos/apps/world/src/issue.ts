@@ -53,18 +53,21 @@ function reportBody(reason: string, graphics?: GraphicsInfo, attempts: readonly 
     ].filter(Boolean).join(' / ')).join(' → ');
     const note = clean(notes).trim().slice(0, MAX_ISSUE_NOTES);
     const terminal = graphics?.workload;
-    const fence = graphics?.fenceWaitMs !== undefined && [
-        'WebGL2 fence pending at ' + graphics.fenceWaitMs + ' ms',
-        earlyWorkload && terminal && terminal.output.join('×'),
-        earlyWorkload && terminal && 'resident=' + toMiB(terminal.residentBytes) + ' MiB',
-        earlyWorkload && terminal && 'budget=' + terminal.budgetMiB + ' MiB',
+    const fence = graphics?.fenceWaitMs !== undefined && 'WebGL2 fence pending at ' + graphics.fenceWaitMs + ' ms';
+    // The first workload describes the failed device, not its replacement.
+    const reduced = earlyWorkload && terminal && (fence || graphics?.failure === 'queue-timeout') && [
+        terminal.output.join('×'),
+        'resident=' + toMiB(terminal.residentBytes) + ' MiB',
+        'budget=' + terminal.budgetMiB + ' MiB',
+        'pool=' + toMiB(terminal.poolBytes) + ' MiB',
     ].filter(Boolean).join(', ');
+    const timeout = reduced ? (fence ? fence + ', ' : 'At timeout: ') + reduced : fence;
     const context = [
         trace && 'Earlier attempts: ' + trace.slice(0, 250),
         validation && 'Layout validation: ' + field(validation, 220),
         vertexLimit !== undefined && validation && 'Vertex storage limit: ' + vertexLimit,
         sample && (earlyWorkload ? 'Before recovery: ' : 'At failure: ') + field(sample, 180),
-        fence && field(fence, 110),
+        timeout && field(timeout, 110),
         note && 'User notes: ' + note,
     ].filter(Boolean).join('\n');
     const primary = clean(reason).trim() || 'World startup failed';

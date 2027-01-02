@@ -1,0 +1,191 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 56ead69..5279078 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -3,7 +3,7 @@ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react'
+ import { nextPreference } from './gfx/preferred-adapter.ts';
+ import {
+ 	type GraphicsAttempt, type GraphicsInfo, type OpenFallback, type ReportGraphics, type WebGLRetry,
+-	GfxUnsupportedError, NoAdapterError, graphicsFailure, isDeviceRemoval, recoveryBlocked, startupInterrupted,
++	GfxUnsupportedError, NoAdapterError, graphicsFailure, isDeviceHang, isDeviceRemoval, recoveryBlocked, startupInterrupted,
+ } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+@@ -37,9 +37,16 @@ export interface RetryAction {
+ 	run: () => void;
+ }
+
+-/** Each step either reduces the load or moves to the last available backend. */
+-function automaticRetry(info: GraphicsInfo, reason: string, fallback?: OpenFallback): 'reduced' | WebGLRetry | undefined {
++/** Allow one fresh context if WebGL2 was declined while the failed pipeline's device was closing. */
++function automaticRetry(
++	info: GraphicsInfo, reason: string, fallback?: OpenFallback, forced?: WebGLRetry,
++): 'reduced' | WebGLRetry | undefined {
+ 	const { backend, failure, reduced } = info;
++	if (forced) {
++		if (forced.from === 'pipeline-error' && backend === 'webgl2' && info.stage === 'adapter' &&
++			failure === 'no-context') return forced;
++		return;
++	}
+ 	if (backend === 'webgl2') {
+ 		if (fallback && !reduced && (failure === 'context-lost' || failure === 'no-context' || failure === 'out-of-memory')) {
+ 			return { reason, from: info.fallbackFrom, reduced: true };
+@@ -134,6 +141,7 @@ export const App = ({ graphics, fallback, autoRecover = false, failureView, guar
+ 		let created: Viewer | null = null;
+ 		let info: GraphicsInfo | undefined;
+ 		let deadline: number | undefined;
++		let retryTimer: number | undefined;
+ 		let allocating = false;
+ 		const stopDeadline = (): void => {
+ 			window.clearTimeout(deadline);
+@@ -166,36 +174,41 @@ export const App = ({ graphics, fallback, autoRecover = false, failureView, guar
+ 				const memory = failure === 'out-of-memory';
+ 				const webgl = info?.backend === 'webgl2';
+ 				const reopen = webgl && (memory || failure === 'context-lost' || failure === 'no-context');
+-				const next = info && hostedRecovery && autoRecover && !blocked && !forcedWebGL && attempts.current.length < 2
+-					? automaticRetry(info, reason, fallback) : undefined;
++				const next = info && hostedRecovery && autoRecover && !blocked && attempts.current.length < 2
++					? automaticRetry(info, reason, fallback, forcedWebGL) : undefined;
+ 				if (next) {
+ 					attempts.current = [...attempts.current, { reason, graphics: info }];
+ 					if (next === 'reduced') recovery.current = nextPreference(recovery.current);
+ 					else webglRetry.current = next;
+ 					approved.current = true;
+-					setAttempt(value => value + 1);
++					// Give the driver time to release the old context before the last canvas.
++					if (forcedWebGL) retryTimer = window.setTimeout(() => setAttempt(value => value + 1), 250);
++					else setAttempt(value => value + 1);
+ 					return;
+ 				}
+-				const switchBackend = !webgl && (failure === 'pipeline-layout' ||
+-					(failure === 'device-removed' && info?.stage === 'device' && info.reduced));
+-				const useWebGL = hostedRecovery && !!fallback && (reopen || switchBackend);
+-				const reduced = hostedRecovery && (approved.current || removed || memory || reopen);
+-				const mode = useWebGL && switchBackend ? 'webgl2' : reduced ? 'reduced' : 'normal';
++				// A different power preference can select the same hung D3D12 device.
++				// Only a user gesture may leave a stalled renderer for the other backend.
++				const stalled = !webgl && info?.stage === 'renderer' &&
++					(isDeviceHang(reason) || (failure === 'queue-timeout' && info.reduced));
++				let switchFrom: WebGLRetry['from'];
++				if (stalled) switchFrom = failure === 'queue-timeout' ? 'queue-timeout' : 'device-hung';
++				else if (!webgl && failure === 'pipeline-layout') switchFrom = failure;
++				else if (!webgl && failure === 'device-removed' && info?.stage === 'device' && info.reduced) switchFrom = failure;
++				const useWebGL = hostedRecovery && !!fallback && (reopen || !!switchFrom);
++				const reduced = hostedRecovery && (approved.current || removed || memory || reopen || !!stalled);
++				const mode = useWebGL && switchFrom ? 'webgl2' : reduced ? 'reduced' : 'normal';
+ 				// A failed module download has not opened a context. A user can
+ 				// retry the same WebGL2 entry without returning to WebGPU.
+ 				const loadingWebGL = webgl && info?.stage === 'adapter' && !failure && !blocked;
+-				const exhausted = !loadingWebGL && (!!forcedWebGL || (attempts.current.length > 0 && blocked) ||
++				const exhausted = !loadingWebGL && (!!forcedWebGL || (attempts.current.length > 0 && blocked && !(stalled && useWebGL)) ||
+ 					(hostedRecovery && !useWebGL && approved.current && (removed || memory || reopen)));
+ 				let used = false;
+ 				const run = () => {
+ 					if (used) return;
+ 					used = true;
+ 					if (useWebGL) {
+-						webglRetry.current = {
+-							reason, reduced,
+-							from: webgl ? info?.fallbackFrom :
+-								failure === 'pipeline-layout' ? failure : 'device-removed',
+-						};
++						if (stalled && attempts.current.length < 2) attempts.current = [...attempts.current, { reason, graphics: info }];
++						webglRetry.current = { reason, reduced, from: switchFrom ?? info?.fallbackFrom };
+ 					}
+ 					approved.current = reduced;
+ 					// Remove the old report and its canvas before loading another device.
+@@ -251,6 +264,7 @@ export const App = ({ graphics, fallback, autoRecover = false, failureView, guar
+ 				fail(err, !(err instanceof GfxUnsupportedError) && !startupInterrupted(err), err instanceof NoAdapterError);
+ 			});
+ 		return () => {
++			window.clearTimeout(retryTimer);
+ 			stopDeadline();
+ 			abort.abort();
+ 			created?.destroy();
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index cd6f16e..1216129 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -26,7 +26,8 @@ export interface GraphicsInfo {
+ 	backend?: 'webgl2';
+ 	/** Failure that selected WebGL2. */
+ 	fallbackFrom?: 'no-api' | 'no-adapter' | 'adapter' | 'compatibility-only' | 'device'
+-		| 'device-removed' | 'device-lost' | 'pipeline-layout' | 'pipeline-error' | 'out-of-memory' | 'no-context';
++		| 'device-removed' | 'device-lost' | 'device-hung' | 'queue-timeout'
++		| 'pipeline-layout' | 'pipeline-error' | 'out-of-memory' | 'no-context';
+ 	stage: 'adapter' | 'device' | 'renderer' | 'decoder';
+ 	preference: GPUPowerPreference | 'default';
+ 	adapter?: GPUAdapterInfo;
+@@ -40,7 +41,7 @@ export interface GraphicsInfo {
+ 	/** Only a reduced feature level was available. */
+ 	compatibilityOnly?: boolean;
+ 	failure?: 'no-api' | 'no-adapter' | 'device-removed' | 'unsupported'
+-		| 'device-lost' | 'out-of-memory' | 'pipeline-layout' | 'pipeline-error' | 'context-lost' | 'no-context';
++		| 'device-lost' | 'queue-timeout' | 'out-of-memory' | 'pipeline-layout' | 'pipeline-error' | 'context-lost' | 'no-context';
+ 	layoutValidation?: string;
+ 	workload?: {
+ 		scene?: string;
+@@ -112,9 +113,12 @@ export class NoAdapterError extends GfxUnsupportedError {
+ 	override name = 'NoAdapterError';
+ }
+
++export const isDeviceHang = (message: string): boolean =>
++	/\b(?:0x887a0006|DXGI_ERROR_DEVICE_HUNG)\b/i.test(message);
++
+ /** Dawn can surface a removed D3D device through a validation error first. */
+ export const isDeviceRemoval = (message: string): boolean =>
+-	/\b(?:0x887a000[567]|DXGI_ERROR_DEVICE_(?:HUNG|REMOVED|RESET))\b/i.test(message);
++	isDeviceHang(message) || /\b(?:0x887a000[57]|DXGI_ERROR_DEVICE_(?:REMOVED|RESET))\b/i.test(message);
+
+ export const isOutOfMemory = (message: string): boolean =>
+ 	/\b(?:GPUOutOfMemoryError|out[ _-]*of[ _-]*memory)\b/i.test(message);
+@@ -122,7 +126,8 @@ export const isOutOfMemory = (message: string): boolean =>
+ /** A pipeline can report the exception name inside a longer diagnostic. */
+ export const recoveryBlocked = (error: unknown): boolean =>
+ 	((error instanceof Error || error instanceof DOMException) && (error.name === 'AbortError' || error.name === 'TimeoutError')) ||
+-	/\b(?:AbortError|TimeoutError|0x887a000[67]|DXGI_ERROR_DEVICE_(?:HUNG|RESET)|timed? ?out|(?:device|gpu(?: process)?|driver) (?:was |has been )?(?:hung|reset|crashed))\b/i.test(String(error));
++	isDeviceHang(String(error)) ||
++	/\b(?:AbortError|TimeoutError|0x887a0007|DXGI_ERROR_DEVICE_RESET|timed? ?out|(?:device|gpu(?: process)?|driver) (?:was |has been )?(?:hung|reset|crashed))\b/i.test(String(error));
+
+ export function graphicsFailure(reason: string): GraphicsInfo['failure'] {
+ 	if (/^WebGL2 context lost\b/i.test(reason)) return 'context-lost';
+diff --git a/apps/noclip/viewer/src/gfx/workload.ts b/apps/noclip/viewer/src/gfx/workload.ts
+index 1fb6bbb..0c43400 100644
+--- a/apps/noclip/viewer/src/gfx/workload.ts
++++ b/apps/noclip/viewer/src/gfx/workload.ts
+@@ -21,6 +21,8 @@ export function limitOptions(options: ViewerOptions, guarded: boolean): void {
+ 	options.maxTexels = Math.min(options.maxTexels || 1024, 1024);
+ 	options.detailDistance = Math.min(options.detailDistance, 80);
+ 	options.shadows = options.localShadows = options.cloudShadows = false;
++	// Use the environment probe instead of updating three lighting volumes.
++	options.irradiance = false;
+ 	options.reflections = options.ao = options.depthOfField = false;
+ 	options.bloom = options.continuous = false;
+ 	options.fastAntialiasing = true;
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 86585e9..d0ffeda 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -383,9 +383,9 @@ export class Viewer {
+ 		);
+ 	};
+
+-	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
++	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: StopGraphics) {
+ 		this.#frameQueue = new FrameQueue(
+-			gfx.guarded ? () => onLost('GPU work timed out. Rendering has stopped.') : undefined, gfx.guarded, onLost,
++			gfx.guarded ? () => onLost('GPU work timed out. Rendering has stopped.', 'queue-timeout') : undefined, gfx.guarded, onLost,
+ 		);
+ 		limitOptions(this.options, gfx.guarded);
+ 		this.#gfx = gfx;
+@@ -529,7 +529,9 @@ export class Viewer {
+ 		const manifest = pkg.manifest;
+ 		this.#baseStates = manifest.states;
+ 		const renderer = this.#renderer;
+-		renderer.setIrradiance(pkg.irradiance, manifest.irradianceRegions);
++		// The stacked and scratch volumes alone cost ~81 MiB outside the stream
++		// budget. Guarded devices keep the empty bindings for their whole lifetime.
++		if (!this.#gfx.guarded) renderer.setIrradiance(pkg.irradiance, manifest.irradianceRegions);
+ 		const scene = openScene(pkg, {
+ 			particlesReady: () => {
+ 				this.#dirty = true;

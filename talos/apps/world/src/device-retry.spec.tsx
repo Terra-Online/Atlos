@@ -98,6 +98,55 @@ it.each(['AbortError', 'TimeoutError'])('stops an interrupted pipeline without o
     expect(create).toHaveBeenCalledOnce();
 });
 
+it.each(['hung', 'memory'] as const)('only switches a stalled WebGPU renderer to WebGL2 on request (%s)', async cause => {
+    const hung = 'ID3D12Device::GetDeviceRemovedReason failed with DXGI_ERROR_DEVICE_HUNG (0x887A0006)';
+    const timeout = 'GPU work timed out. Rendering has stopped.';
+    create.mockImplementation((_canvas, stopped, _signal, _profile, _preference, beforeDevice, report, _fallback, recovery) => {
+        const reduced = beforeDevice?.(false) === true;
+        if (recovery?.webgl) {
+            report?.({ backend: 'webgl2', stage: 'renderer', preference: 'default', reduced, failure: 'queue-timeout' });
+            queueMicrotask(() => stopped(timeout));
+        } else {
+            report?.({ stage: 'renderer', preference: 'high-performance', reduced, progress: reduced ? 3 : 393,
+                failure: cause === 'hung' ? 'device-lost' : reduced ? 'queue-timeout' : 'out-of-memory' });
+            queueMicrotask(() => stopped(cause === 'hung' ? hung : reduced ? timeout : 'Out of Memory'));
+        }
+        return new Promise(() => {});
+    });
+    render(<App autoRecover fallback={vi.fn()} overlay={() => null}
+        failureView={(reason, retry) => <Failure reason={reason} retry={retry} />} />);
+    expect((await screen.findByRole('alert')).textContent).toBe(cause === 'hung' ? hung : timeout);
+    const count = cause === 'hung' ? 1 : 2;
+    expect(create).toHaveBeenCalledTimes(count);
+    fireEvent.click(screen.getByRole('button', { name: world.failure.retryWebGL2 }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(timeout));
+    expect(create).toHaveBeenCalledTimes(count + 1);
+    expect(create.mock.calls[count][0]).not.toBe(create.mock.calls[count - 1][0]);
+    expect(create.mock.calls[count][8]?.webgl).toMatchObject({ reduced: true });
+    expect(screen.getByRole('button').textContent).toBe(world.failure.send);
+});
+
+it('gives a declined WebGL2 context one fresh canvas after a Vulkan pipeline failure', async () => {
+    const reason = 'GPU pipeline compilation failed (render: mesh/opaque, internal). VK_ERROR_INITIALIZATION_FAILED';
+    create.mockImplementation((_canvas, stopped, _signal, _profile, _preference, _beforeDevice, report, _fallback, recovery) => {
+        if (!recovery?.webgl) {
+            report?.({ stage: 'renderer', preference: 'high-performance', failure: 'pipeline-error' });
+            queueMicrotask(() => stopped(reason));
+        } else {
+            report?.({ backend: 'webgl2', stage: 'adapter', preference: 'default', reduced: true, failure: 'no-context' });
+            queueMicrotask(() => stopped(reason + '\nWebGL2: No context'));
+        }
+        return new Promise(() => {});
+    });
+    render(<App autoRecover fallback={vi.fn()} overlay={() => null}
+        failureView={(message, retry) => <Failure reason={message} retry={retry} />} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('VK_ERROR_INITIALIZATION_FAILED');
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(create.mock.calls[2][0]).not.toBe(create.mock.calls[1][0]);
+    expect(create.mock.calls[2][8]?.webgl).toEqual({ reason, reduced: true, from: 'pipeline-error' });
+    expect(screen.getByRole('button').textContent).toBe(world.failure.send);
+});
+
 it('stops after memory failures on both lower-load backends', async () => {
     const aborted: AbortSignal[] = [];
     create.mockImplementation((_canvas, stopped, signal, _profile, _preference, beforeDevice, report, _fallback, recovery) => {

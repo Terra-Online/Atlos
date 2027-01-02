@@ -90,9 +90,9 @@ it('uses the native output and device limits unless low workload was explicitly 
     expect(outputSize(3024, 1964, 8192, false)).toEqual([3024, 1964]);
     const options = { ...DEFAULT_OPTIONS, budgetMiB: 2048, shadows: true, maxTexels: 0 };
     limitOptions(options, false);
-    expect(options).toMatchObject({ budgetMiB: 2048, shadows: true, maxTexels: 0 });
+    expect(options).toMatchObject({ budgetMiB: 2048, shadows: true, maxTexels: 0, irradiance: true });
     limitOptions(options, true);
-    expect(options).toMatchObject({ budgetMiB: 384, shadows: false, maxTexels: 1024 });
+    expect(options).toMatchObject({ budgetMiB: 384, shadows: false, maxTexels: 1024, irradiance: false });
 });
 
 it.each([false, true])('only requests GPU timestamps for diagnostics (%s)', async (profile) => {
