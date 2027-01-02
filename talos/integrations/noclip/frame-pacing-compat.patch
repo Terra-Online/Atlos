@@ -1,0 +1,295 @@
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 9f5e74a..cd6f16e 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -34,6 +34,8 @@ export interface GraphicsInfo {
+ 	features?: string[];
+ 	/** Scene frames submitted when the renderer stopped. Submission does not imply completion. */
+ 	progress?: 'setup' | 'no-scene' | number;
++	/** WebGL2 work still pending on the final non-blocking check. */
++	fenceWaitMs?: number;
+ 	reduced?: boolean;
+ 	/** Only a reduced feature level was available. */
+ 	compatibilityOnly?: boolean;
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index 40dc6ee..eb49841 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -16,7 +16,7 @@ export class PipelineCache {
+ 	readonly #deferred = new Map<string, () => GPURenderPipelineDescriptor>();
+ 	readonly #render: Compiled<GPURenderPipeline>;
+ 	readonly #compute: Compiled<GPUComputePipeline>;
+-	readonly #tgpuRender: Compiled<TgpuRenderPipeline>;
++	readonly #tgpuRender: Compiled<TgpuRenderPipeline | null>;
+ 	readonly #tgpuCompute: Compiled<TgpuComputePipeline>;
+
+ 	constructor(device: GPUDevice, limitCompilation: boolean, onError: (reason: string) => void) {
+@@ -100,13 +100,24 @@ export class PipelineCache {
+ 	 *
+ 	 * @param key unique key of the pipeline's state, e.g. `tonemap`
+ 	 * @param create builds the TypeGPU render pipeline; only called on a miss
++	 * @param options optional WebGL2 effects can omit draws if the program fails to link
+ 	 * @returns a handle whose `get()` returns the pipeline once `initAsync()` completes
+ 	 */
+-	prepareTgpuRender<P extends TgpuRenderPipeline>(key: string, create: () => P): AsyncPipeline<P> {
++	prepareTgpuRender<P extends TgpuRenderPipeline>(
++		key: string, create: () => P, options?: { optionalWebGL?: boolean },
++	): AsyncPipeline<P> {
+ 		let ready: P | undefined;
+ 		void this.#tgpuRender.prepare(key, async () => {
+ 			const pipeline = create();
+-			await pipeline.initAsync();
++			try {
++				await pipeline.initAsync();
++			} catch (error) {
++				if (!options?.optionalWebGL || !(error instanceof Error) ||
++					error.name !== 'WebGLProgramLinkError' || startupInterrupted(error)) throw error;
++				// Keep the handle unavailable and retire this compilation from the queue.
++				console.warn('Skipping optional WebGL2 effect', key, error);
++				return null;
++			}
+ 			ready = pipeline;
+ 			return pipeline;
+ 		});
+diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
+index 9460c51..1887528 100644
+--- a/apps/noclip/viewer/src/package/decode-data.ts
++++ b/apps/noclip/viewer/src/package/decode-data.ts
+@@ -76,17 +76,7 @@ let readable: boolean | undefined;
+ let avifCanvas: OffscreenCanvas | null = null;
+ let avifCtx: OffscreenCanvasRenderingContext2D | null = null;
+
+-const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expectedH: number): Promise<Uint8ClampedArray> => {
+-	const copy = new Uint8Array(avifBytes.byteLength);
+-	copy.set(avifBytes);
+-	if (!(readable ??= nativePixels())) {
+-		const { default: decode } = await import('@jsquash/avif/decode.js');
+-		const pixels = await decode(copy.buffer);
+-		if (!pixels || pixels.width !== expectedW || pixels.height !== expectedH) {
+-			throw new Error(`invalid AVIF image, expected ${expectedW}×${expectedH}`);
+-		}
+-		return pixels.data;
+-	}
++const nativeAvif = async (copy: Uint8Array<ArrayBuffer>, expectedW: number, expectedH: number) => {
+ 	const bitmap = await createImageBitmap(new Blob([copy], { type: 'image/avif' }), {
+ 		colorSpaceConversion: 'none',
+ 		premultiplyAlpha: 'none',
+@@ -113,6 +103,26 @@ const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expect
+ 	}
+ };
+
++const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expectedH: number): Promise<Uint8ClampedArray> => {
++	const copy = new Uint8Array(avifBytes);
++	if (readable ??= nativePixels()) {
++		try {
++			return await nativeAvif(copy, expectedW, expectedH);
++		} catch {
++			// Some WebViews can read canvas pixels but reject AVIF bitmaps.
++			// Only switch this worker after a successful decode of the same data.
++		}
++	}
++	const { default: decode } = await import('@jsquash/avif/decode.js');
++	const pixels = await decode(copy.buffer);
++	if (!pixels || pixels.width !== expectedW || pixels.height !== expectedH) {
++		throw new Error(`invalid AVIF image, expected ${expectedW}×${expectedH}`);
++	}
++	readable = false;
++	avifCanvas = avifCtx = null;
++	return pixels.data;
++};
++
+ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number): Promise<Uint8Array<ArrayBuffer>> => {
+ 	const parsed = parseAvifTexture(stored);
+ 	const generateMips = (parsed.flags & AvifTextureFlags.GenerateMips) !== 0;
+diff --git a/apps/noclip/viewer/src/package/viewer-package.ts b/apps/noclip/viewer/src/package/viewer-package.ts
+index 8c7cb91..084f2a8 100644
+--- a/apps/noclip/viewer/src/package/viewer-package.ts
++++ b/apps/noclip/viewer/src/package/viewer-package.ts
+@@ -31,7 +31,6 @@ import { decodeIrradianceTable, type IrradianceTable } from '@endfield/noclip-fo
+ import { decodeLightsTable, type LightsTable } from '@endfield/noclip-format/lights';
+ import { decodeLutsTable } from '@endfield/noclip-format/luts';
+ import {
+-	AUTHORED_AVIF,
+ 	BOOT_ARCHIVE,
+ 	CORE_ARCHIVE,
+ 	CORE_ARCHIVE_INDEX,
+@@ -201,8 +200,8 @@ const readPackage = async (
+ 	return openPackage(source, onProgress, undefined);
+ };
+
+-// WebViews may expose ImageBitmap without an AV1 image decoder. Probe a
+-// 1x1 4:4:4 AVIF before replacing any of the native texture records.
++// Probe native AVIF before opting into optional texture replacements.
++// Required AVIF records also have a software decoder in the worker.
+ let avifSupport: Promise<boolean> | undefined;
+ async function canDecodeAvif() {
+ 	if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return false;
+@@ -244,9 +243,6 @@ const openPackage = async (
+ 	if (binding && manifest.generation !== binding.generation) {
+ 		throw new PackageError('boot archive generation mismatch');
+ 	}
+-	if (manifest.requiredFeatures?.includes(AUTHORED_AVIF) && !(await (avifSupport ??= canDecodeAvif()))) {
+-		throw new PackageError('this web package requires AVIF image decoding');
+-	}
+ 	const layer = boot?.layer;
+ 	const deferred = boot?.particles;
+ 	const coarseArchive = layer ? manifest.archives.length : undefined;
+diff --git a/apps/noclip/viewer/src/render/post/lens-flare.ts b/apps/noclip/viewer/src/render/post/lens-flare.ts
+index e9ba178..38c2e4a 100644
+--- a/apps/noclip/viewer/src/render/post/lens-flare.ts
++++ b/apps/noclip/viewer/src/render/post/lens-flare.ts
+@@ -77,6 +77,7 @@ export class LensFlares {
+ 						},
+ 						primitive: { topology: 'triangle-strip' },
+ 					}),
++					{ optionalWebGL: true },
+ 				),
+ 			);
+ 		this.#pipelines = { image: prepareShape('image'), circle: prepareShape('circle') };
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
+index 1c9d6c8..d0a64a7 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
+@@ -1,9 +1,18 @@
+ const STALL_MS = 1250;
++const MAX_BATCH = 6;
++
++type SubmissionQueue = Pick<GPUQueue, 'onSubmittedWorkDone'> & {
++	/** WebGL2 can test a fence even when the browser has delayed its polling timer. */
++	pollSubmittedWork?: (work: Promise<void>) => boolean | undefined;
++};
+
+ /** Bound CPU submission when animation outpaces the GPU. */
+ export class FrameQueue {
+ 	#pending = 0;
+ 	#deadline?: ReturnType<typeof setTimeout>;
++	#poll?: () => boolean;
++	/** Only recorded when the watchdog actually observed an unsignaled WebGL2 fence. */
++	fenceWaitMs?: number;
+ 	#stopped = false;
+ 	readonly #onStall?: () => void;
+
+@@ -13,6 +22,8 @@ export class FrameQueue {
+ 	#interval = 1000 / 60;
+ 	#completed = 0;
+ 	#stable = 0;
++	#slowTicks = 0;
++	#lastBatch = 0;
+ 	#epoch = 0;
+ 	readonly #onFailure?: (reason: string) => void;
+ 	constructor(onStall?: () => void, guarded = false, onFailure?: (reason: string) => void) {
+@@ -63,17 +74,49 @@ export class FrameQueue {
+ 		this.#waiting = null;
+ 		this.#epoch++;
+ 		this.#refresh = this.#completed = this.#stable = 0;
++		this.#slowTicks = this.#lastBatch = 0;
+ 		this.#limit = this.#guarded ? 1 : 2;
+ 		this.#interval = 1000 / 60;
+ 	}
+
+-	// Completion includes the browser's callback delay. Treat it as end-to-end
+-	// queue latency, not a GPU timestamp. Drain on a stall and reopen gradually.
+-	#observe(start: number): void {
++	// Firefox can deliver GPU completions on a 100 ms timer even for tiny jobs.
++	// Probe with two frames. Only grow on delayed completions arriving together,
++	// then keep the overlap while the browser can also sustain fast completions.
++	#observeBatch(now: number, step: number, latency: number): boolean {
++		if (this.#lastBatch) {
++			const elapsed = now - this.#lastBatch;
++			if (latency <= 130 && elapsed <= 220) {
++				// Rendering the frame woken by the first callback can take a refresh
++				// before the next callback in the same batch gets to run.
++				if (elapsed >= 40 && step <= 25 && latency >= 40) {
++					this.#lastBatch = now;
++					this.#limit = Math.min(MAX_BATCH, this.#limit + 1);
++				} else if (this.#pending >= 2 && step <= 25 && latency < 40) {
++					this.#lastBatch = now;
++				}
++				return true;
++			}
++			this.#lastBatch = 0;
++			this.#limit = 1;
++		}
++		const periodic = Math.abs(step - 100) <= 12 && latency >= 70 && latency <= 120;
++		this.#slowTicks = periodic && this.#limit === 1 && !this.#pending && this.#waiting
++			? this.#slowTicks + 1 : 0;
++		if (this.#slowTicks < 3) return false;
++		this.#slowTicks = 0;
++		this.#lastBatch = now;
++		this.#limit = 2;
++		return true;
++	}
++
++	// Completion includes browser callback delay. Drain on a stall and reopen gradually.
++	#observe(start: number, queue: SubmissionQueue): void {
+ 		const now = performance.now();
+ 		const latency = now - start;
+ 		const step = now - this.#completed;
+ 		this.#completed = now;
++		if ((this.#limit === 1 || this.#lastBatch) && !queue.pollSubmittedWork &&
++			this.#observeBatch(now, step, latency)) return;
+ 		const budget = Math.max(80, this.#interval * 5);
+ 		if (latency > budget) {
+ 			this.#limit = 1;
+@@ -106,6 +149,9 @@ export class FrameQueue {
+ 	#watch(): void {
+ 		if (!this.#onStall || this.#deadline !== undefined || document.hidden) return;
+ 		this.#deadline = setTimeout(() => {
++			// A signaled or failed fence settles the original promise. Never
++			// grant a new submission just because the watchdog fired.
++			if (!document.hidden && this.#pending && this.#poll?.()) return;
+ 			this.cancel();
+ 			if (document.hidden || !this.#pending) return;
+ 			this.#stopped = true;
+@@ -114,19 +160,28 @@ export class FrameQueue {
+ 	}
+
+ 	/** @param queue the GPU queue with this frame's work already enqueued */
+-	submitted(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
++	submitted(queue: SubmissionQueue): void {
+ 		this.#pending++;
+ 		this.#watch();
+ 		const start = performance.now();
+ 		const epoch = this.#epoch;
+-		void queue.onSubmittedWorkDone().then(
++		const work = queue.onSubmittedWorkDone();
++		if (this.#guarded && queue.pollSubmittedWork) {
++			this.#poll = () => {
++				const settled = queue.pollSubmittedWork?.(work);
++				if (settled === false) this.fenceWaitMs = Math.round(performance.now() - start);
++				return settled === true;
++			};
++		}
++		void work.then(
+ 			() => {
+ 				this.#pending--;
++				this.#poll = undefined;
+ 				const watching = this.#deadline !== undefined;
+ 				this.#clearDeadline();
+ 				if (this.#stopped) return;
+ 				if (watching && this.#pending) this.#watch();
+-				if (!this.#guarded && epoch === this.#epoch) this.#observe(start);
++				if (!this.#guarded && epoch === this.#epoch) this.#observe(start, queue);
+ 				// A reduced limit may require another completion before waking.
+ 				if (this.full) return;
+ 				const render = this.#waiting;
+@@ -135,6 +190,7 @@ export class FrameQueue {
+ 			},
+ 			(error: unknown) => {
+ 				this.#pending--;
++				this.#poll = undefined;
+ 				this.cancel();
+ 				if (this.#stopped) return;
+ 				this.#stopped = true;
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 3c12dc0..86585e9 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -439,6 +439,7 @@ export class Viewer {
+ 				const targets = viewer && viewer.#renderer.targets;
+ 				graphics?.({
+ 					...status, progress, failure: graphicsFailure(reason) ?? failure,
++					fenceWaitMs: viewer && viewer.#frameQueue.fenceWaitMs,
+ 					layoutValidation: gfx?.layoutValidation,
+ 					workload: viewer && targets && {
+ 						scene: scene?.pkg.manifest.scene.id,

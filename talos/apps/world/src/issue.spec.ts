@@ -65,6 +65,21 @@ it('keeps the wire format bounded and uses fresh submission IDs for distinct fai
     expect(first.submissionId).not.toBe(next.submissionId);
 });
 
+it('distinguishes an unsignaled WebGL2 fence from the workload before device loss', () => {
+    const before: NonNullable<GraphicsInfo['workload']> = {
+        output: [1920, 1080], budgetMiB: 1536, residentBytes: 64 * 1024 ** 2, textureBytes: 0, poolBytes: 0,
+    };
+    const report = worldIssue('GPU work timed out.', 'en-US', {
+        stage: 'renderer', preference: 'default', backend: 'webgl2', reduced: true, progress: 192,
+        fenceWaitMs: 1297, workload: { ...before, output: [960, 540], budgetMiB: 384, residentBytes: 1024 ** 2 },
+    }, false, { attempts: [{ reason: 'Device lost', graphics: {
+        stage: 'renderer', preference: 'default', workload: before,
+    } }] });
+    expect(report.body).toContain('Before recovery: 1920×1080, resident=64 MiB');
+    expect(report.body).toContain('WebGL2 fence pending at 1297 ms, 960×540, resident=1 MiB, budget=384 MiB');
+    expect(report.issue?.stage).toContain('submitted=192');
+});
+
 it('keeps validation and limits from the WebGPU attempt that actually failed layout negotiation', () => {
     const report = worldIssue('WebGL2 context lost.', 'en-US',
         { backend: 'webgl2', stage: 'renderer', preference: 'default', reduced: true }, false, {

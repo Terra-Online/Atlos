@@ -154,6 +154,7 @@ class Device {
         writeTexture: (dst: Copy, data: Bytes, layout: GPUTexelCopyBufferLayout, size: GPUExtent3D) =>
             this.images.write(dst, data, layout, size),
         onSubmittedWorkDone: () => this.timeline.completed(),
+        pollSubmittedWork: (work: Promise<void>) => this.timeline.poll(work),
         submit: () => {
             if (!this.#present || !this.#output) return;
             const gl = this.gl;

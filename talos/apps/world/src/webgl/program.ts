@@ -5,6 +5,12 @@ import type { Buffer, Tables } from './buffer.ts';
 import type { Images, View } from './texture.ts';
 
 type GL = WebGL2RenderingContext;
+
+// The viewer can omit an optional effect only on a live context's link failure.
+class WebGLProgramLinkError extends Error {
+    override name = 'WebGLProgramLinkError';
+}
+
 interface Slice {
     buffer: Buffer;
     offset?: number;
@@ -154,7 +160,8 @@ export class Program {
         try {
             checkProgram(gl, program);
         } catch (error) {
-            throw new Error('WebGL2 ' + this.#stages.map(s => s.entry).join('/') + ': ' + String(error));
+            if (gl.isContextLost()) throw new Error('WebGL2 context lost during program linking.', { cause: error });
+            throw new WebGLProgramLinkError('WebGL2 ' + this.#stages.map(s => s.entry).join('/') + ': ' + String(error));
         }
         this.#linked = true;
         this.#instance = gl.getUniformLocation(program, 'naga_vs_first_instance');
