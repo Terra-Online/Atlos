@@ -1,5 +1,5 @@
 import { open, readdir, stat } from 'node:fs/promises';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve, sep } from 'node:path';
 
 import { BOOT_ARCHIVE, CORE_ARCHIVE } from '@atlos/world-format/manifest';
@@ -30,11 +30,11 @@ export const packageServer = (root: string, releases?: string): Plugin => {
 	return { name: 'world:package-server', configureServer: mount, configurePreviewServer: mount };
 };
 
-const archiveServer = (root: string, list: boolean): Connect.NextHandleFunction => {
+export const archiveServer = (root: string, list: boolean) => {
 	// `dev` looks files up per request, since packages are rewritten while the server runs
 	const files = sirv(root, { dev: true, etag: true, extensions: [] });
 	const compressed = sirv(root, { dev: true, etag: true, extensions: [], brotli: true });
-	return (req, res) => {
+	return (req: IncomingMessage, res: ServerResponse) => {
 		// mounted under the prefix, so the URL is package-relative
 		const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
 		if (list && pathname === `/${DEV_PACKAGES_INDEX}`) {

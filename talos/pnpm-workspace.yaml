@@ -11,4 +11,7 @@ packages:
   - packages/endfield-cli
   - packages/endfield-formats
   - packages/endfield-install
+  - packages/3d-data-builder
+  - packages/game-client
+  - packages/world-data
   - packages/ganglia

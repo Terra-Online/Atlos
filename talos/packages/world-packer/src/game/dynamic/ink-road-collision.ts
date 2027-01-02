@@ -51,7 +51,7 @@ export async function collectInkRoadCollision(
 	selection: CollisionInputs['selection'] & { solidsOnly: true },
 ): Promise<CollisionInputs | null> {
 	const dynamic = new DynamicFiles(ctx.vfs, scene);
-	const { grids, owners } = await dynamic.readOwners();
+	const { grids, owners } = await dynamic.readOwners(await ctx.world.modelStride());
 	const states = new Set(
 		(selection.sceneStates ?? [selection.sceneState]).filter((s) => s > 0).map((s) => s - 1),
 	);

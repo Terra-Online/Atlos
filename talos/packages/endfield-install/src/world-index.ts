@@ -54,6 +54,7 @@ import { parseStringPoolBlock, StringPool } from '@atlos/endfield-formats/hg/str
 import { definite, mapDefined } from '@mary-ext/array-fns';
 
 import { loadBundleManifest } from './bundles.ts';
+import { modelStride, type ModelLayout } from './layout.ts';
 import { compareNatural, compareStrings } from './util/compare.ts';
 import { mapPool } from './util/pool.ts';
 import { VfsGroup, type Vfs } from './vfs.ts';
@@ -136,6 +137,7 @@ export class WorldIndex {
 	readonly #pathCache = new Map<bigint, string | undefined>();
 	/** {@link hashesOf} by normalized path */
 	readonly #hashes = new Map<string, Promise<bigint[]>>();
+	readonly #layout?: ModelLayout;
 	#manifest: Promise<BundleManifest> | undefined;
 	#levelConfigs: Promise<Map<string, LevelConfig>> | undefined;
 	#stringPool: Promise<StringPool> | undefined;
@@ -150,7 +152,8 @@ export class WorldIndex {
 	readonly #dynamicEntities = new Map<string, Promise<DynamicEntity[]>>();
 
 	/** @param vfs an open VFS */
-	constructor(vfs: Vfs) {
+	constructor(vfs: Vfs, layout?: ModelLayout) {
+		this.#layout = layout;
 		this.vfs = vfs;
 	}
 
@@ -168,6 +171,10 @@ export class WorldIndex {
 			.read(VfsGroup.InitialExtendData, INIT_STRING_PATH_HASH, { verify: false })
 			.then((b) => new StringPathHashTable(b));
 		return this.#initPathHash;
+	}
+
+	async modelStride() {
+		return modelStride(await this.manifest(), this.#layout);
 	}
 
 	/** @returns the bundle manifest */
@@ -816,7 +823,7 @@ export class WorldIndex {
 			const perFile = await mapPool(
 				names,
 				READ_CONCURRENCY,
-				async (name) => readDynamicScene(await this.#read(VfsGroup.DynamicStreaming, name)).entities,
+				async (name) => readDynamicScene(await this.#read(VfsGroup.DynamicStreaming, name), await this.modelStride()).entities,
 			);
 			return perFile.flat();
 		});

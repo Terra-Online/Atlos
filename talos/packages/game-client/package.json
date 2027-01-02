@@ -1,0 +1,42 @@
+{
+  "name": "@atlos/game-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared PC install registration and resumable client downloads",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./storage": "./src/storage.ts",
+    "./install": "./src/install.ts",
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "client": "node scripts/cli.ts",
+    "add": "node scripts/cli.ts add",
+    "client:install": "node scripts/cli.ts install",
+    "versions": "node scripts/cli.ts versions",
+    "list": "node scripts/cli.ts list",
+    "status": "node scripts/cli.ts status",
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint --deny typescript/no-explicit-any src test scripts",
+    "test": "node --test test/*.test.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "3d-data-builder": "workspace:*",
+    "@atlos/endfield-install": "workspace:*",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "oxfmt": "0.78.0",
+    "oxlint": "1.93.0",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24.12"
+  },
+  "packageManager": "pnpm@10.5.0"
+}

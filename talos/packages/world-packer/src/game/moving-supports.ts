@@ -508,7 +508,7 @@ export const collectMovingSupports = async (ctx: Context, scene: string) => {
 	for (const name of [...(await ctx.vfs.group(VfsGroup.DynamicStreaming)).catalog.names()]
 		.filter((candidate) => candidate.startsWith(prefix))
 		.toSorted()) {
-		const data = readDynamicScene(await read(name, VfsGroup.DynamicStreaming));
+		const data = readDynamicScene(await read(name, VfsGroup.DynamicStreaming), await ctx.world.modelStride());
 		for (const grid of data.grids) {
 			grids.set(grid.id, grid);
 		}

@@ -11,6 +11,7 @@ const worldProjects = {
     'endfield-cli': ['tsconfig.json'],
 };
 export const worldPackages = Object.keys(worldProjects).map((name) => 'packages/' + name);
+export const dataPackages = ['3d-data-builder', '@atlos/game-client', '@atlos/world-data'];
 
 const scripts = {
     overrides: 'validate-marker-overrides.mjs',
@@ -86,6 +87,8 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
             for (const [pkg, configs] of Object.entries(worldProjects))
                 for (const config of configs)
                     await runner.run('pnpm', ['--filter', '@atlos/' + pkg, 'exec', 'tsc', '--noEmit', '--project', config]);
+            for (const pkg of dataPackages)
+                await runner.run('pnpm', ['--filter', pkg, 'typecheck']);
             continue;
         }
         const packageName = name === 'world'
@@ -127,6 +130,8 @@ export const test = async (runner, app = 'all') => {
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
         await runner.run('node', ['--test', '--test-concurrency=4', ...worldPackages.map((pkg) => pkg + '/**/*.test.ts')]);
+        for (const pkg of dataPackages)
+            await runner.run('pnpm', ['--filter', pkg, 'test']);
         await runner.run('node', ['--test', 'apps/world/dev/routing/dev-route-server.test.mjs', 'apps/world/dev/routing/route-worker.test.mjs',
             'apps/world/dev/routing/moving-coin.test.mjs', 'apps/world/bench/network.test.mjs']);
     }

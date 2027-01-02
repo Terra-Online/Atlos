@@ -9,6 +9,8 @@ import { fromHex } from '@atlos/endfield-formats/binary/binary-reader';
  * never committed or bundled.
  */
 export interface LocalConfig {
+	/** Verified model row width for this manifest when no built-in layout applies. */
+	dynamicModel?: import('./layout.ts').ModelLayout;
 	/** path to the install's `Endfield_Data` directory */
 	gameData: string;
 	keys: KeyConfig;

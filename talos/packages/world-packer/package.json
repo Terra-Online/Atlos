@@ -9,7 +9,9 @@
 	"type": "module",
 	"exports": {
 		"./paths": "./paths.ts",
-		"./pipeline/read-package": "./src/pipeline/read-package.ts",
+		"./pipeline/*": "./src/pipeline/*.ts",
+		"./prepare-colours.ts": "./src/prepare-colours.ts",
+		"./prepare-probes.ts": "./src/prepare-probes.ts",
 		"./game/*": "./src/game/*.ts",
 		"./commands/*": "./src/commands/*.ts",
 		"./route-cache": "./src/route-cache.ts",

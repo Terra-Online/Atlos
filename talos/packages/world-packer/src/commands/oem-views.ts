@@ -94,7 +94,13 @@ const packageSource = (dir: string, scene: string) => {
 	return { source, close };
 };
 
-export const run = async (args: string[]): Promise<void> => {
+export const run = async (args: string[], log = console.log): Promise<void> => {
+	const views = await prepareViews(args, log);
+	if (views) await views.assemble();
+};
+
+/** Resolve every pose before deciding whether the immutable preview needs assembly. */
+export const prepareViews = async (args: string[], log = console.log) => {
 	const { values, positionals } = parseArgs({
 		args,
 		allowPositionals: true,
@@ -401,7 +407,7 @@ export const run = async (args: string[]): Promise<void> => {
 					fallback += Number(!view.clear);
 					if (count % 100 === 0) {
 						await flush();
-						console.log(
+						log(
 							`${scene}: ${count} points, ${fallback} fallbacks, ${Math.round((performance.now() - started) / 1000)} s`,
 						);
 					}
@@ -417,7 +423,7 @@ export const run = async (args: string[]): Promise<void> => {
 		}
 	}
 	if (scenes || subregions || points) {
-		console.log(
+		log(
 			JSON.stringify({
 				scenes: scenes ? [...scenes] : null,
 				subregions: subregions ? [...subregions] : null,
@@ -429,6 +435,32 @@ export const run = async (args: string[]): Promise<void> => {
 		);
 		return;
 	}
+	// Keep the resolved partitions in memory. A concurrent bake may replace the
+	// checkpoints as soon as this function returns.
+	const digest = hash('sha256', JSON.stringify([...partitions].map(([id, part]) =>
+		[id, part.points.map((point) => [point.id, point.view])])));
+	return {
+		digest,
+		assemble: (parent = output) => assemble({
+			root, catalog, packages, pointScenes, partitions, count, fallback, started, log, values,
+		}, parent),
+	};
+};
+
+async function assemble({
+	root, catalog, packages, pointScenes, partitions, count, fallback, started, log, values,
+}: {
+	root: string;
+	catalog: Catalog;
+	packages: Catalog['packages'];
+	pointScenes: Record<string, string>;
+	partitions: Map<string, Companion>;
+	count: number;
+	fallback: number;
+	started: number;
+	log: (line: string) => void;
+	values: { preview?: boolean; colours?: string; surfaces?: string; probes?: string };
+}, output: string) {
 	await mkdir(output, { recursive: true });
 	let release: string;
 	let destination: string;
@@ -497,7 +529,7 @@ export const run = async (args: string[]): Promise<void> => {
 	} finally {
 		await rm(stage, { recursive: true, force: true });
 	}
-	console.log(
+	log(
 		JSON.stringify({
 			release,
 			points: count,
@@ -506,4 +538,4 @@ export const run = async (args: string[]): Promise<void> => {
 			destination,
 		}),
 	);
-};
+}

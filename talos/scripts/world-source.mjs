@@ -31,6 +31,7 @@ export async function sourceDigest(base, entries) {
 
 export const rendererIdentity = () => sourceDigest(root, [
     'packages/world-format', 'packages/world-viewer', 'packages/ganglia/src',
+    'packages/world-data/src/delivery',
     // Opening geometry is generated at build time with the packer's CPU reader.
     'packages/world-packer/src/commands/web-layout.ts', 'packages/world-packer/src/commands/opening-visibility.ts',
     'packages/world-packer/src/commands/oem-release.ts',

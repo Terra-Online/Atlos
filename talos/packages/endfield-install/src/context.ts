@@ -58,6 +58,35 @@ const loadMemoryPack = async (gameData: string, world: WorldIndex): Promise<Memo
 	});
 };
 
+/** The caller owns the VFS until it closes context.vfs, including on failure. */
+export const openContext = async (configPath?: string): Promise<Context> => {
+	const config = await loadConfig(configPath ?? DEFAULT_CONFIG_PATH);
+	const keys = decodeKeys(config.keys);
+	const vfs = new Vfs(config.gameData, keys.vfsKey);
+	const world = new WorldIndex(vfs, config.dynamicModel);
+	let resolver: Promise<AssetResolver> | undefined;
+	let memoryPack: Promise<MemoryPackReader> | undefined;
+	return {
+		config,
+		keys,
+		vfs,
+		world,
+		resolver: () => {
+			resolver ??= world
+				.manifest()
+				.then((manifest) => new AssetResolver({ vfs, keys }, manifest, builtinResources(world)));
+			return resolver;
+		},
+		memoryPack: () => {
+			memoryPack ??= loadMemoryPack(config.gameData, world);
+			return memoryPack;
+		},
+		releaseMemoryPack: () => {
+			memoryPack = undefined;
+		},
+	};
+};
+
 /**
  * loads the local config, opens the VFS, runs `fn` and closes file handles afterwards
  *
@@ -69,33 +98,10 @@ export const withContext = async <T>(
 	configPath: string | undefined,
 	fn: (context: Context) => Promise<T>,
 ): Promise<T> => {
-	const config = await loadConfig(configPath ?? DEFAULT_CONFIG_PATH);
-	const keys = decodeKeys(config.keys);
-	const vfs = new Vfs(config.gameData, keys.vfsKey);
-	const world = new WorldIndex(vfs);
-	let resolver: Promise<AssetResolver> | undefined;
-	let memoryPack: Promise<MemoryPackReader> | undefined;
+	const context = await openContext(configPath);
 	try {
-		return await fn({
-			config,
-			keys,
-			vfs,
-			world,
-			resolver: () => {
-				resolver ??= world
-					.manifest()
-					.then((manifest) => new AssetResolver({ vfs, keys }, manifest, builtinResources(world)));
-				return resolver;
-			},
-			memoryPack: () => {
-				memoryPack ??= loadMemoryPack(config.gameData, world);
-				return memoryPack;
-			},
-			releaseMemoryPack: () => {
-				memoryPack = undefined;
-			},
-		});
+		return await fn(context);
 	} finally {
-		await vfs.close();
+		await context.vfs.close();
 	}
 };

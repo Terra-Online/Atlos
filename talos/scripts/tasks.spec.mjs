@@ -1081,6 +1081,9 @@ test('CI check builds all targets after preparing types only once and covers sta
         .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 18);
+    for (const pkg of ['3d-data-builder', '@atlos/game-client', '@atlos/world-data'])
+        for (const command of ['typecheck', 'test'])
+            assert.ok(f.calls.some(({ args }) => args.includes(pkg) && args.includes(command)), pkg + ' ' + command);
     assert.ok(f.calls.some(({ args }) =>
         args.includes('@opendfieldmap/ganglia') && args.includes('tsc'),
     ));
@@ -1119,6 +1122,8 @@ test('ci-build prepares map data once and stops before building when type checki
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
     assert.equal(typeChecks.length, 18);
+    for (const pkg of ['3d-data-builder', '@atlos/game-client', '@atlos/world-data'])
+        assert.ok(f.calls.some(({ args }) => args.includes(pkg) && args.includes('typecheck')), pkg);
     for (const config of ['tsconfig.app.json', 'tsconfig.node.json'])
         assert.ok(typeChecks.some(({ args }) => args.includes('@atlos/world-viewer') && args.includes(config)));
     for (const pkg of ['world-format', 'endfield-formats', 'endfield-install', 'endfield-cli'])

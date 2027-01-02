@@ -124,7 +124,7 @@ const findBoxes = async (
  * @throws {FormatError} if the cabin data is missing or names no scene for a cabin type
  */
 export const loadCabins = async (
-	context: Pick<Context, 'vfs' | 'resolver'>,
+	context: Pick<Context, 'vfs' | 'resolver' | 'world'>,
 	slots: readonly { id: string; slot: ExtraSceneSlot }[],
 	partition: LevelPartition | undefined,
 ): Promise<{ controls: DraftControl[]; models: StructureModel[]; rooms: CabinRoom[] }> => {
@@ -150,7 +150,7 @@ export const loadCabins = async (
 			entry.startsWith(`Data/DynamicStreaming/PC/Extra/${scene}/fb_main_`),
 		)) {
 			// oxlint-disable-next-line no-await-in-loop -- a few small files
-			const decoded = readDynamicScene(await read(VfsGroup.DynamicStreaming, name));
+			const decoded = readDynamicScene(await read(VfsGroup.DynamicStreaming, name), await context.world.modelStride());
 			for (const grid of decoded.grids) {
 				for (const [index, model] of grid.models.entries()) {
 					rowOf.set(`${grid.id}:${index}`, models.length);

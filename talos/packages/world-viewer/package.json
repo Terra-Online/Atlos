@@ -8,6 +8,7 @@
 		"./host": "./src/host.ts",
 		"./controls": "./src/scene/noclip-controls.ts",
 		"./package-source": "./src/package/package-source.ts",
+		"./server": "./vite-plugins/package-server.ts",
 		"./style.css": "./src/app.css",
 		"./offline": "./src/offline.ts"
 	},

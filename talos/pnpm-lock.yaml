@@ -373,6 +373,21 @@ importers:
         specifier: ^4.104.0
         version: 4.104.0(@cloudflare/workers-types@4.20260624.1)
 
+  packages/3d-data-builder:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      oxfmt:
+        specifier: 0.78.0
+        version: 0.78.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/endfield-cli:
     dependencies:
       '@atlos/endfield-formats':
@@ -436,6 +451,31 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/game-client:
+    dependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:../3d-data-builder
+      '@atlos/endfield-install':
+        specifier: workspace:*
+        version: link:../endfield-install
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      oxfmt:
+        specifier: 0.78.0
+        version: 0.78.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/ganglia:
     dependencies:
       '@recast-navigation/core':
@@ -457,6 +497,49 @@ importers:
       zod:
         specifier: 4.3.6
         version: 4.3.6
+
+  packages/world-data:
+    dependencies:
+      3d-data-builder:
+        specifier: workspace:*
+        version: link:../3d-data-builder
+      '@atlos/endfield-install':
+        specifier: workspace:*
+        version: link:../endfield-install
+      '@atlos/game-client':
+        specifier: workspace:*
+        version: link:../game-client
+      '@atlos/world-format':
+        specifier: workspace:*
+        version: link:../world-format
+      '@atlos/world-packer':
+        specifier: workspace:*
+        version: link:../world-packer
+      '@atlos/world-viewer':
+        specifier: workspace:*
+        version: link:../world-viewer
+      '@mary-ext/czar':
+        specifier: 0.1.2
+        version: 0.1.2
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
+      oxfmt:
+        specifier: 0.78.0
+        version: 0.78.0
+      oxlint:
+        specifier: 1.93.0
+        version: 1.93.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/world-format:
     devDependencies:
@@ -5289,6 +5372,12 @@ packages:
   nanostores@1.2.0:
     resolution: {integrity: sha512-F0wCzbsH80G7XXo0Jd9/AVQC7ouWY6idUCTnMwW5t/Rv9W8qmO6endavDwg7TNp5GbugwSukFMVZqzPSrSMndg==}
     engines: {node: ^20.0.0 || >=22.0.0}
+
+  napi-windows-process-start-time@0.1.0:
+    resolution: {integrity: sha512-zHxhzKsIFu3elch3eFw69WEUGc79DFhbc3nD/WEOzWL/pFFLZRW13EHnuO0c+0YjncE5uCaS9ICHxOBXkb6vPw==}
+    engines: {node: '>=20'}
+    cpu: [x64, arm64]
+    os: [win32]
 
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
@@ -11466,6 +11555,9 @@ snapshots:
 
   nanostores@1.2.0: {}
 
+  napi-windows-process-start-time@0.1.0:
+    optional: true
+
   natural-compare@1.4.0: {}
 
   no-case@3.0.4:
@@ -12756,6 +12848,7 @@ snapshots:
       '@types/node': 24.19.2
       esbuild: 0.28.1
       fsevents: 2.3.3
+      napi-windows-process-start-time: 0.1.0
       sass: 1.85.1
       terser: 5.44.1
 

@@ -31,6 +31,8 @@
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
     "world:pack": "node ./packages/world-packer/src/cli.ts",
+    "world:client": "node ./packages/game-client/scripts/cli.ts",
+    "world:data": "node ./packages/world-data/scripts/cli.ts",
     "ef": "node ./packages/endfield-cli/src/cli.ts",
     "bench:world": "node scripts/bench-world.mjs",
     "dev:layers": "node ./scripts/dev-layers.mjs"

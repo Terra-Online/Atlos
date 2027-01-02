@@ -12,6 +12,7 @@ import {
 	type DynamicModel,
 	type DynamicVariable,
 	type ExtraSceneSlot,
+	type ModelStride,
 	type SludgeCoreLink,
 } from '@atlos/endfield-formats/endfield/dynamic-scene';
 import {
@@ -179,7 +180,7 @@ export const loadDynamicStructures = async (
 ): Promise<DynamicStructures> => {
 	const cache = options?.cache ?? null;
 	const files = new DynamicFiles(context.vfs, scene);
-	const { grids, owners } = await files.readOwners();
+	const { grids, owners } = await files.readOwners(await context.world.modelStride());
 	const blights = claimBlights(owners, game);
 	const waterPipes = collectWaterPipes(owners);
 	const driven = await drivenViewStates(context, owners, blights, cache, options?.painting);
@@ -494,7 +495,7 @@ export class DynamicFiles {
 	 * @returns the resource grids by id and the resource owners, from the `fb_main` files in name order
 	 * @throws {FormatError} on a grid id two files share
 	 */
-	async readOwners(): Promise<{ grids: Map<number, DynamicGrid>; owners: DynamicSceneEntity[] }> {
+	async readOwners(stride: ModelStride): Promise<{ grids: Map<number, DynamicGrid>; owners: DynamicSceneEntity[] }> {
 		const names = (await this.#vfs.group(VfsGroup.DynamicStreaming)).catalog
 			.names()
 			.filter((name) => name.startsWith(`${this.#prefix}fb_main_`))
@@ -502,7 +503,7 @@ export class DynamicFiles {
 			.toArray();
 		names.sort();
 		const perFile = await mapPool(names, READ_CONCURRENCY, async (name) =>
-			readDynamicScene(await this.#read(name)),
+			readDynamicScene(await this.#read(name), stride),
 		);
 		const grids = new Map<number, DynamicGrid>();
 		const owners: DynamicSceneEntity[] = [];
