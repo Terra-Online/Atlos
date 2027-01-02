@@ -6,7 +6,9 @@
         ]
     },
     "include": [
-        "*.ts"
+        "*.ts",
+        "vite/*.ts",
+        "dev/routing/*.ts"
     ],
     "exclude": []
 }

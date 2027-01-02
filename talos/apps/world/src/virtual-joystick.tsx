@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@atlos/world-viewer/host';
 import styles from './camera-bar.module.scss';
 
 const DEAD_ZONE = 0.2;

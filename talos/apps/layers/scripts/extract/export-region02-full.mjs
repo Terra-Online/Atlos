@@ -5,10 +5,11 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { sourceRoot } from '@atlos/world-packer/paths';
 import { optionalLayersPath, requireLayersPath } from '../config/local-sources.mjs';
 
 const atlos = resolve(import.meta.dirname, '../../../../..');
-const extractor = optionalLayersPath('extractor', { fallback: join(atlos, 'talos/.cache/noclip') });
+const extractor = optionalLayersPath('extractor', { fallback: sourceRoot });
 const { values } = parseArgs({ options: { config: { type: 'string' }, out: { type: 'string' } } });
 const config = requireLayersPath('gameConfig', { cli: values.config });
 const destination = requireLayersPath('wulingSource', { cli: values.out });
@@ -30,7 +31,9 @@ for (const ctor of [Map, WeakMap]) {
     };
 }
 
-const load = path => import(pathToFileURL(join(extractor, 'packages', path)).href);
+const load = (entry, path) => resolve(extractor) === sourceRoot
+    ? import(entry)
+    : import(pathToFileURL(join(extractor, 'packages', path)).href);
 const [
     { withContext },
     { resolveObjectArg },
@@ -42,15 +45,15 @@ const [
     { asPPtr, booleanField, numberField },
     { writeDds },
 ] = await Promise.all([
-    load('extractor/src/context.ts'),
-    load('extractor/src/cli/commands/inspect/shared.ts'),
-    load('extractor/src/game/prefabs/prefab-walk.ts'),
-    load('extractor/src/game/assets/assets.ts'),
-    load('extractor/src/game/assets/asset-decode.ts'),
-    load('formats/src/unity/material.ts'),
-    load('formats/src/unity/serialized-file.ts'),
-    load('formats/src/unity/values.ts'),
-    load('formats/src/binary/dds.ts'),
+    load('@atlos/endfield-install/context', 'extractor/src/context.ts'),
+    load('@atlos/endfield-cli/commands/inspect/shared', 'extractor/src/cli/commands/inspect/shared.ts'),
+    load('@atlos/world-packer/game/prefabs/prefab-walk', 'extractor/src/game/prefabs/prefab-walk.ts'),
+    load('@atlos/endfield-install/assets/assets', 'extractor/src/game/assets/assets.ts'),
+    load('@atlos/endfield-install/assets/asset-decode', 'extractor/src/game/assets/asset-decode.ts'),
+    load('@atlos/endfield-formats/unity/material', 'formats/src/unity/material.ts'),
+    load('@atlos/endfield-formats/unity/serialized-file', 'formats/src/unity/serialized-file.ts'),
+    load('@atlos/endfield-formats/unity/values', 'formats/src/unity/values.ts'),
+    load('@atlos/endfield-formats/binary/dds', 'formats/src/binary/dds.ts'),
 ]);
 
 const asString = value => value.toString();

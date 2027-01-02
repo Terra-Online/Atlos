@@ -1,5 +1,5 @@
-import type { Viewer } from '@endfield/noclip-viewer/host';
-import { record, vector } from '@/services/noclip/types';
+import type { Viewer } from '@atlos/world-viewer/host';
+import { record, vector } from '@/services/world/types';
 import { savedPath } from './route';
 
 type Options = Viewer['options'];

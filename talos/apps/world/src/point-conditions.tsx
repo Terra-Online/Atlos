@@ -1,13 +1,13 @@
-import { conditionVisible } from '@endfield/noclip-format/conditions';
+import { conditionVisible } from '@atlos/world-format/conditions';
 import type {
     Companion,
     Point,
     PointView,
-} from '@endfield/noclip-format/oem';
+} from '@atlos/world-format/oem';
 
-import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@atlos/world-viewer/host';
 
-import { Panel, useViewerState } from '@endfield/noclip-viewer/host';
+import { Panel, useViewerState } from '@atlos/world-viewer/host';
 import { useState } from 'react';
 import { InteractionPreview } from './interaction-preview';
 

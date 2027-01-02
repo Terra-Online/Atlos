@@ -1,3 +1,4 @@
+import { extractorSource, sourceRoot } from '@atlos/world-packer/paths';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,16 +7,16 @@ import { parseArgs } from 'node:util';
 // Run with the extractor's Node version and --cpu-prof. The native profiler
 // samples both trials without counting inspector start/stop work as solver CPU.
 const { values } = parseArgs({ options: {
-    log: { type: 'string' }, extractor: { type: 'string' }, output: { type: 'string' }, run: { type: 'string' },
+    log: { type: 'string' }, extractor: { type: 'string', default: sourceRoot }, output: { type: 'string' }, run: { type: 'string' },
 } });
 if (!values.log || !values.extractor || !values.output) {
-    throw new Error('Usage: profile-world-window.mjs --log <progress.jsonl> --extractor <root> --output <directory> [--run <id>]');
+    throw new Error('Usage: profile-world-window.mjs --log <progress.jsonl> [--extractor <root>] --output <directory> [--run <id>]');
 }
 const events = (await readFile(values.log, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const queued = events.findLast(event => event.command && (!values.run || event.run === values.run));
 if (!queued || queued.command[0] !== 'player-route') throw new Error('Expected a recorded player-route command');
-const { run } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/commands/player-route.ts')));
-const { createRouteCache } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/route-cache.ts')));
+const { run } = await import(pathToFileURL(extractorSource(values.extractor, 'commands/player-route.ts')));
+const { createRouteCache } = await import(pathToFileURL(extractorSource(values.extractor, 'route-cache.ts')));
 const directory = resolve(values.output);
 await mkdir(directory, { recursive: true });
 const cache = createRouteCache();

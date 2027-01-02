@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import type { Viewer } from '@endfield/noclip-viewer/host';
-import { flightKey } from '@endfield/noclip-viewer/controls';
+import type { Viewer } from '@atlos/world-viewer/host';
+import { flightKey } from '@atlos/world-viewer/controls';
 import {
     HeadBar,
     HeadItem,

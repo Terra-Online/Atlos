@@ -1,3 +1,4 @@
+import { extractorSource, sourceRoot as packerRoot } from '@atlos/world-packer/paths';
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -65,7 +66,7 @@ export interface SceneHooks {
 }
 
 export async function openGameAdapter(extractor: string, kernelRootOverride?: string) {
-  const entry = resolve(extractor, 'packages/extractor/src/game/physical-input.ts');
+  const entry = extractorSource(extractor, 'game/physical-input.ts');
   const resolvedKernel = createRequire(entry).resolve('@opendfieldmap/ganglia/solver');
   const kernelRoot = resolve(dirname(resolvedKernel), '../..');
   const sourceRoot = kernelRootOverride ?? fileURLToPath(new URL('../../../', import.meta.url));
@@ -83,10 +84,13 @@ export async function openGameAdapter(extractor: string, kernelRootOverride?: st
       'Game adapter resolves a different Ganglia source; check its workspace dependency before benchmarking',
     );
   const { preparePhysicalRoute } = (await import(
-    pathToFileURL(resolve(extractor, 'packages/extractor/src/game/physical-input.ts')).href
+    pathToFileURL(entry).href
   )) as GameAdapter;
   const adapterHash = createHash('sha256');
-  for (const directory of ['packages/extractor/src', 'packages/formats/src']) {
+  const directories = resolve(extractor) === packerRoot
+    ? ['src', '../endfield-formats/src']
+    : ['packages/extractor/src', 'packages/formats/src'];
+  for (const directory of directories) {
     for (const name of (await readdir(resolve(extractor, directory), { recursive: true })).sort()) {
       if (name.endsWith('.ts'))
         adapterHash

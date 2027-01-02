@@ -1,0 +1,44 @@
+{
+	"name": "@atlos/world-packer",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Packs and audits World scenes from a local Endfield install",
+	"bin": {
+		"world-pack": "./src/cli.ts"
+	},
+	"type": "module",
+	"exports": {
+		"./paths": "./paths.ts",
+		"./pipeline/*": "./src/pipeline/*.ts",
+		"./prepare-colours.ts": "./src/prepare-colours.ts",
+		"./prepare-probes.ts": "./src/prepare-probes.ts",
+		"./game/*": "./src/game/*.ts",
+		"./commands/*": "./src/commands/*.ts",
+		"./route-cache": "./src/route-cache.ts",
+		"./write-route": "./src/write-route.ts",
+		"./route-worker": "./src/route-worker.ts"
+	},
+	"dependencies": {
+		"@atlos/endfield-cli": "workspace:*",
+		"@atlos/endfield-formats": "workspace:*",
+		"@atlos/endfield-install": "workspace:*",
+		"@atlos/world-format": "workspace:*",
+		"@atlos/world-viewer": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0",
+		"@mary-ext/czar": "^0.1.2",
+		"@mary-ext/ds-queue": "^0.1.0",
+		"@optique/core": "^1.4.0",
+		"@optique/run": "^1.4.0",
+		"@opendfieldmap/ganglia": "workspace:*",
+		"dds-ktx-parser": "^2.0.0",
+		"meshoptimizer": "1.3.0"
+	},
+	"scripts": {
+		"type-check": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"@webgpu/types": "0.1.74",
+		"typescript": "7.0.2"
+	}
+}

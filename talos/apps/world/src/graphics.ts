@@ -1,4 +1,4 @@
-import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@atlos/world-viewer/host';
 import type { Lang } from '@/lib/i18n/lang';
 
 export type Labels =

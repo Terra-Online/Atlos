@@ -1,0 +1,14 @@
+{
+	"name": "@atlos/world-format",
+	"version": "0.0.0",
+	"private": true,
+	"description": "World scene and delivery formats shared by the packer and viewer",
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"typescript": "7.0.2"
+	}
+}

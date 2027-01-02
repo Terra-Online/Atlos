@@ -38,16 +38,18 @@ The same policy applies to every query and batch lane. A result can contain a
 complete route or a partial approach. If the search reaches its budget, further
 search may find a route or improve the returned route.
 
-See [package exports](package.json) for supported entry points. Atlos consumes this
-editable workspace package; generated noclip source is maintained through Atlos's
-integration patches.
+See [package exports](package.json) for supported entry points. The
+[World route adapters](../../apps/world/dev/routing) consume this workspace
+package. The [World packer](../world-packer/src/game/physical-input.ts)
+owns the physical extractor used by World and the benchmark tools.
 
 ## Development
 
-Install from the Talos workspace with its pinned package manager.
+From `talos/`, install with the pinned package manager and run the solver checks.
 
 ```bash
-pnpm check
+pnpm install --frozen-lockfile
+pnpm --filter @opendfieldmap/ganglia check
 ```
 
 For benchmark commands, input bindings and acceptance gates, read

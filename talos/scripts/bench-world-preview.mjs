@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { brotliDecompressSync } from 'node:zlib';
 import { createNetworkTrace } from './lib/network-trace.mjs';
 import { encodePointIdToken } from '../src/services/routing/pointToken.ts';
-import { regionCatalog } from '../src/services/noclip/regionDelivery.ts';
+import { regionCatalog } from '@atlos/world-format/region-delivery';
 
 // The production viewer has no development workload API. Drive the same
 // point URL, HUD and keyboard controls a player uses, without route requests.

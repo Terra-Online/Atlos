@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Matrix4 } from 'three';
-import { withContext } from '../../../../.cache/noclip/packages/extractor/src/context.ts';
-import { readColliderGeometry } from '../../../../.cache/noclip/packages/extractor/src/game/collision-inputs.ts';
-import { loadDynamicStructures } from '../../../../.cache/noclip/packages/extractor/src/game/dynamic/dynamic-structures.ts';
-import { PRUNE, walkPrefab } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-walk.ts';
-import { bindingKey, clipPaths, posedLocal } from '../../../../.cache/noclip/packages/extractor/src/game/prefabs/pose-paths.ts';
-import { GameState } from '../../../../.cache/noclip/packages/extractor/src/game/state/game-state.ts';
-import { loadMapVariables } from '../../../../.cache/noclip/packages/extractor/src/game/state/scene-conditions.ts';
-import { PackedPackage } from '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts';
-import { UnityClass } from '../../../../.cache/noclip/packages/formats/src/unity/serialized-file.ts';
-import { multiplyMatrices, transformPoint, trsMatrix, unityEulerQuaternion } from '../../../../.cache/noclip/packages/formats/src/unity/transform.ts';
-import { arrayField, objectField, pptrField } from '../../../../.cache/noclip/packages/formats/src/unity/values.ts';
+import { withContext } from '@atlos/endfield-install/context';
+import { readColliderGeometry } from '@atlos/world-packer/game/collision-inputs';
+import { loadDynamicStructures } from '@atlos/world-packer/game/dynamic/dynamic-structures';
+import { PRUNE, walkPrefab } from '@atlos/world-packer/game/prefabs/prefab-walk';
+import { bindingKey, clipPaths, posedLocal } from '@atlos/world-packer/game/prefabs/pose-paths';
+import { GameState } from '@atlos/world-packer/game/state/game-state';
+import { loadMapVariables } from '@atlos/world-packer/game/state/scene-conditions';
+import { PackedPackage } from '@atlos/world-packer/pipeline/read-package';
+import { UnityClass } from '@atlos/endfield-formats/unity/serialized-file';
+import { multiplyMatrices, transformPoint, trsMatrix, unityEulerQuaternion } from '@atlos/endfield-formats/unity/transform';
+import { arrayField, objectField, pptrField } from '@atlos/endfield-formats/unity/values';
 import { paintingSidecar } from '../region/ink-surfaces.mjs';
 import { requireLayersPath } from '../config/local-sources.mjs';
 import { vertexKey } from '../region/terrain-shards.mjs';
@@ -28,7 +28,7 @@ const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
 const sourceData = requireLayersPath('sourceData', { cli: positional[2] });
 const traversalFile = positional[3] ? resolve(positional[3]) : join(requireLayersPath('exports'), 'map02-traversal-devices.json');
 
-// The noclip readers use the cache insertion API available in Node 26.
+// The Endfield readers use the cache insertion API available in Node 26.
 for (const Collection of [Map, WeakMap]) {
     Collection.prototype.getOrInsertComputed ??= function (key, create) {
         if (!this.has(key)) this.set(key, create(key));

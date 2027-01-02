@@ -28,7 +28,7 @@ const { values } = parseArgs({
     'scene-data-root': { type: 'string' },
     'prepare-config': { type: 'string' },
     'device-exports': { type: 'string' },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: resolve(root, '../world-packer') },
     kernel: { type: 'string', default: root },
     'kernel-revision': { type: 'string' },
     config: { type: 'string' },

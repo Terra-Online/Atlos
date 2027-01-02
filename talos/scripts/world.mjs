@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
-import { prepare } from './noclip.mjs';
+import { assertWorldBuild, rendererIdentity } from './world-source.mjs';
 import { documentHints, openingRanges, verifyEditions } from './world-cdn.mjs';
 import { syncFonts } from './fonts/catalog.mjs';
 
@@ -16,7 +16,7 @@ const command = process.argv[2];
 if (!['build', 'deploy'].includes(command)) throw new Error('Use world.mjs build|deploy');
 const output = path.join(ROOT, 'dist/world');
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
-const { identity: pin, upstream } = await prepare();
+const renderer = await rendererIdentity();
 const runner = createRunner();
 // Pages uploads the entire output directory. Keep build provenance outside it.
 const receipt = path.join(ROOT, 'dist/.world-build.json');
@@ -28,7 +28,7 @@ const verify = (url) => verifyEditions(url, primary, additional);
 // Ship their notices with the build, outside the startup request path.
 async function compatibilityNotices() {
     const app = createRequire(path.join(ROOT, 'apps/world/package.json'));
-    const viewer = createRequire(app.resolve('@endfield/noclip-viewer/host'));
+    const viewer = createRequire(app.resolve('@atlos/world-viewer/host'));
     const read = (entry, file) => {
         const manifest = findPackageJSON(pathToFileURL(entry));
         if (!manifest) throw new Error('Missing package for ' + entry);
@@ -85,7 +85,9 @@ if (command === 'build') {
     }
     for (const [name, bytes] of openings)
         await fs.writeFile(path.join(output, name), bytes, { flag: 'wx' });
-    await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
+    if (renderer !== await rendererIdentity())
+        throw new Error('World renderer inputs changed during the build, rebuild before deploying');
+    await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
 } else {
     // A release checkout can be detached. Wrangler would infer "HEAD" as a preview branch.
     const { values: { branch } } = parseArgs({
@@ -97,10 +99,7 @@ if (command === 'build') {
     if (typeof saved.catalog !== 'string' || new URL(saved.catalog).protocol !== 'https:')
         throw new Error('Local data artifacts cannot be deployed; build with the production HTTPS catalog');
     const { delivery } = await verify(saved.catalog);
-    if (JSON.stringify(saved.delivery) !== JSON.stringify(delivery))
-        throw new Error('World CDN receipt changed; rebuild the frontend');
-    if (saved.app !== 'world' || saved.renderer !== pin || JSON.stringify(saved.files) !== JSON.stringify(files))
-        throw new Error('World artifact changed or renderer pin differs; rebuild before deploying');
+    assertWorldBuild(saved, renderer, files, delivery);
     const args = ['exec', 'wrangler', 'pages', 'deploy', output, '--project-name', 'oem-world'];
     if (branch) args.push('--branch', branch);
     await runner.run('pnpm', args, {}, path.join(ROOT, 'apps/world'));

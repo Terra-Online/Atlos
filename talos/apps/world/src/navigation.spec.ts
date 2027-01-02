@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type {
     Navigation,
     Route,
-} from '@endfield/noclip-format/navigation';
+} from '@atlos/world-format/navigation';
 import {
     Crossing,
     destinationAt,

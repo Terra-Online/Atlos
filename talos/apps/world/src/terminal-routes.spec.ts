@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { test, expect } from 'vitest';
-import { matchingTerminals, type Catalog } from '../terminal-routes';
+import { matchingTerminals, type Catalog } from '../dev/routing/terminal-routes';
 import type { Route } from '@opendfieldmap/ganglia';
 type Complete = Extract<Route, { status: 'complete' }>;
 const source = { buildGuid: 'b', contentHash: 'h' },

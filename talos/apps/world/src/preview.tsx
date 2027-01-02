@@ -4,22 +4,22 @@ import { useLayerStore } from '@/store/layer';
 import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
 import { getCurrentLocale } from '@/locale';
 import { setWorldLocale } from './locale';
-import type { Navigation } from '@endfield/noclip-format/navigation';
+import type { Navigation } from '@atlos/world-format/navigation';
 import {
     Crossing,
     destinationAt,
     destinationKey,
     rebasePosition,
 } from './navigation';
-import { pointPath, worldRoot } from '@/services/noclip/route';
+import { pointPath, worldRoot } from '@/services/world/route';
 import { areaPath, savedPath } from './route';
 import {
     type Catalog,
     type Companion,
     type Point,
     type PointView,
-} from '@endfield/noclip-format/oem';
-import { openTraversalPicks } from '@endfield/noclip-format/story';
+} from '@atlos/world-format/oem';
+import { openTraversalPicks } from '@atlos/world-format/story';
 
 import {
     lazy,
@@ -31,7 +31,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { GraphicsAttempt, GraphicsInfo, Viewer } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo, Viewer } from '@atlos/world-viewer/host';
 import { Failure } from './failure';
 
 import type { Sample } from './minimap';

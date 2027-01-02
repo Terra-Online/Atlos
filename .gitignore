@@ -53,11 +53,15 @@ talos/src/locale/data/ui/*.fixed.json
 talos/src/locale/data/ui/reports
 talos/src/data/marker/stats.json
 talos/scripts/logs/
+talos/scripts/__pycache__/
 talos/src/data/marker/diff.generated.json
 talos/.pages-dist/
 talos/.release-work/
 talos/release-artifacts/
 talos/.cache/
+talos/endfield.local.json
+talos/packages/*/out/
+talos/out/
 talos/locale/data
 talos/rum
 

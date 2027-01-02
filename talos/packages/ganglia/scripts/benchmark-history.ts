@@ -36,7 +36,7 @@ if (values.help) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const output = resolve(values.output);
   const dataRoot = resolve(values['data-root'] ?? resolve(root, '../../../.local/data'));
-  const extractor = resolve(values.extractor ?? resolve(root, '../../.cache/noclip'));
+  const extractor = resolve(values.extractor ?? resolve(root, '../world-packer'));
   mkdirSync(dirname(output), { recursive: true });
   const journal = output + '.events.jsonl';
   writeFileSync(journal, '', { flag: 'wx' });

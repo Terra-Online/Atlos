@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { ESLint } from 'eslint';
 import stylelint from 'stylelint';
+import { dataPackages, worldPackages } from './checks.mjs';
 import { projectFiles } from './project-files.mjs';
 import { ROOT } from './task-runner.mjs';
 
@@ -42,7 +43,12 @@ if (css?.report) console.log(css.report);
 console.log(
     `[stylelint] ${styles.length} files; ${css?.errored ? 'failed' : 'passed'}`,
 );
-execFileSync('pnpm', ['--filter', '@opendfieldmap/ganglia', 'lint'], {
+for (const pkg of ['@opendfieldmap/ganglia', ...dataPackages])
+    execFileSync('pnpm', ['--filter', pkg, 'lint'], {
+        cwd: ROOT,
+        stdio: 'inherit',
+    });
+execFileSync('pnpm', ['exec', 'oxlint', '--quiet', ...worldPackages], {
     cwd: ROOT,
     stdio: 'inherit',
 });

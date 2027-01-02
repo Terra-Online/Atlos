@@ -30,10 +30,6 @@
       "unavailable": "Dịch vụ phản hồi hiện không khả dụng. Vui lòng thử lại sau.",
       "failed": "Không gửi được phản hồi. Vui lòng kiểm tra kết nối và thử lại."
     },
-    "guard": {
-      "message": "Đã tạm dừng tự động mở chế độ 3D để giảm nguy cơ treo GPU. Nếu thiết bị này từng bị treo, hãy đóng thẻ này.",
-      "start": "Khởi động ở chế độ tải thấp (30 FPS)"
-    },
     "graphics": {
       "minimap": "Hiển thị bản đồ nhỏ",
       "title": "Cài đặt đồ họa",

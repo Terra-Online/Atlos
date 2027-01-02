@@ -1,0 +1,24 @@
+{
+	"name": "@atlos/endfield-cli",
+	"version": "0.0.0",
+	"private": true,
+	"description": "datamining CLI for querying a local Endfield install",
+	"bin": {
+		"ef": "./src/cli.ts"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./src/*.ts"
+	},
+	"dependencies": {
+		"@atlos/endfield-formats": "workspace:*",
+		"@atlos/endfield-install": "workspace:*",
+		"@mary-ext/array-fns": "^0.1.0",
+		"@optique/core": "^1.4.0",
+		"@optique/run": "^1.4.0"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"typescript": "7.0.2"
+	}
+}

@@ -1,7 +1,8 @@
 # Ganglia development
 
-Algorithm changes belong in this package. Maintain noclip adapters and renderer
-extensions through `talos/integrations/noclip` patches; `.cache/noclip` is generated.
+Algorithm changes belong in this package. Maintain the development route
+adapters in `talos/apps/world/dev/routing`, physical extraction in
+`talos/packages/world-packer` and renderer extensions in `talos/packages/world-viewer`.
 
 Target `feat/ganglia` with one independently reviewable strategy or fix per PR.
 For a stack of dependent PRs, target the preceding branch after the first PR.
@@ -56,7 +57,7 @@ package with the TypeScript adapter:
 GANGLIA_BENCHMARK_QUERY_CUTOFF_MS=60000 \
   pnpm --silent benchmark:mechanisms --adapter ganglia-v1-ts \
   --data-root /absolute/path/to/mechanism-inputs \
-  --extractor /absolute/path/to/talos/.cache/noclip \
+  --extractor /absolute/path/to/talos/packages/world-packer \
   --scenario-workers 1 --output /absolute/path/to/new-report.json
 ```
 

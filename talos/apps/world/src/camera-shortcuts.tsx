@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { flightKey } from '@endfield/noclip-viewer/controls';
+import { flightKey } from '@atlos/world-viewer/controls';
 import { Shortcut, type KeyChip } from '@/component/shortcut';
 import styles from './camera-bar.module.scss';
 

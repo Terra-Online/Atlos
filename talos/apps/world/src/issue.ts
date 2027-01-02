@@ -1,4 +1,4 @@
-import type { GraphicsAttempt, GraphicsInfo } from '@endfield/noclip-viewer/host';
+import type { GraphicsAttempt, GraphicsInfo } from '@atlos/world-viewer/host';
 import type { Submission } from '@/services/feedback';
 import { UGCClientError } from '@/services/ugc/error';
 
@@ -52,11 +52,19 @@ function reportBody(reason: string, graphics?: GraphicsInfo, attempts: readonly 
         graphics?.failure, field(reason.split(/\r?\n/, 1)[0], 88),
     ].filter(Boolean).join(' / ')).join(' → ');
     const note = clean(notes).trim().slice(0, MAX_ISSUE_NOTES);
+    const terminal = graphics?.workload;
+    const fence = graphics?.fenceWaitMs !== undefined && [
+        'WebGL2 fence pending at ' + graphics.fenceWaitMs + ' ms',
+        earlyWorkload && terminal && terminal.output.join('×'),
+        earlyWorkload && terminal && 'resident=' + toMiB(terminal.residentBytes) + ' MiB',
+        earlyWorkload && terminal && 'budget=' + terminal.budgetMiB + ' MiB',
+    ].filter(Boolean).join(', ');
     const context = [
         trace && 'Earlier attempts: ' + trace.slice(0, 250),
         validation && 'Layout validation: ' + field(validation, 220),
         vertexLimit !== undefined && validation && 'Vertex storage limit: ' + vertexLimit,
         sample && (earlyWorkload ? 'Before recovery: ' : 'At failure: ') + field(sample, 180),
+        fence && field(fence, 110),
         note && 'User notes: ' + note,
     ].filter(Boolean).join('\n');
     const primary = clean(reason).trim() || 'World startup failed';

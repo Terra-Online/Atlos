@@ -1,5 +1,5 @@
-import { WebGLContextUnavailable, type OpenFallback } from '@endfield/noclip-viewer/host';
-import { programs } from '@endfield/noclip-viewer/shader-programs';
+import { WebGLContextUnavailable, type OpenFallback } from '@atlos/world-viewer/host';
+import { programs } from '@atlos/world-viewer/shader-programs';
 import { dryLighting, waterLighting } from './lighting.ts';
 import { foldIrradiance } from './irradiance.ts';
 import { init } from 'naga-wasm';
@@ -154,6 +154,7 @@ class Device {
         writeTexture: (dst: Copy, data: Bytes, layout: GPUTexelCopyBufferLayout, size: GPUExtent3D) =>
             this.images.write(dst, data, layout, size),
         onSubmittedWorkDone: () => this.timeline.completed(),
+        pollSubmittedWork: (work: Promise<void>) => this.timeline.poll(work),
         submit: () => {
             if (!this.#present || !this.#output) return;
             const gl = this.gl;

@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { isWindowsChrome } from '@/platform/platform';
-import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
-import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/pipeline-cache';
-import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
-import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
-import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
-import { splitInstances } from '../../../.cache/noclip/apps/noclip/viewer/src/render/core/limits';
+import { createGfxDevice } from '../../../packages/world-viewer/src/gfx/device';
+import { PipelineCache } from '../../../packages/world-viewer/src/gfx/pipeline-cache';
+import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../packages/world-viewer/src/gfx/preferred-adapter';
+import { guardedAdapter, limitOptions, outputSize } from '../../../packages/world-viewer/src/gfx/workload';
+import { DEFAULT_OPTIONS } from '../../../packages/world-viewer/src/viewer/options';
+import { splitInstances } from '../../../packages/world-viewer/src/render/core/limits';
+import { FrameQueue } from '../../../packages/world-viewer/src/viewer/frame-queue';
+import { Timeline } from './webgl/readback';
+import type { Programs } from './webgl/program';
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -282,10 +285,94 @@ it.each([
     }
 });
 
+it.each([false, true])('only widens the queue for confirmed 100 ms batches (batched=%s)', async batched => {
+    vi.useFakeTimers();
+    const frames = new FrameQueue();
+    const pending: PromiseWithResolvers<undefined>[] = [];
+    const draw = () => {
+        const work = Promise.withResolvers<undefined>();
+        pending.push(work);
+        frames.submitted({ onSubmittedWorkDone: () => work.promise });
+    };
+    const refresh = (count: number) => {
+        for (let i = 0; i < count; i++) {
+            vi.advanceTimersByTime(10);
+            frames.request(draw);
+        }
+    };
+    const complete = async () => {
+        const work = pending.shift()!;
+        work.resolve(undefined);
+        await work.promise;
+    };
+    draw();
+    vi.advanceTimersByTime(150);
+    await complete();
+    draw();
+    for (let batch = 0; batch < 10; batch++) {
+        refresh(10);
+        const count = pending.length;
+        if (batch < 2) expect(count).toBe(1);
+        expect(count).toBeLessThanOrEqual(6);
+        await complete();
+        if (batched) {
+            // A new draw can delay the second callback in a busy scene.
+            if (count > 1) vi.advanceTimersByTime(15);
+            for (let i = 1; i < count; i++) await complete();
+        } else expect(pending.length).toBeLessThanOrEqual(2);
+    }
+    refresh(20);
+    if (!batched) {
+        expect(pending.length).toBeLessThanOrEqual(2);
+        return;
+    }
+    expect(pending).toHaveLength(6);
+    await complete();
+    refresh(10);
+    await complete();
+    expect(pending).toHaveLength(4);
+    while (pending.length > 1) await complete();
+    expect(frames.full).toBe(true);
+    frames.cancel();
+    await complete();
+    refresh(3);
+    expect(pending).toHaveLength(2);
+});
+
+it.each(['signaled', 'pending', 'lost'])('checks the guarded WebGL2 fence at the deadline (%s)', async state => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', { hidden: false });
+    const gl = {
+        SYNC_GPU_COMMANDS_COMPLETE: 0x9117, TIMEOUT_EXPIRED: 0x911b, WAIT_FAILED: 0x911d,
+        fenceSync: vi.fn(() => ({})), clientWaitSync: vi.fn(() => 0x911b),
+        flush: vi.fn(), deleteSync: vi.fn(), isContextLost: () => state === 'lost',
+    };
+    const timeline = new Timeline({ gl } as unknown as Programs);
+    const render = vi.fn(), stall = vi.fn(), fail = vi.fn();
+    const frames = new FrameQueue(stall, true, fail);
+    const work = timeline.completed();
+    frames.submitted({ onSubmittedWorkDone: () => work, pollSubmittedWork: promise => timeline.poll(promise) });
+    frames.request(render);
+    await Promise.resolve();
+    // The watchdog runs before the polling timer due on the same tick.
+    vi.advanceTimersByTime(1249);
+    expect(stall).not.toHaveBeenCalled();
+    if (state !== 'pending') gl.clientWaitSync.mockReturnValue(state === 'lost' ? gl.WAIT_FAILED : 0x911a);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(render).toHaveBeenCalledTimes(state === 'signaled' ? 1 : 0);
+    expect(stall).toHaveBeenCalledTimes(state === 'pending' ? 1 : 0);
+    expect(frames.fenceWaitMs).toBe(state === 'pending' ? 1250 : undefined);
+    expect(fail).toHaveBeenCalledTimes(state === 'lost' ? 1 : 0);
+    if (state === 'lost') expect(fail).toHaveBeenCalledWith('WebGL2 context lost.');
+    timeline.stop();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(gl.deleteSync).toHaveBeenCalledTimes(1);
+    expect(timeline.poll(work)).toBeUndefined();
+});
+
 it('stops without another animation callback and ignores hidden time and late completions', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('document', { hidden: false });
-    const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
     const stalled = vi.fn();
     const frames = new FrameQueue(stalled, true);
     const render = vi.fn();
@@ -317,7 +404,6 @@ it('does not retry or hide a device allocation failure', async () => {
 });
 
 it('limits outstanding GPU frames and releases capacity after completion or loss', async () => {
-    const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
     const lost = vi.fn();
     const frames = new FrameQueue(undefined, false, lost);
     let complete!: () => void, fail!: (reason: Error) => void;

@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react';
-import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
+import { useViewerState, type Viewer } from '@atlos/world-viewer/host';
 import { useLocale } from '@/locale';
 import { useDevice } from '@/platform/device';
 import { useWorld } from './locale';

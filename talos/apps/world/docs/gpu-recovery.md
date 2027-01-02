@@ -12,6 +12,8 @@ World can start reduced WebGL2 on a fresh canvas after D3D12 device removal, a W
 
 Each recovery uses a fresh canvas and the last requested point or area. Lower load caps output and residency and enables the 1,250 ms queue watchdog. Cancellation, hangs, explicit driver resets and timeouts stop automatic recovery. WebGL2 capability failures such as missing render-target support end with compatibility guidance.
 
+At the deadline, reduced WebGL2 checks the outstanding frame's fence once with zero wait. A signaled fence completes the existing submission even if its polling timer ran late. A failed fence still reports queue or context loss. A pending fence stops rendering, and the optional issue report records the wait time and the reduced workload alongside the earlier attempt.
+
 ## Interpreting failures
 
 - **Insecure or missing API.** Use HTTPS. The browser, OS, driver or managed configuration can restrict access to either graphics API. WebGL 1 cannot run World.
@@ -29,6 +31,8 @@ The mesh layout splits instance buffers when the granted vertex-stage storage li
 
 - The renderer chooses the G-buffer layout using the device's color attachment budget. Depth pyramid and ambient occlusion passes load 32-bit float textures without requiring `float32-filterable`.
 - With `texture-compression-bc`, the original blocks upload directly. Otherwise the worker loads a decoder on demand for the shipped BC1–BC5 and BC7 UNORM formats, including sRGB where applicable. Expanded pixels cost more memory and decode time. Signed BC and BC6H are outside this fallback.
+- Required AVIF textures use native bitmap decoding and canvas readback when available. A worker that cannot decode an image tries the bundled software decoder on the same bytes and checks dimensions before switching. Optional texture replacements still require native support.
+- A WebGL2 link failure on a live context can disable the affected lens flare variant. Required programs, context loss, memory exhaustion and driver interruptions retain their normal failure handling.
 - Without `indirect-first-instance`, including on WebGL2, the renderer lists instances on the CPU. Texture compression support is negotiated separately from the graphics API.
 - WebGL2 needs `EXT_color_buffer_float`, 4096-pixel 2D textures and a 3D texture limit of at least 256. On devices with fewer than six color attachments the main pass packs emission, velocity and feedback into a single integer target. If the 3D texture limit is below 390, the renderer lays the three irradiance levels out along the other axis and interpolates between array slices.
 - The entry checks the JavaScript APIs used by the viewer. Missing stream iteration, collection, iterator, promise or binary16 methods load a compatibility chunk before the renderer starts. Both the main thread and decoder use little-endian DataView half floats. Each realm loads missing methods independently.
@@ -36,7 +40,9 @@ The mesh layout splits instance buffers when the granted vertex-stage storage li
 
 ## Workload and diagnostics
 
-The standard frame queue starts with two outstanding submissions. It drains to one after a stall and may borrow a third slot after sustained timely completions. Pipeline compilation shares a limit of twelve jobs, or three during device recovery. Network reads, worker decoding and GPU upload use separate budgets. The 1,536 MiB residency target excludes render targets, browser allocations and driver memory. Output size is constrained by the device. With temporal antialiasing, the moving image may be reconstructed at the output size from a smaller raster.
+The standard frame queue starts with two outstanding submissions. It drains to one after a stall and may borrow a third slot after sustained timely completions. Some WebGPU implementations deliver completion notifications every 100 ms. When refreshes are blocked for three such cycles, the queue tries two submissions. If delayed notifications arrive together, it can gradually overlap up to six submissions. A stall, loss of throughput or page suspension clears that allowance. Reduced mode retains its single submission limit.
+
+Pipeline compilation shares a limit of twelve jobs, or three during device recovery. Network reads, worker decoding and GPU upload use separate budgets. The 1,536 MiB residency target excludes render targets, browser allocations and driver memory. Output size is constrained by the device. With temporal antialiasing, the moving image may be reconstructed at the output size from a smaller raster.
 
 A successful upload or a clean validation scope does not establish GPU stability. After a system-level timeout, use offline data replay or an isolated test host. Avoid automatic retries or screenshot loops on the affected machine.
 

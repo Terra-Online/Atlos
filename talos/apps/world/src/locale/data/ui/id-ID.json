@@ -30,10 +30,6 @@
       "unavailable": "Layanan masukan tidak tersedia. Coba lagi nanti.",
       "failed": "Masukan gagal dikirim. Periksa koneksi lalu coba lagi."
     },
-    "guard": {
-      "message": "Tampilan 3D tidak dimulai otomatis untuk mengurangi risiko GPU macet. Jika perangkat ini pernah macet, tutup tab ini.",
-      "start": "Mulai dalam mode beban rendah (30 FPS)"
-    },
     "graphics": {
       "minimap": "Tampilkan peta mini",
       "title": "Pengaturan grafis",

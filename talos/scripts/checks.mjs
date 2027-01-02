@@ -1,6 +1,18 @@
 import { finishTasks } from './task-runner.mjs';
 import { prepareDerivedData } from './lib/prepared-data.mjs';
 
+// The two formats packages have separate browser and Node test projects.
+const worldProjects = {
+    'world-packer': ['tsconfig.json'],
+    'world-viewer': ['tsconfig.app.json', 'tsconfig.node.json'],
+    'world-format': ['tsconfig.lib.json', 'tsconfig.test.json'],
+    'endfield-formats': ['tsconfig.lib.json', 'tsconfig.test.json'],
+    'endfield-install': ['tsconfig.json'],
+    'endfield-cli': ['tsconfig.json'],
+};
+export const worldPackages = Object.keys(worldProjects).map((name) => 'packages/' + name);
+export const dataPackages = ['3d-data-builder', '@atlos/game-client', '@atlos/world-data'];
+
 const scripts = {
     overrides: 'validate-marker-overrides.mjs',
     intel: 'validate-intel-data.mjs',
@@ -61,7 +73,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         'user-hub': 'apps/user-hub',
         layers: 'apps/layers',
         world: 'apps/world',
-        extractor: '.cache/noclip/apps/noclip/packer',
+        extractor: 'packages/world-packer',
         ganglia: 'packages/ganglia',
         search: 'oem-search',
         relink: 'oem-relink',
@@ -71,9 +83,16 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
     // Typed lint also uses these projects; keep memory use bounded on CI.
     for (const [name, project] of Object.entries(projects)) {
         if (app !== 'all' && app !== name) continue;
+        if (name === 'extractor') {
+            for (const [pkg, configs] of Object.entries(worldProjects))
+                for (const config of configs)
+                    await runner.run('pnpm', ['--filter', '@atlos/' + pkg, 'exec', 'tsc', '--noEmit', '--project', config]);
+            for (const pkg of dataPackages)
+                await runner.run('pnpm', ['--filter', pkg, 'typecheck']);
+            continue;
+        }
         const packageName = name === 'world'
             ? '@atlos/world'
-            : name === 'extractor' ? '@endfield/noclip-packer'
             : name === 'ganglia' ? '@opendfieldmap/ganglia' : null;
         await runner.run('pnpm', [
             ...(packageName ? ['--filter', packageName] : []),
@@ -93,7 +112,7 @@ export const test = async (runner, app = 'all') => {
     )
         throw new Error(`Unknown test app: ${app}`);
     if (app === 'all' || app === 'scripts')
-        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
+        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/world-source.test.mjs', './scripts/world-cdn.test.mjs']);
     if (app === 'all' || app === 'main' || app === 'relink') {
         await runner.run('pnpm', [
             'exec',
@@ -110,7 +129,11 @@ export const test = async (runner, app = 'all') => {
         await runner.run('pnpm', ['--filter', '@opendfieldmap/ganglia', 'test']);
     if (app === 'all' || app === 'world') {
         await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
-        await runner.run('node', ['--test', 'apps/world/dev-route-server.test.mjs', 'apps/world/route-worker.test.mjs', 'apps/world/bench/network.test.mjs']);
+        await runner.run('node', ['--test', '--test-concurrency=4', ...worldPackages.map((pkg) => pkg + '/**/*.test.ts')]);
+        for (const pkg of dataPackages)
+            await runner.run('pnpm', ['--filter', pkg, 'test']);
+        await runner.run('node', ['--test', 'apps/world/dev/routing/dev-route-server.test.mjs', 'apps/world/dev/routing/route-worker.test.mjs',
+            'apps/world/dev/routing/moving-coin.test.mjs', 'apps/world/bench/network.test.mjs']);
     }
     if (app === 'all' || app === 'layers')
         await runner.run('pnpm', ['--filter', '@atlos/layers', 'test']);

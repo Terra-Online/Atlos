@@ -1,3 +1,4 @@
+import { extractorSource } from '@atlos/world-packer/paths';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -124,10 +125,7 @@ process.once('message', async (message: WorkerRequest) => {
   };
   const initialize = async () => {
     checkSetup(item);
-    const adapterEntry = resolve(
-      binding.extractor,
-      'packages/extractor/src/game/physical-input.ts',
-    );
+    const adapterEntry = extractorSource(binding.extractor, 'game/physical-input.ts');
     const adapterKernel = resolve(
       dirname(createRequire(adapterEntry).resolve('@opendfieldmap/ganglia/solver')),
       '../..',
@@ -181,8 +179,7 @@ process.once('message', async (message: WorkerRequest) => {
           })
         : undefined;
       const adapter = (await import(
-        pathToFileURL(resolve(binding.extractor, 'packages/extractor/src/game/physical-input.ts'))
-          .href
+        pathToFileURL(adapterEntry).href
       )) as GameAdapter;
       const normalized = await adapter.preparePhysicalRoute(
         files,

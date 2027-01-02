@@ -30,10 +30,6 @@
       "unavailable": "Feedback service unavailable. Please try again later.",
       "failed": "Couldn’t send feedback. Check your connection and try again."
     },
-    "guard": {
-      "message": "Automatic 3D startup is paused to reduce the risk of a GPU freeze. If this device has frozen before, close this tab.",
-      "start": "Start in low-load mode (30 FPS)"
-    },
     "graphics": {
       "minimap": "Show minimap",
       "title": "Graphics Settings",

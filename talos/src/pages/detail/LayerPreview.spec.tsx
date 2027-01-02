@@ -1,18 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
-import { loadCatalog } from '@/services/noclip/client';
-import { openPreview } from '@/services/noclip/preview';
-import NoclipPreview from './NoclipPreview';
+import { loadCatalog } from '@/services/world/client';
+import { openPreview } from '@/services/world/preview';
+import WorldPreview from './WorldPreview';
 import { deferred } from '../../../test-support/pages';
 import LayerPreview from './LayerPreview';
 
 vi.mock('@/locale', () => ({ useTranslateUI: () => (key: string) => key, useLocale: () => 'en-US' }));
-vi.mock('@/services/noclip/preview', () => ({ openPreview: vi.fn(() => true) }));
+vi.mock('@/services/world/preview', () => ({ openPreview: vi.fn(() => true) }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('../../../apps/layers/src/model/region', () => ({ findLayerPointLevel: vi.fn() }));
-vi.mock('@/services/noclip/client', async (original) => ({
-    ...await original<typeof import('@/services/noclip/client')>(),
+vi.mock('@/services/world/client', async (original) => ({
+    ...await original<typeof import('@/services/world/client')>(),
     loadCatalog: vi.fn(),
 }));
 
@@ -40,7 +40,7 @@ it.each([
     });
     // This legacy value only meant that the prompt had been displayed.
     if (type === 'cellular') sessionStorage.setItem('oem-world-notice', '1');
-    const ui = render(<NoclipPreview pointId="2100420192" regionKey="Valley_4" />);
+    const ui = render(<WorldPreview pointId="2100420192" regionKey="Valley_4" />);
     const click = async () => fireEvent.click(await screen.findByRole('link', { name: 'detail.noclip.open' }));
     await click();
     const dialog = screen.getByRole('dialog');
@@ -60,7 +60,7 @@ it.each([
     expect(openPreview).toHaveBeenCalledExactlyOnceWith('2100420192');
     expect(localStorage.getItem('oem-world-notice-until')).toBeNull();
     ui.unmount();
-    render(<NoclipPreview pointId="2100420300" regionKey="Valley_4" />);
+    render(<WorldPreview pointId="2100420300" regionKey="Valley_4" />);
     await click();
     expect(openPreview).toHaveBeenLastCalledWith('2100420300');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -74,7 +74,7 @@ it('opens immediately with the three-day choice and prompts again when the origi
     });
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
-    const mount = () => render(<NoclipPreview pointId="2100420192" regionKey="Valley_4" />);
+    const mount = () => render(<WorldPreview pointId="2100420192" regionKey="Valley_4" />);
     const ui = mount();
     fireEvent.click(await screen.findByRole('link', { name: 'detail.noclip.open' }));
     fireEvent.click(screen.getByText('detail.noclip.notice.remember'));

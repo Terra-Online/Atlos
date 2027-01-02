@@ -1,27 +1,27 @@
 import { createDelivery } from './delivery';
 import { opening } from './opening';
 import { restoringView } from '../view-storage';
-import { pointOpening, unpackIndex, type Openings, type PackedIndex } from './edition';
+import { pointOpening, unpackIndex, type Openings, type PackedIndex } from '@atlos/world-format/edition';
 import { loadMetadata, transport } from './transport';
 import {
     isNavigation,
     matchesNavigation,
     type Navigation,
-} from '@endfield/noclip-format/navigation';
+} from '@atlos/world-format/navigation';
 import {
     isCatalog,
     isCompanion,
     type Catalog,
     type Companion,
-} from '@endfield/noclip-format/oem';
-import { openTraversalPicks } from '@endfield/noclip-format/story';
-import type { Viewer } from '@endfield/noclip-viewer/host';
+} from '@atlos/world-format/oem';
+import { openTraversalPicks } from '@atlos/world-format/story';
+import type { Viewer } from '@atlos/world-viewer/host';
 import {
     httpSource,
     preloadPackage,
     preloadRanges,
     type PackageSource,
-} from '@endfield/noclip-viewer/package-source';
+} from '@atlos/world-viewer/package-source';
 import type { Destination } from '../navigation';
 import { defaultArea, type Launch } from '../route';
 

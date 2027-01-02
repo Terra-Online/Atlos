@@ -47,14 +47,6 @@ body,
     margin: 0;
     overflow: hidden;
 }
-.world-guard {
-    display: grid;
-    gap: 12px;
-    width: min(90%, 380px);
-    padding: 18px;
-    font-size: 14px;
-    line-height: 1.6;
-}
 @media (pointer: fine) and (min-width: 521px) and (min-height: 541px) {
     .viewer-app:has(> .oem-minimap) .world-regions {
         --region-menu-top: 236px;

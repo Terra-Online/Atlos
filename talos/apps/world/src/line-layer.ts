@@ -1,4 +1,4 @@
-import type { OverlayFrame } from '@endfield/noclip-viewer/host';
+import type { OverlayFrame } from '@atlos/world-viewer/host';
 import compositeShader from './route-composite.wgsl?raw';
 
 /** Each line instance occupies five vec4s. Merge overlapping caps by maximum coverage. */

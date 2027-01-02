@@ -11,7 +11,8 @@ type Fold = (words: Uint32Array, target: Uint32Array) => void;
 // in the same turn. One fence covers all of them, including streaming ticks.
 export class Timeline {
     readonly #gl: GL;
-    #pending?: Promise<void>;
+    #pending?: Promise<undefined>;
+    readonly #polls = new WeakMap<Promise<void>, () => boolean>();
     readonly #idle: WebGLBuffer[] = [];
     readonly #snapshots: WebGLBuffer[] = [];
     readonly #singleChannel = new Map<GPUTextureFormat, boolean>();
@@ -39,29 +40,40 @@ export class Timeline {
         return new Error(this.#gl.isContextLost() ? 'WebGL2 context lost.' : message);
     }
 
-    completed() {
-        return this.#pending ??= Promise.resolve().then(() => {
+    // The watchdog must check the fence for this submission, even when
+    // unrelated texture reads have inserted a later fence.
+    poll(work: Promise<void>) {
+        return this.#polls.get(work)?.();
+    }
+
+    completed(): Promise<undefined> {
+        const work = this.#pending ??= Promise.resolve().then(() => {
             this.#pending = undefined;
             this.#feedback?.clear();
             const gl = this.#gl;
-            if (this.stopped) return;
+            if (this.stopped) return undefined;
             const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (!fence) throw this.#failure('WebGL2 fence creation failed');
             gl.flush();
-            return new Promise<void>((resolve, reject) => {
-                const check = () => {
+            return new Promise<undefined>((resolve, reject) => {
+                const check = (): boolean => {
                     const result = this.stopped ? gl.WAIT_FAILED : gl.clientWaitSync(fence, 0, 0);
-                    if (result === gl.TIMEOUT_EXPIRED) {
-                        setTimeout(check, 2);
-                        return;
-                    }
+                    if (result === gl.TIMEOUT_EXPIRED) return false;
+                    this.#polls.delete(work);
+                    clearTimeout(timer);
                     gl.deleteSync(fence);
                     if (result === gl.WAIT_FAILED) reject(this.#failure('WebGL2 queue stopped'));
-                    else resolve();
+                    else resolve(undefined);
+                    return true;
                 };
-                setTimeout(check, 0);
+                const tick = () => {
+                    if (!check()) timer = setTimeout(tick, 2);
+                };
+                let timer = setTimeout(tick, 0);
+                this.#polls.set(work, check);
             });
         });
+        return work;
     }
 
     read(images: Images, view: View, target: Buffer, width: number, height: number, fold?: Fold, pitch = width) {

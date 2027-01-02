@@ -1,3 +1,4 @@
+import { extractorSource } from '@atlos/world-packer/paths';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
@@ -77,7 +78,7 @@ export async function exportPhysicalRegion(
         tiles.push({ x, z });
   try {
     const args = [
-      resolve(options.extractor, 'packages/extractor/src/cli.ts'),
+      extractorSource(options.extractor, 'cli.ts'),
       'player-ground',
       request.scene,
       `--bounds=${request.bounds.join(',')}`,

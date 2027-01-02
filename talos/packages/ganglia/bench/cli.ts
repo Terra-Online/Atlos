@@ -35,7 +35,7 @@ const { values } = parseArgs({
     adapter: { type: 'string' },
     'data-root': { type: 'string' },
     scene: { type: 'string', default: 'map02' },
-    extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+    extractor: { type: 'string', default: resolve(root, '../world-packer') },
     concurrency: { type: 'string' },
     workers: { type: 'string', default: '1' },
     rounds: { type: 'string', default: '1' },

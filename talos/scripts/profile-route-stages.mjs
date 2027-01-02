@@ -1,3 +1,4 @@
+import { extractorSource, sourceRoot } from '@atlos/world-packer/paths';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -186,13 +187,13 @@ function table(report) {
 
 export async function main(argv = process.argv.slice(2)) {
     const { values } = parseArgs({ args: argv, options: {
-        command: { type: 'string' }, extractor: { type: 'string' }, args: { type: 'string' },
+        command: { type: 'string' }, extractor: { type: 'string', default: sourceRoot }, args: { type: 'string' },
         output: { type: 'string' }, cpu: { type: 'boolean', default: false },
         baseline: { type: 'boolean', default: false },
     } });
     if (!['player-route', 'player-ground'].includes(values.command) ||
         !values.args || !values.output || !values.extractor) {
-        throw new Error('Usage: profile-route-stages.mjs --command <player-route|player-ground> --args <JSON file> --output <new directory> --extractor <root> [--cpu] [--baseline]');
+        throw new Error('Usage: profile-route-stages.mjs --command <player-route|player-ground> --args <JSON file> --output <new directory> [--extractor <root>] [--cpu] [--baseline]');
     }
     const input = JSON.parse(await readFile(resolve(values.args), 'utf8'));
     if (!Array.isArray(input) || input.some(arg => typeof arg !== 'string')) {
@@ -205,10 +206,10 @@ export async function main(argv = process.argv.slice(2)) {
     const profiler = createStageProfiler();
     const hooks = installStageHooks(profiler, { instrument: !values.baseline });
     const setupStart = performance.now();
-    const { run } = await import(pathToFileURL(resolve(values.extractor, `packages/extractor/src/commands/${values.command}.ts`)));
+    const { run } = await import(pathToFileURL(extractorSource(values.extractor, `commands/${values.command}.ts`)));
     let cache;
     if (values.command === 'player-route') {
-        const { createRouteCache } = await import(pathToFileURL(resolve(values.extractor, 'packages/extractor/src/route-cache.ts')));
+        const { createRouteCache } = await import(pathToFileURL(extractorSource(values.extractor, 'route-cache.ts')));
         cache = createRouteCache();
     }
     const setupMs = performance.now() - setupStart;

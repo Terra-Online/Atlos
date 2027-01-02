@@ -30,10 +30,6 @@
       "unavailable": "Feedbackdienst nicht verfügbar. Bitte später erneut versuchen.",
       "failed": "Senden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut."
     },
-    "guard": {
-      "message": "Der automatische 3D-Start wurde pausiert, um ein Einfrieren der Grafikkarte zu vermeiden. Falls dieses Gerät bereits eingefroren ist, schließe diesen Tab.",
-      "start": "Mit geringer Last starten (30 FPS)"
-    },
     "graphics": {
       "minimap": "Minikarte anzeigen",
       "title": "Grafikeinstellungen",

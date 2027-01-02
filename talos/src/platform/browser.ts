@@ -3,6 +3,11 @@
  */
 import { isIOS, isTouchDevice } from './platform';
 
+/** Primary pointer precision is independent of whether a device also supports touch. */
+export function isCoarsePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
 /** A rotated phone can pass the tablet breakpoint even in a short Safari tab. */
 export function isTouchLandscape(width: number, height: number, view?: Window | null) {
   // A keyboard can also shrink a portrait viewport. Keep narrow layouts intact.

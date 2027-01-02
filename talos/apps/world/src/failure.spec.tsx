@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Viewer, ViewerApp, type GraphicsInfo, type OpenFallback } from '@endfield/noclip-viewer/host';
-import { prepareAdapter } from '@endfield/noclip-viewer/package-source';
+import { Viewer, ViewerApp, type GraphicsInfo, type OpenFallback } from '@atlos/world-viewer/host';
+import { prepareAdapter } from '@atlos/world-viewer/package-source';
 import { Failure, RecoveredReport } from './failure';
 import { worldIssue } from './issue';
 import { world } from './locale/data/ui/en-US.json';

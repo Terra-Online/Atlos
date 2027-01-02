@@ -1,9 +1,9 @@
 import {
     FOCUS_BYTES,
     FOCUS_MEMBERS,
-} from '@endfield/noclip-format/oem';
-import { canWarmBlocks, type ByteRange } from '@endfield/noclip-viewer/package-source';
-import { record } from '@/services/noclip/types';
+} from '@atlos/world-format/oem';
+import { canWarmBlocks, type ByteRange } from '@atlos/world-viewer/package-source';
+import { record } from '@/services/world/types';
 import { transport } from './transport';
 
 type Batch = { path: string; ranges: ByteRange[] };

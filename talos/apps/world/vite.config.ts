@@ -1,10 +1,9 @@
-import { sceneCatalog } from './scene-resources';
-import { bakeWatermark } from './bake-watermark';
-import { shaderPrograms } from './shader-programs';
-import { createHash } from 'node:crypto';
+import { sceneCatalog } from './dev/routing/scene-resources';
+import { bakeWatermark } from './vite/bake-watermark';
+import { shaderPrograms } from './vite/shader-programs';
+import { sourceRoot } from '@atlos/world-packer/paths';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
-import { hashFiles } from '../../scripts/release-snapshot.mjs';
+import { routeIdentity } from '../../scripts/world-source.mjs';
 import { basename, resolve } from 'node:path';
 import { defineConfig, loadEnv, normalizePath, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -52,7 +51,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
     // Both builds import the same decoder. Share the immutable module URL
     // but keep the WebAssembly instance and its memory local to each worker.
     const programs = building
-        ? normalizePath(createRequire(import.meta.url).resolve('@endfield/noclip-viewer/shader-programs'))
+        ? normalizePath(createRequire(import.meta.url).resolve('@atlos/world-viewer/shader-programs'))
         : undefined;
     const zstd = programs && normalizePath(createRequire(programs).resolve('zstddec'));
     const manualChunks = (id: string) => {
@@ -67,7 +66,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         throw new Error('Configure the main map CDN or VITE_WORLD_MAP_ASSETS_URL before building World');
     const devRoutes =
         command === 'serve' && !isPreview
-            ? (await import('./dev-route-server')).routeServer
+            ? (await import('./dev/routing/dev-route-server')).routeServer
             : null;
     return {
         // A single browser-only artifact can be mounted at / or /world/.
@@ -155,26 +154,10 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             svgr(),
             devRoutes?.(env.WORLD_ROUTING_DIRECTORY, {
                 sceneBinding: sceneCatalog(env.VITE_WORLD_CATALOG_URL),
-                extractor: resolve(root, '.cache/noclip'),
+                extractor: sourceRoot,
                 config: env.WORLD_GAME_CONFIG,
                 node: env.WORLD_EXTRACTOR_NODE,
-                solver:
-                    'workspace:' +
-                    createHash('sha256')
-                        // Physical route caches also depend on extractor normalization.
-                        .update(
-                            await readFile(
-                                resolve(root, '.cache/noclip/.generated.json'),
-                            ),
-                        )
-                        .update(
-                            JSON.stringify(
-                                await hashFiles(
-                                    resolve(root, 'packages/ganglia/src'),
-                                ),
-                            ),
-                        )
-                        .digest('hex'),
+                solver: 'workspace:' + await routeIdentity(),
             }),
         ],
         resolve: {

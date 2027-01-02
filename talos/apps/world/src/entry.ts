@@ -3,7 +3,7 @@ import { needsCompatibility, startupProblem } from './runtime';
 import { readLaunch } from './route';
 import { createScenes } from './services/scene';
 import { transport } from './services/transport';
-import { prepareAdapter } from '@endfield/noclip-viewer/package-source';
+import { prepareAdapter } from '@atlos/world-viewer/package-source';
 
 declare const __WORLD_EDITIONS__: Parameters<typeof createScenes>[1];
 

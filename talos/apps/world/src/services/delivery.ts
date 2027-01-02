@@ -1,19 +1,20 @@
-import { webArchivePath } from '@endfield/noclip-format/manifest';
-import type { Catalog } from '@endfield/noclip-format/oem';
+import { webArchivePath } from '@atlos/world-format/manifest';
+import type { Catalog } from '@atlos/world-format/oem';
 import {
     httpSource,
     PackageChangedError,
     type ByteRange,
     type PackageSource,
-} from '@endfield/noclip-viewer/package-source';
+} from '@atlos/world-viewer/package-source';
 import { loadMetadata, transport } from './transport';
 import {
     regionCatalog,
     regionLayout,
     regionMetadata,
     regionFolder,
-} from '@/services/noclip/regionDelivery';
-import { record } from '@/services/noclip/types';
+} from '@atlos/world-format/region-delivery';
+import { isCoarsePointer } from '@/platform/browser';
+import { record } from '@/services/world/types';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 type Load = (signal: AbortSignal) => Promise<Bytes>;
@@ -315,9 +316,7 @@ export function createDelivery(
         if (!isDigest(digest)) throw new Error('Unbound CDN asset');
         return new URL(named ? regionMetadata(key, packages.length > 1) : digest + '.bin', root);
     };
-    const coarse =
-        typeof matchMedia !== 'undefined' &&
-        matchMedia('(pointer: coarse)').matches;
+    const coarse = isCoarsePointer();
     // Small meshes need slots. Detail needs enough bytes for the water and
     // sky textures to overlap, even after the initial burst has ended.
     const MiB = 2 ** 20;
@@ -394,7 +393,7 @@ export function createDelivery(
                               ? headers.range
                               : new Headers(headers).get('range');
                       // Leave multipart capability negotiation and HTTP errors
-                      // to noclip. Its single reader checks the exact offsets.
+                      // to the viewer. Its single reader checks the exact offsets.
                       if (!response.ok || header?.includes(','))
                           return response;
                       const span = response.headers.get('content-range');

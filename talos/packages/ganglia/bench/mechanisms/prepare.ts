@@ -1,3 +1,4 @@
+import { extractorSource } from '@atlos/world-packer/paths';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -77,7 +78,7 @@ export async function prepareNavigation(extractor: string, routing: string, scen
     targets: [],
   };
   const { groundData } = (await import(
-    pathToFileURL(resolve(extractor, 'packages/extractor/src/game/ground-data.ts')).href
+    pathToFileURL(extractorSource(extractor, 'game/ground-data.ts')).href
   )) as {
     groundData(
       nav: unknown,
@@ -100,7 +101,7 @@ export async function main() {
     options: {
       config: { type: 'string' },
       output: { type: 'string' },
-      extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
+      extractor: { type: 'string', default: resolve(root, '../world-packer') },
       suite: { type: 'string', default: resolve(root, 'bench/scenes/mechanisms/suite.json') },
       plan: { type: 'boolean' },
       help: { type: 'boolean' },
@@ -108,7 +109,7 @@ export async function main() {
   });
   if (values.help) {
     console.log(
-      'Usage: pnpm benchmark:prepare-mechanisms --config <private-config.json> --output <new-directory> [--extractor <prepared-noclip>] [--plan]',
+      'Usage: pnpm benchmark:prepare-mechanisms --config <private-config.json> --output <new-directory> [--extractor <extractor-root>] [--plan]',
     );
     return;
   }
@@ -119,7 +120,7 @@ export async function main() {
   const output = resolve(values.output);
   const extractor = resolve(values.extractor);
   const config = resolve(values.config);
-  const cli = resolve(extractor, 'packages/extractor/src/cli.ts');
+  const cli = extractorSource(extractor, 'cli.ts');
   if (values.plan) {
     console.log(
       JSON.stringify(

@@ -1,4 +1,4 @@
-import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
+import type { GraphicsInfo } from '@atlos/world-viewer/host';
 import { isIOS, isMac } from '@/platform/platform';
 import type { useWorld } from './locale';
 import type { startupProblem } from './runtime';
