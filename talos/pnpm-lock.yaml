@@ -390,6 +390,13 @@ importers:
       '@optique/run':
         specifier: ^1.4.0
         version: 1.4.0
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/endfield-formats:
     dependencies:
@@ -400,9 +407,15 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
     devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       ktx-parse:
         specifier: 2.0.0
         version: 2.0.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/endfield-install:
     dependencies:
@@ -415,6 +428,13 @@ importers:
       '@mary-ext/ds-queue':
         specifier: ^0.1.0
         version: 0.1.0
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/ganglia:
     dependencies:
@@ -438,7 +458,14 @@ importers:
         specifier: 4.3.6
         version: 4.3.6
 
-  packages/world-format: {}
+  packages/world-format:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
   packages/world-packer:
     dependencies:

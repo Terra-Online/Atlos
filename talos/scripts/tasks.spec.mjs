@@ -1080,7 +1080,7 @@ test('CI check builds all targets after preparing types only once and covers sta
     assert.deepEqual(f.calls.filter(({ args }) => args.includes('./scripts/build-markers.mjs'))
         .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
-    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 10);
+    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 18);
     assert.ok(f.calls.some(({ args }) =>
         args.includes('@opendfieldmap/ganglia') && args.includes('tsc'),
     ));
@@ -1091,6 +1091,9 @@ test('CI check builds all targets after preparing types only once and covers sta
         args.includes('@atlos/world') && args.includes('tsconfig.worker.json'),
     ));
     assert.ok(f.calls.some(({ args }) => args.includes('@atlos/layers') && args.includes('test')));
+    for (const suite of ['./scripts/world-source.test.mjs', './scripts/world-cdn.test.mjs',
+        'packages/world-packer/**/*.test.ts', 'packages/world-viewer/**/*.test.ts', 'apps/world/moving-coin.test.mjs'])
+        assert.ok(f.calls.some(({ args }) => args.includes('--test') && args.includes(suite)));
     assert.equal(
         f.calls.filter(({ args }) => args.includes('vitest')).length,
         4,
@@ -1115,7 +1118,11 @@ test('ci-build prepares map data once and stops before building when type checki
         .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
-    assert.equal(typeChecks.length, 10);
+    assert.equal(typeChecks.length, 18);
+    for (const config of ['tsconfig.app.json', 'tsconfig.node.json'])
+        assert.ok(typeChecks.some(({ args }) => args.includes('@atlos/world-viewer') && args.includes(config)));
+    for (const pkg of ['world-format', 'endfield-formats', 'endfield-install', 'endfield-cli'])
+        assert.ok(typeChecks.some(({ args }) => args.includes('@atlos/' + pkg)));
     for (const required of ['@atlos/world-packer', '@opendfieldmap/ganglia', 'tsconfig.worker.json'])
         assert.ok(typeChecks.some(({ args }) => args.includes(required)));
     assert.ok(typeChecks.some(({ args }) => args.includes('apps/layers')));

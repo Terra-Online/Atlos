@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
-import { rendererIdentity } from './world-source.mjs';
+import { assertWorldBuild, rendererIdentity } from './world-source.mjs';
 import { documentHints, openingRanges, verifyEditions } from './world-cdn.mjs';
 import { syncFonts } from './fonts/catalog.mjs';
 
@@ -85,6 +85,8 @@ if (command === 'build') {
     }
     for (const [name, bytes] of openings)
         await fs.writeFile(path.join(output, name), bytes, { flag: 'wx' });
+    if (renderer !== await rendererIdentity())
+        throw new Error('World renderer inputs changed during the build, rebuild before deploying');
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
 } else {
     // A release checkout can be detached. Wrangler would infer "HEAD" as a preview branch.
@@ -97,10 +99,7 @@ if (command === 'build') {
     if (typeof saved.catalog !== 'string' || new URL(saved.catalog).protocol !== 'https:')
         throw new Error('Local data artifacts cannot be deployed; build with the production HTTPS catalog');
     const { delivery } = await verify(saved.catalog);
-    if (JSON.stringify(saved.delivery) !== JSON.stringify(delivery))
-        throw new Error('World CDN receipt changed; rebuild the frontend');
-    if (saved.app !== 'world' || saved.renderer !== renderer || JSON.stringify(saved.files) !== JSON.stringify(files))
-        throw new Error('World artifact changed or renderer pin differs; rebuild before deploying');
+    assertWorldBuild(saved, renderer, files, delivery);
     const args = ['exec', 'wrangler', 'pages', 'deploy', output, '--project-name', 'oem-world'];
     if (branch) args.push('--branch', branch);
     await runner.run('pnpm', args, {}, path.join(ROOT, 'apps/world'));

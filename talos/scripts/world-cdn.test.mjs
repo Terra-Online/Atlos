@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
+import { assertWorldBuild } from './world-source.mjs';
 import { joinCatalogs, selectScene } from './world-scene.mjs';
 import { packIndex, unpackIndex } from '@atlos/world-format/edition';
 import {
@@ -20,6 +21,22 @@ import {
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
+
+test('an unmanaged catalog cannot authorize deployment even when both receipts are absent', async () => {
+    const catalog = 'https://external.test/scenes/index.json';
+    const { delivery } = await verifyEditions(catalog);
+    const saved = { app: 'world', catalog, renderer: 'current', files: { 'index.html': 'a' } };
+    const deploy = (receipt, verified) => assertWorldBuild(receipt, saved.renderer, saved.files, verified);
+    assert.throws(() => deploy(saved, delivery), /CDN receipt/);
+    const staged = { release: 'a', materialized: true };
+    const built = { ...saved, delivery: staged };
+    assert.throws(() => deploy(saved, staged), /CDN receipt/);
+    assert.throws(() => deploy(built, delivery), /CDN receipt/);
+    assert.throws(() => deploy(built, { ...staged, release: 'b' }), /CDN receipt/);
+    deploy(built, { ...staged });
+    assert.equal((await verifyEditions('http://localhost/scenes/index.json')).delivery, undefined);
+});
+
 test('bundled launch tables preserve large IDs, mixed scenes and delivery digests', () => {
     const catalog = {
         packages: { a: {}, b: {} },

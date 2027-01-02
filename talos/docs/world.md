@@ -82,7 +82,7 @@ Follow the [local development guide](world-development.md) to prepare game input
 start the main site and World, inspect routes and run integration checks.
 
 The independent build writes `dist/world` and a private receipt at `dist/.world-build.json`
-with the renderer pin, catalog and file hashes. Its build checks the source pin and uses an immutable
+with hashes of the renderer inputs and output files. The build checks for source changes and uses an immutable
 catalog; local HTTP-catalog artifacts are reviewable but cannot be deployed by the release command.
 Validate renderer changes with the World and extractor checks.
 Repack incompatible maps when the scene format changes.
@@ -90,7 +90,7 @@ Repack incompatible maps when the scene format changes.
 ## Deployment
 
 `pnpm world:deploy` explicitly uploads the verified World artifact to its own Pages project. It
-checks the artifact hashes and renderer pin first. It never publishes the main site, game data,
+requires a verified HTTPS delivery matching the build receipt, unchanged source inputs and matching artifact hashes. It never publishes the main site, game data,
 DNS records or custom-domain bindings. Do not run it without release authorization.
 For production from a detached commit in the original checkout, use
 `pnpm world:deploy --branch main` to target the World Pages production branch explicitly.

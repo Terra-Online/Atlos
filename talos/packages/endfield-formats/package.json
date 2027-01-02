@@ -12,6 +12,8 @@
 		"@noble/ciphers": "^2.4.0"
 	},
 	"devDependencies": {
-		"ktx-parse": "2.0.0"
+		"@types/node": "24.19.2",
+		"ktx-parse": "2.0.0",
+		"typescript": "7.0.2"
 	}
 }

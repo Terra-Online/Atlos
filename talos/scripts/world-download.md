@@ -1,9 +1,6 @@
 # Downloading client files for local extraction
 
-The local packing workflow downloaded missing CHK files directly from the official
-client CDN's split ZIP. EndfieldStudio is an extraction tool, not the downloader
-used by that workflow. `scripts/noclip-download.py` is the maintained version of
-that selective downloader. It needs Python 3.10+ and no third-party packages.
+`scripts/world-download.py` reads selected files directly from the official client CDN’s split ZIP. It needs Python 3.10+ and the standard library.
 
 ## Input
 
@@ -12,7 +9,7 @@ being extracted. Obtain the response from the official launcher's download
 metadata, or obtain the matching saved response from the person supplying your
 development dataset. The downloader does not discover builds, authenticate, fetch
 hot updates, or scrape launcher endpoints. A complete official installation is
-also a valid input for noclip and needs no selective download step.
+also a valid input for the World packer and needs no selective download step.
 
 The response must have this shape (URLs and sizes below are placeholders):
 
@@ -40,7 +37,7 @@ catalogs and chunks must match. An old saved manifest is not a current-build API
 Run from `talos`. Use absolute paths for your local inputs and outputs:
 
 ```sh
-python3 scripts/noclip-download.py --links /data/client-links.json \
+python3 scripts/world-download.py --links /data/client-links.json \
   --cache /data/download-cache --list > /data/client-files.txt
 ```
 
@@ -59,7 +56,7 @@ from the listing. For initial extraction, select `GameAssembly.dll`,
 catalogs. Keep any leading archive directory in these paths. Then download them:
 
 ```sh
-python3 scripts/noclip-download.py --links /data/client-links.json \
+python3 scripts/world-download.py --links /data/client-links.json \
   --cache /data/download-cache --out /data/client \
   --file-list /data/required-files.txt
 ```
@@ -67,7 +64,7 @@ python3 scripts/noclip-download.py --links /data/client-links.json \
 For a missing chunk reported by `init` or `pack`, copy its exact filename:
 
 ```sh
-python3 scripts/noclip-download.py --links /data/client-links.json \
+python3 scripts/world-download.py --links /data/client-links.json \
   --cache /data/download-cache --out /data/client MISSING_HASH.chk
 ```
 
@@ -77,8 +74,8 @@ select all required chunks first or use a full installation. The helper does not
 guess a scene's dependency closure and is not automatically invoked by `pack`.
 
 Output preserves archive-relative paths. Find the resulting directory containing
-`GameAssembly.dll` beside `Endfield_Data` and pass that directory to noclip `init`.
-Raw CHK files are not viewer packages. noclip directly reads the VFS containers;
+`GameAssembly.dll` beside `Endfield_Data` and pass that directory to `pnpm ef init`.
+Raw CHK files are not viewer packages. The packer reads the VFS containers;
 you do not need to dump every bundle through EndfieldStudio first.
 
 Downloaded files must match ZIP size and CRC before atomic publication. Matching
@@ -89,6 +86,13 @@ CRC is an archive integrity check, not an authenticity signature: use trusted
 official metadata over HTTPS. Cached ranges are retained for reuse; allow disk
 space for both the selected compressed ranges and extracted files.
 
+Use `--manifest-sha256` to pin the exact bytes of the launcher response.
+For a bounded installation, run the same selection with `--plan-install` to get
+the additional cache-volume bytes required. Pass that count with `--admitted-bytes`
+and set `--reserve-bytes` to the free space to keep on each volume. The downloader
+rechecks space before each file, releases verified ranges and keeps interrupted
+transfers resumable. It retains the archive index for subsequent runs.
+
 The helper supports stored/deflated files with ordinary local ZIP headers. It
 rejects encryption, data descriptors, ZIP64 local entries, traversal paths and
 symlink output paths. If a future client archive uses unsupported features, use
@@ -96,10 +100,8 @@ the official full installer rather than bypassing these checks.
 
 ## Extraction prerequisites
 
-Use Node 26 and the Atlos-pinned pnpm version. Run `pnpm noclip:prepare` and
-`pnpm install --frozen-lockfile` from `talos` before invoking the generated CLI.
-Initialize a private config using the matching client and local key-source
-checkouts, as described in the generated noclip `docs/datamining.md`.
+Use Node 26 and run `pnpm install --frozen-lockfile` from `talos`. Use
+`pnpm ef init --help` to configure the matching client and local key sources.
 `An1X3R/Endfield-map-extractor` supplies the supported VFS-key source layout;
 `Escartem/AnimeStudio` supplies the supported bundle-key source layout. The
 `EIHRTeam/EndfieldStudio` checkout used locally is based on AnimeStudio, but a
@@ -107,14 +109,14 @@ future fork layout is not guaranteed to satisfy `init --keys-from`.
 
 Only cloning these source checkouts is necessary for key import. Building their
 GUIs, installing .NET/Blender or running their full extraction pipelines is not a
-prerequisite for the noclip exporter. No keys, saved responses, raw client files,
+prerequisite for the World packer. No keys, saved responses, raw client files,
 download caches, extracted assets or private configs belong in Git.
 
 ## Validation
 
 ```sh
-python3 scripts/noclip-download-test.py
-python3 scripts/noclip-download.py --help
+python3 scripts/world-download-test.py
+python3 scripts/world-download.py --help
 ```
 
 The offline regression fixture covers ZIP64 directory offsets, split-boundary reads, verified reuse,

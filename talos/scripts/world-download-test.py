@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-spec = importlib.util.spec_from_file_location('downloader', Path(__file__).with_name('noclip-download.py'))
+spec = importlib.util.spec_from_file_location('downloader', Path(__file__).with_name('world-download.py'))
 downloader = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(downloader)
 
@@ -36,6 +36,12 @@ class Downloads(unittest.TestCase):
     def ranges(self, url, start, length):
         return self.parts[int(url.rsplit('/', 1)[1])][start:start + length]
 
+    def test_changed_manifest_is_rejected_before_fetching_ranges(self):
+        with patch.object(downloader, 'fetch_range') as fetch:
+            with self.assertRaisesRegex(ValueError, 'launcher response has changed'):
+                downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK, '0' * 64)
+            fetch.assert_not_called()
+
     def test_split_zip64_locator_uses_the_full_archive_offset(self):
         data = io.BytesIO()
         # Force a ZIP64 central directory with ordinary local entries.
@@ -56,6 +62,20 @@ class Downloads(unittest.TestCase):
             reader.extract(entry, self.root / 'install')
             self.assertEqual((self.root / 'install' / 'test.chk').read_bytes(), self.payload)
 
+    def test_install_reserves_only_missing_files_and_rechecks_before_extracting(self):
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            dest = self.root / 'install'
+            entry = archive.select('test.chk')
+            peak = archive.install_bytes([entry], dest)
+            self.assertGreater(peak, len(self.payload))
+            with self.assertRaisesRegex(OSError, 'reservation'):
+                archive.install([entry], dest, reserve=0, admitted=peak - 1)
+            self.assertFalse((dest / entry.filename).exists())
+            archive.install([entry], dest, reserve=0, admitted=peak)
+            self.assertEqual(archive.install_bytes([entry], dest), 0)
+
     def test_split_extract_resume_and_refuse_overwrite(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
@@ -74,6 +94,27 @@ class Downloads(unittest.TestCase):
                 archive.extract(archive.select('escape.chk'), self.root / 'install')
             self.assertFalse((self.root / 'escape.chk').exists())
 
+    def test_interrupted_download_resumes_then_releases_verified_ranges(self):
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            entry = archive.select('test.chk')
+            output = self.root / 'install'
+            def stop(url, start, length):
+                if url.endswith('/2'):
+                    raise OSError('disconnected')
+                return self.ranges(url, start, length)
+            with patch.object(downloader, 'fetch_range', side_effect=stop):
+                with self.assertRaisesRegex(OSError, 'disconnected'):
+                    archive.install([entry], output, reserve=0)
+            self.assertFalse((output / entry.filename).exists())
+            with patch.object(downloader, 'fetch_range', side_effect=self.ranges) as fetch:
+                archive.install([entry], output, reserve=0)
+                self.assertTrue(fetch.called)
+                self.assertTrue(all(c.args[0].endswith('/2') for c in fetch.call_args_list))
+            self.assertEqual((output / entry.filename).read_bytes(), self.payload)
+            self.assertEqual(list(archive.cache.glob('[0-9]*')), [])
+
     def test_corrupt_payload_never_published(self):
         with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
             archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
@@ -81,8 +122,12 @@ class Downloads(unittest.TestCase):
             entry = archive.select('test.chk')
             entry.CRC ^= 1
             with self.assertRaisesRegex(ValueError, 'CRC mismatch'):
-                archive.extract(entry, self.root / 'install')
+                archive.install([entry], self.root / 'install', reserve=0)
             self.assertFalse((self.root / 'install' / entry.filename).exists())
+            self.assertEqual(list(archive.cache.glob('[0-9]*')), [])
+            entry.CRC ^= 1
+            archive.install([entry], self.root / 'install', reserve=0)
+            self.assertEqual((self.root / 'install' / entry.filename).read_bytes(), self.payload)
 
     def test_zip64_locator_uses_joined_offsets(self):
         stream = io.BytesIO()

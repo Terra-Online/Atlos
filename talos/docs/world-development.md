@@ -36,7 +36,7 @@ under `StreamingAssets/VFS` (plus matching `Persistent/VFS` updates when present
 Retain the archive directory layout. Missing chunks are missing input.
 
 For selective downloads from matching launcher metadata, follow the
-[download instructions](../scripts/noclip-download.md). The exporter reads
+[download instructions](../scripts/world-download.md). The exporter reads
 VFS directly; a separate bundle dump is unnecessary.
 
 Initialize the private config using compatible local key sources:
@@ -272,7 +272,7 @@ sources before enabling this optimization on a new package format.
 For an existing materialized, flattened Range edition, the packer can instead
 read the private receipt and its complete public tree. Choose a fresh destination
 and a new edition of the same region. For example, given the original Valley IV
-v3 staging directory, run this from `talos/` with the pinned packer installed.
+v3 staging directory, run this from `talos/` with the workspace dependencies installed.
 
 ```sh
 node scripts/world-cdn.mjs "$LOCAL/valley-v3" --repack --mount Valley_4/v4 --out "$LOCAL/valley-v4"

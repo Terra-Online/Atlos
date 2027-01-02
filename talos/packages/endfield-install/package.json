@@ -11,5 +11,9 @@
 		"@atlos/endfield-formats": "workspace:*",
 		"@mary-ext/array-fns": "^0.1.0",
 		"@mary-ext/ds-queue": "^0.1.0"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"typescript": "7.0.2"
 	}
 }

@@ -16,5 +16,9 @@
 		"@mary-ext/array-fns": "^0.1.0",
 		"@optique/core": "^1.4.0",
 		"@optique/run": "^1.4.0"
+	},
+	"devDependencies": {
+		"@types/node": "24.19.2",
+		"typescript": "7.0.2"
 	}
 }
