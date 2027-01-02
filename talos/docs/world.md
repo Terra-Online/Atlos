@@ -7,9 +7,24 @@ automatically. The Pages project name in the local configuration does not provis
 
 ## Ownership
 
-Atlos owns the entry, short routes, opener bridge, point conditions, target marker, minimap and region
-controls. The minimap and shared `UIOverlayLayer`/`RegionMenu` run directly in the World document;
-there are no auxiliary iframes. Main-site region selection is never changed by the World camera.
+All paths below are relative to `talos/`. Edit the application and workspace packages directly.
+
+| Location | Responsibility |
+| --- | --- |
+| `apps/world/src` | Entry, short routes, opener bridge, public controls, targets and point guides |
+| `apps/world/vite`, `apps/world/dev/routing` | Build plugins and development-only route integration |
+| `packages/world-viewer`, `packages/world-format` | Renderer, host API and shared scene and delivery formats |
+| `packages/world-packer` | Scene packing, point views, physical exports and archive checks |
+| `packages/endfield-formats`, `packages/endfield-install`, `packages/endfield-cli` | Game formats, install access and the `ef` command |
+| `packages/3d-data-builder` | Artifact storage, build dependencies, disk reservations and reader leases |
+| `packages/game-client` | PC client registration and resumable downloads |
+| `packages/world-data` | Scene selection, builds, local serving and CDN delivery verification |
+
+The viewer, format, packer and three Endfield packages retain Mary's 0BSD notice in
+each package's `LICENSE`. Keep private configuration and game content outside Git and the site build.
+
+The minimap and shared `UIOverlayLayer`/`RegionMenu` run directly in the World document.
+Main-site region selection is never changed by the World camera.
 The same map resource helpers, coordinate transforms, floor handling, background texture and font
 preparation are reused. The minimap defaults to visible on fine pointers. The setting below the
 graphics preset persists separately from the camera. Each accepted point jump temporarily
@@ -22,13 +37,8 @@ second full-frame load. Keep its SVG free of embedded shadows so the entire silh
 one shadow with transparent space around it. Multi-pass overlays still run afterwards.
 Route inspection, the route worker, workload hooks and the solver server are development tools.
 
-The renderer, packer and shared formats live in `packages/world-viewer`,
-`packages/world-packer` and `packages/world-format`. The Endfield CLI, install
-reader and binary formats live in the three `packages/endfield-*` packages.
-The six packages retain Mary's original 0BSD notice in each package's `LICENSE`.
-Keep local game keys and exported game content outside Git and the site build.
-World consumes the viewer's host interface. React is deduplicated in the World bundle; type checking
-resolves the same Atlos React types. World uses TypeScript 7 to match the renderer's platform types.
+World consumes the viewer's host interface. The bundle shares one React runtime
+and uses TypeScript 7 to match the renderer's platform types.
 The hosted viewer prefers WebGPU and can load a WebGL2 backend during startup.
 Both use the same scene packages, camera, controls and frame graph. See the
 [GPU recovery guide](../apps/world/docs/gpu-recovery.md) for capability checks,
@@ -78,20 +88,29 @@ when the next point has no guide.
 
 ## Local work
 
-Follow the [local development guide](world-development.md) to prepare game inputs,
-start the main site and World, inspect routes and run integration checks.
+Follow the [local development guide](world-development.md) to register a client,
+build or import a catalog, start World and run integration checks. Use
+`pnpm world:client` for installations and `pnpm world:data` for local artifacts.
+Repack incompatible scenes when the scene format changes.
 
-The independent build writes `dist/world` and a private receipt at `dist/.world-build.json`
-with hashes of the renderer inputs and output files. The build checks for source changes and uses an immutable
-catalog; local HTTP-catalog artifacts are reviewable but cannot be deployed by the release command.
-Validate renderer changes with the World and extractor checks.
-Repack incompatible maps when the scene format changes.
+[`scripts/world-source.mjs`](../scripts/world-source.mjs) hashes the files on disk,
+including uncommitted edits. The renderer digest covers the hosted viewer, shared
+inputs, delivery code and build tools. The route digest separately tracks the
+development adapters, extractor, install readers and solver. The independent
+`pnpm world:build` checks that renderer inputs stayed stable and writes
+`dist/world` plus a private receipt at `dist/.world-build.json`.
 
 ## Deployment
 
-`pnpm world:deploy` explicitly uploads the verified World artifact to its own Pages project. It
-requires a verified HTTPS delivery matching the build receipt, unchanged source inputs and matching artifact hashes. It never publishes the main site, game data,
-DNS records or custom-domain bindings. Do not run it without release authorization.
+Run `pnpm world:deploy` only with release authorization from the original, asset-complete
+checkout. It uploads the verified artifact to the World Pages project. The main site,
+game data, DNS records and custom-domain bindings are managed separately.
+
+For both build and deploy, set `WORLD_DELIVERY_DIRECTORY` to the materialized
+delivery matching the HTTPS catalog. Supply the same additional editions for both
+steps. Deployment requires a recorded delivery, a fresh matching verification,
+the same renderer digest and identical output hashes. A local HTTP preview or an
+unmanaged HTTPS catalog with no delivery receipt cannot authorize deployment.
 For production from a detached commit in the original checkout, use
 `pnpm world:deploy --branch main` to target the World Pages production branch explicitly.
 Omitting the flag keeps Wrangler's Git branch detection.
@@ -134,10 +153,10 @@ Same-package transitions change visibility and stream around the camera without 
 Cross-package transitions reuse the existing shared-map transforms for position and heading, keeping
 the authored Unity height, pitch projection, FOV and movement settings. A package is replaced on demand;
 this is not simultaneous rendering of both packages, so cold package loads can show a loading gap.
-The current point target and its URL remain selected, including its minimap edge icon; the condition
-panel is read-only while its source level is not active. Explicit region selection still clears it.
+The current point and URL remain selected, including the minimap edge icon.
+Explicit region selection clears the target.
 
-Use `oem-navigation` in the renderer's extractor to add the optional, generation-bound navigation
+Use `pnpm world:pack oem-navigation` to add the optional, generation-bound navigation
 sidecar to an existing baked release. It hard-links model archives and retains all baked views.
 Authored tier volumes decide floors and independent-scene entry. For an independent scene without
 a tier volume, only its verified gameplay-point footprint (expanded by 10 m) is used as conservative
@@ -145,7 +164,11 @@ entry evidence; other space remains unresolved. The sidecar is supplied as a pro
 for the matching baked release. Older releases without
 this sidecar continue supporting manual navigation.
 
-## Camera and inspection panels
+## Public camera and graphics controls
+
+The headbar provides visibility, language and graphics controls. The camera bar
+shows flight shortcuts and camera readouts. Region selection, the minimap, the
+target marker and available point guides run in the same World view.
 
 Use the leftmost eye button or Ctrl+H (⌘H on macOS) to hide the controls,
 minimap, and target. The compact eye button or Escape restores the interface.
@@ -162,6 +185,8 @@ have separate switches. Disabling volume fog suspends drift without erasing
 its setting. Terrain detail, foliage density, sky, weather, water, animation,
 local environments and tone mapping are available alongside the lighting controls.
 Exposure compensation runs from −4.00 to +4.00 EV in 0.01 EV increments.
+Enable depth of field in `GraphicsPanel` to reveal the aperture (f/1.4–f/32)
+and focus distance controls. The camera and lens settings persist in `world-view`.
 Quality presets preserve exposure, depth of field, aperture and focus distance.
 Flight stays available outside the panel. The language dialog suspends flight input,
 including the touch stick, until closed.
@@ -191,7 +216,7 @@ to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A 
 view with animated shadows can use the same grid outdoors or with local lights
 enabled indoors. It activates after loading, at native scale with depth of field
 off. The scene keeps its selected resolution. Reflections and ambient occlusion have separate sampling
-budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
+budgets.
 
 In Valley IV, sustained slow frames with temporal AA can reduce the scene raster
 during movement. The selected render scale is an upper bound. Automatic scaling
@@ -240,14 +265,8 @@ Per-pass GPU timing and readback are tied to the inspection panels. Keep them of
 for public throughput measurements. Frame counts come from the swap chain, and
 an unavailable per-pass time must never be reported as a zero-cost frame.
 
-`src/panel.tsx` owns World panel presentation. The renderer's `PanelProvider` supplies the same
-shell to Preview, scene conditions, display settings and statistics through separate title,
-action and body slots. Collapsing a panel hides its body without unmounting controls; Reset
-remains a separate action. The styling follows OEM-SDK's `examples/basic/style.scss`: translucent
-light panels, section headings, compact fields, orange accents and diamond toggles/slider thumbs.
-World defines the reading and heading font roles once, using existing Atlos assets and font-shard
-loading. Dynamic game labels register glyph demand with the shared font loader; controls inherit
-the reading font. No new font files or external font requests are introduced.
+`apps/world/src/panel.tsx` supplies the graphics panel shell. World uses the
+shared font loader for headings, controls and dynamic labels.
 
 The minimap composites imagery, the original target icon and the camera cursor through one 14 px
 edge feather. Offscreen targets pin their artwork center to the rectangle boundary with no inset.
@@ -299,41 +318,18 @@ updates. Below 48 smoothed FPS they show fresh numbers directly and resume rolli
 53 FPS. This affects only the readout. Arabic, Devanagari, Hangul and Thai use local Noto subsets
 loaded when the corresponding interface language is active.
 
-## Photography
+## Renderer capabilities outside the public UI
 
-The renderer's Photography panel uses the same World panel shell and inherited fonts. Aperture
-(f/1.4–f/32), focus distance and the depth-of-field toggle are saved in the existing `world-view`
-record alongside FOV; older records retain the defaults for these optional settings. Preview's
-“Focus on target” action sets the focus plane through the selected point and enables depth of
-field. A target behind the camera produces a message instead of changing focus. The scene must
-be active before this action is available.
+The renderer supports foreground and background defocus and accounts for water
+depth. World exposes the lens controls through its graphics panel. The public host
+leaves the renderer's side panels unmounted, including its separate Photography
+panel, photo filter picker and scene condition controls. Setting
+`VITE_WORLD_FILTERS_URL` supplies a catalog URL but does not enable a public picker.
 
-The renderer includes physical foreground/background defocus and water depth, without adding
-scene-package downloads. Moving-object motion and after-DoF transparent classification still
-differ from the game; see the renderer's photography notes before claiming image parity.
-
-
-## Game photo filters
-
-World accepts `VITE_WORLD_FILTERS_URL` for the optional library exported by the renderer's
-`filters` command. It passes the URL directly to the shared photo picker, so point URLs stay short.
-Serve the exported JSON as game content alongside scene assets, rather than bundling it into Pages.
-The picker uses the same World panel shell as scene and photography controls; exposure, tonemapping,
-bloom and vignette switches remain in Display settings. The renderer's `feat/filters` branch is
-retained separately for upstream work.
-
-Panel expansion follows the OEM-SDK demo's 240 ms height animation and easing. The body remains
-mounted, becomes non-interactive during collapse, and hides only after the animation. Retargeting
-starts at the displayed height; cancelled animations cannot hide a reopened panel. Reduced-motion
-preferences skip the height animation. The shared camera readout retains its original dark backing.
-The right scrollport includes extra horizontal space for panel shadows without changing panel widths or screen positions.
-
-For completed-profile point launches, a generation-bound obstruction preview can show the original
-state for 800 ms after the camera flight arrives, then its authored result. The same panel offers original/result and replay.
-Only controls proven to block the selected point view are changed. Leaving the point, changing the
-preset or unmounting cancels playback; manual control edits take precedence. This displays settled
-states, not simulated destruction particles or gameplay. Missing packed destruction states remain
-explicitly unconfirmed context views.
+Point condition presets, “Focus on target” and the obstruction preview and replay
+depend on the side panel's point mount. These controls remain available in source
+for panel development. Public point launches use completed progression and open
+traversal, with no original/result switch or automatic obstruction replay.
 
 ## Ground journeys
 

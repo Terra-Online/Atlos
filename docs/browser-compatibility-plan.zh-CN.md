@@ -11,7 +11,7 @@
 | Pointer Events | 地图拖动、触屏和 Three 控制器 | Chrome 55+ | Firefox 59+ | Safari 13+ | 现代 WebView 通常支持 | 移动交互依赖该能力 |
 | Canvas 2D | 主地图标记回退、行为线和热图 | 长期支持 | 长期支持 | 长期支持 | 通常支持 | 主地图基础降级路径 |
 | WebGL2 | 主地图加速标记、Layers 全部 3D | Chrome 56+，Android Chrome 58+ | Firefox 51+ | Safari 15+，iOS 15+ | 依赖 WebView 版本和 GPU 策略 | Layers 是硬依赖，主地图是性能增强 |
-| WebGPU | World 主渲染器和路线叠加 | Chrome / Edge 113+ 桌面，Android Chrome 121+ | Firefox 141+ 部分支持，Linux 当前不可用，Android Firefox 不可用 | Safari 26+，iOS Safari 同步跟随 | 必须验证实际 navigator.gpu 和 Adapter | World 是硬依赖 |
+| WebGPU | World 主渲染器和路线叠加 | Chrome / Edge 113+ 桌面，Android Chrome 121+ | Firefox 141+ 部分支持，Linux 当前不可用，Android Firefox 不可用 | Safari 26+，iOS Safari 同步跟随 | 必须验证实际 navigator.gpu 和 Adapter | World 优先使用 WebGPU，启动时可回退到符合要求的 WebGL2 |
 | ResizeObserver | 地图、侧栏、弹层和画布尺寸同步 | Chrome 64+ | Firefox 69+ | Safari 13.1+ | 旧 WebView 可能缺失 | 多个组件已有 window resize 回退 |
 | IntersectionObserver | 懒加载、分页和可见性判断 | Chrome 51+ | Firefox 55+ | Safari 12.1+ | 旧 WebView 可能缺失 | 缺失时部分懒加载逻辑直接跳过 |
 | Popover API | ActionBar、Tooltip 和部分浮层 | Chrome 114+ | Firefox 125+ | Safari 17+ | 取决于内核 | Context Menu 有回退，其他浮层不完整 |
@@ -50,7 +50,7 @@
 
 | 优先级 | 具体修改 | 目标文件 | 测试方案 | 新版流量影响 |
 |---|---|---|---|---|
-| P0 | 保持 3D 渲染算法、World WebGPU、Noclip Viewer 和桥接冻结，只允许 Layers 初始化失败显示现有错误状态并重试 | apps/layers/src/scene/**、apps/world/**、.cache/noclip/**、integrations/noclip/** | 通过路径审查和 diff 检查确认渲染核心与 bridge 无改动 | 新版 3D 成功路径零额外请求，失败路径增加局部 Retry |
+| P0 | 保持 3D 渲染算法、World 双后端和桥接冻结，只允许 Layers 初始化失败显示现有错误状态并重试 | `talos/apps/layers/src/scene/`、`talos/apps/world/`、`talos/packages/world-viewer/`、`talos/packages/world-format/` | 通过路径审查和 diff 检查确认渲染核心与 bridge 无改动 | 新版 3D 成功路径零额外请求，失败路径增加局部 Retry |
 | P0 | 将 `.local/**` 加入 ESLint 显式忽略，保持生成物不参与规则检查 | talos/eslint.config.js | 直接运行 `pnpm exec eslint . --max-warnings=0`，并运行仓库 `pnpm lint` | 仅减少无关扫描，不影响产物 |
 | P0 | 更新 Browserslist 使用的 `caniuse-lite` 数据，消除开发启动时的过期数据提示 | talos/package.json、talos/pnpm-lock.yaml | `pnpm install --frozen-lockfile` 后运行 `pnpm exec browserslist` 和 Vite 构建 | 仅更新开发构建数据，不增加运行时请求 |
 | P1 | CompressionStream 缺失时导出普通 JSON，导入同时接受 JSON 和现有 gzip | `src/platform/storage/record.ts`、`src/platform/storage/browser.ts`、相关调用方 | 模拟 CompressionStream/DecompressionStream 缺失，验证 JSON 文件名、JSON 导入和现有 gzip 路径 | 现代浏览器继续使用现有 gzip，旧浏览器不丢失导出能力 |
@@ -78,7 +78,7 @@
 | 主地图新版性能 | Chrome、Edge、Safari、Firefox 的首屏请求和帧循环不因兼容改造增加常驻脚本 |
 | 主地图无 WebGL2 | 瓦片、点位、点击和聚合仍可用，渲染器显示 Canvas 2D |
 | Layers 无 WebGL2 | 初始化失败显示现有错误状态并提供 Retry，仍没有伪造 2D 3D 视图 |
-| World 无 WebGPU | 本轮只验收现状，不修改 WebGPU 实现；后续 3D 阶段再定义提示和返回入口 |
+| World 无 WebGPU | 按 [GPU 启动与恢复说明](../talos/apps/world/docs/gpu-recovery.md) 验证 WebGL2 回退及能力不足时的错误提示 |
 | GPU context lost | 本轮不改 3D 恢复逻辑，待 3D 优化完成后单独验收 |
 | 剪贴板失败 | 保持现有失败文案和复制流程，本轮不新增手动复制或分享 UI |
 | 旧压缩 API | 可以导出普通 JSON，普通 JSON 可以再次导入，现代浏览器继续导入导出现有 gzip 格式 |

@@ -1,7 +1,8 @@
 # Ganglia development
 
-Algorithm changes belong in this package. Maintain World adapters and renderer
-extensions in `talos/packages/world-packer` and `talos/packages/world-viewer`.
+Algorithm changes belong in this package. Maintain the development route
+adapters in `talos/apps/world/dev/routing`, physical extraction in
+`talos/packages/world-packer` and renderer extensions in `talos/packages/world-viewer`.
 
 Target `feat/ganglia` with one independently reviewable strategy or fix per PR.
 For a stack of dependent PRs, target the preceding branch after the first PR.

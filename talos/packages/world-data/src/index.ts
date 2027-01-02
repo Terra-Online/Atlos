@@ -191,7 +191,9 @@ async function read(session: Session, root: string, ref: Reference) {
     found.push(value);
   }
   if (!found.length)
-    throw Error('No matching World data. Run pnpm build with --game and --target first.');
+    throw Error(
+      'No matching World data. Run pnpm world:data build with --game and --target from talos/.',
+    );
   if (found.length !== 1)
     throw Error('Ambiguous World selection. Choose --key ' + found.map((x) => x.key).join(' or '));
   return found[0];

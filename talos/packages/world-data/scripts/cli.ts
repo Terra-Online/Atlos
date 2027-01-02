@@ -7,17 +7,17 @@ import { z } from 'zod';
 
 import { colour, material } from '../src/layers.ts';
 
-const usage = `Register with pnpm --filter @atlos/game-client client add VERSION --config FILE
-pnpm status [--game BUILD]
-pnpm plan|build --game BUILD --target
+const usage = `Run from talos/ after registering a client with pnpm --filter @atlos/game-client client add VERSION --config FILE
+pnpm world:data status [--game BUILD]
+pnpm world:data plan|build --game BUILD --target
   texture --asset ID [--max-texture-size N]
   pack --scene NAME [--level ID | --bounds=xmin,xmax,zmin,zmax] [--no-assets]
   catalog|navigation|preview --map SNAPSHOT --scene NAME[,NAME...]|all [--packages DIR]
   catalog|navigation|preview --from DIR
   delivery (--input-key PREVIEW | --from DIR) [--scene NAME[,NAME...]] [--mount REGION/vN]
   delivery --edition DIR [--edition DIR...] --mount Shared/vN
-pnpm open|serve (--game BUILD | --key KEY) [--target preview] [--scene NAME] [--deep]
-pnpm clean [--key KEY] [--apply]
+pnpm world:data open|serve (--game BUILD | --key KEY) [--target preview] [--scene NAME] [--deep]
+pnpm world:data clean [--key KEY] [--apply]
 
 Preview accepts --points IDS or --subregions IDS for camera updates, --arrivals FILE,
 --colours DIR, --surfaces DIR and --probes DIR or --colour-profile balanced|compact|lean,\n--surface-profile surfaces|planes and --convert-probes. Delivery accepts --mode range|parts,
@@ -222,7 +222,9 @@ async function main() {
         : [
             'Register a client with pnpm --filter @atlos/game-client client add VERSION --config FILE',
           ]),
-      ...(data.selected.length ? [] : ['No selected outputs. Run pnpm plan --help.']),
+      ...(data.selected.length
+        ? []
+        : ['No selected outputs. Run pnpm world:data plan --help from talos/.']),
     ]);
     return;
   }

@@ -1,8 +1,7 @@
 # Local World development
 
 Use this guide to provision game inputs, run local previews and validate World
-integration. For solver
-changes, follow the [Ganglia development rules](../packages/ganglia/AGENTS.md).
+integration. For solver changes, follow the [Ganglia development rules](../packages/ganglia/AGENTS.md).
 
 ## Prepare the workspace
 
@@ -28,6 +27,12 @@ Keep private configuration, game assets and evidence under ignored `.local/`,
 or select verified external paths. Preserve dataset provenance and hard links
 when relocating inputs.
 
+The workspace install links the packages under `talos/packages/` directly.
+Use `pnpm ef` to inspect an install and `pnpm world:pack` for individual
+extractor commands. The World application lives in `apps/world/src`.
+Build plugins live in `apps/world/vite`, and the development route server,
+workers and physical extraction adapters live in `apps/world/dev/routing`.
+
 ## Prepare client inputs
 
 Use one complete PC client build, including `GameAssembly.dll`,
@@ -36,8 +41,8 @@ under `StreamingAssets/VFS` (plus matching `Persistent/VFS` updates when present
 Retain the archive directory layout. Missing chunks are missing input.
 
 For selective downloads from matching launcher metadata, follow the
-[download instructions](../scripts/world-download.md). The exporter reads
-VFS directly; a separate bundle dump is unnecessary.
+[download instructions](../scripts/world-download.md) for
+[`scripts/world-download.py`](../scripts/world-download.py). The exporter reads VFS directly.
 
 Initialize the private config using compatible local key sources:
 
@@ -51,10 +56,124 @@ pnpm ef init --game "$CLIENT" \
 
 Resolve key, file and build errors before exporting. Use `pnpm ef init --help` for supported inputs.
 
+### Match the dynamic model layout
+
+The PC 1.6.4 profile selects 96-byte model rows only when the build GUID and
+content hash both match. Other builds need a verified row width for scene
+extraction. Add a top-level `dynamicModel` field alongside `gameData` and
+`keys` in the private config. This example applies only to the indicated hash.
+
+```json
+{
+  "dynamicModel": {
+    "contentHash": "cc416477bb5fa5bb079191fa8f8924fc",
+    "bytes": 104
+  }
+}
+```
+
+Both widths can produce a successful read with different placements. Never
+infer the width from a successful parse. The packer and route extraction use
+the same config. Register the client again after changing the layout.
+
+## Build and serve selected scenes
+
+From `talos/`, `pnpm world:client` runs `@atlos/game-client` and
+`pnpm world:data` runs `@atlos/world-data`. The store uses `WORLD_DATA_HOME`,
+then `GANGLIA_HOME`, then `Atlos/.local/ganglia`. Use the same directory to
+share clients and cached work. Registration hashes the installation in place
+and records its private config path. Set `GAME` to the installed PC version.
+
+```sh
+pnpm world:client add "$GAME" --config "$GAME_CONFIG"
+pnpm world:client list --json
+pnpm world:data status --game "$GAME"
+```
+
+If multiple clients have the same version, use the identity from `list` for
+`--game`. To resume a selective install, use a private config pointing at the
+desired absolute `Endfield_Data` directory and a local launcher response that
+includes `get_latest_game_rsp.version`. Review the reported version and set
+`DIGEST` to the SHA-256 of that exact response before starting the transfer.
+
+```sh
+pnpm world:client versions --links "$LINKS"
+pnpm world:client install "$GAME" --config "$GAME_CONFIG" --links "$LINKS" \
+  --sha256 "$DIGEST" --file-list "$FILE_LIST"
+```
+
+The installer registers the client after the selected files are verified.
+For an existing install, `add` alone is sufficient. Planning, listing and
+opening results never contact a launcher.
+
+### Choose inputs
+
+For a new preview, set `SNAPSHOT` to a local JSON descriptor of the matching
+Talos map data. Its `root` resolves relative to the descriptor and contains
+`src/data`. Copy `source` from the client listing and identify the exact map
+revision. For example, a descriptor in `Atlos/.local/config/` can use the
+following layout when the checkout matches that build.
+
+```json
+{
+  "root": "../../talos",
+  "source": {
+    "buildGuid": "2954fa80-23c1-1579-2b22-4ecfd6d70418",
+    "contentHash": "cc416477bb5fa5bb079191fa8f8924fc"
+  },
+  "revision": "REPLACE_WITH_MAP_REVISION",
+  "coverage": "development"
+}
+```
+
+Use `--scene map01,map02` for multiple scenes. `--scene all` requires
+`coverage: "complete"`. Historical snapshots with manual placements need
+explicit scene, level and position bindings, or `locator: "workspace"` when
+the checked-out coordinate profiles are known to match. The converter always
+runs the checked-out map code.
+
+```sh
+pnpm world:data plan --game "$GAME" --target preview --map "$SNAPSHOT" --scene map01
+pnpm world:data build --game "$GAME" --target preview --map "$SNAPSHOT" --scene map01
+pnpm world:data status --game "$GAME"
+```
+
+Review the stage list and free-space estimate before building. The default disk
+reserve is 32 GiB, configurable with `GANGLIA_RESERVE_GIB`. A preview builds
+the required scene packages, catalog, navigation and point views. Supply
+`--packages DIR` to import complete native scene directories instead of packing
+them. To import a matching release, replace `--map … --scene …` with
+`--from /absolute/path/to/RELEASE_ID` and select its target or a later stage.
+Use `--target texture --asset ID` or `--target pack --scene map01 --level map01_lv001`
+for smaller independent jobs.
+
+### Inspect, serve and clean
+
+Use the preview key printed by `build` or `status`. A deep open checks every
+stored file. Serving holds a reader lease until shutdown.
+
+```sh
+pnpm world:data open --key "$PREVIEW_KEY" --deep
+pnpm world:data serve --key "$PREVIEW_KEY"
+```
+
+Use the printed `VITE_WORLD_CATALOG_URL` with `pnpm dev:world` in another
+terminal. The default server occupies port 5199. Stop it before starting the
+standalone viewer on the same port. For a materialized delivery, use
+`--target delivery --input-key "$PREVIEW_KEY"` with `plan` and `build`.
+The reported `WORLD_DELIVERY_DIRECTORY` is local. Publication is separate.
+
+`pnpm world:data clean` lists unselected World outputs and explains which
+files are protected. Review that list before using
+`pnpm world:data clean --key "$OLD_KEY" --apply`. Active builds and readers
+block removal. Selected inputs, client registrations and other products'
+artifacts stay in place.
+
 ## Export and verify a release
 
-Use the workspace CLI. A full OEM catalog requires all seven complete scenes;
-`--level`, `--bounds` and `--no-assets` produce incomplete inputs for this workflow.
+For direct exports to explicit directories, use the packer CLI. Its full OEM
+catalog requires all seven complete scenes. `--level`, `--bounds` and
+`--no-assets` produce incomplete inputs for this workflow.
 
 ```sh
 cd "$TALOS"
@@ -690,11 +809,11 @@ pnpm world:pack walk-routes --navigation "$DATA/routing/$SCENE-navigation.json" 
   -o "$DATA/routing/$SCENE-routes.json" --data "$DATA/routing/$SCENE-ground-all.json"
 ```
 
-The request is a required dataset input, not a generated default. Use the matching
-request from the maintainer's dataset, or author it following the generated
-`docs/navigation.md` section **reproducible route export**. It binds `release`,
-`state`, explicit asset names and area whitelist, speed, vertical projection
-tolerance, arrivals and targets; profile may come from the movement export.
+Supply the matching request from the dataset, or use the
+[ground input reader](../packages/world-packer/src/game/ground-data.ts) to
+check a new request. It binds `release`, `state`, explicit asset names and area
+allowlist, speed, vertical projection tolerance, arrivals and targets.
+The profile may come from the movement export.
 Completed-world wall evaluation requires explicit `progression: "completed"`.
 Do not merge incompatible state variants or invent player area masks. Every
 source export must identify the same build. Retaining an already verified local
@@ -754,7 +873,9 @@ and that restoring a saved camera skips the default opening.
 
 ## Start and inspect World
 
-In one terminal, serve the matching packages and release on 5199:
+If `pnpm world:data serve` is already running, use its printed catalog URL
+and skip the standalone server. For direct exports, serve the matching
+packages and release on 5199 in one terminal.
 
 ```sh
 cd "$TALOS"
@@ -998,6 +1119,9 @@ pnpm build --app world
 ```
 
 World builds need the verified `VITE_WORLD_CATALOG_URL`. For extractor edits, run
-`pnpm type-check --app extractor` and verify a real export. For UI integration,
-exercise **5173 detail → 5176 route** with the same release served on 5199. Record
+`pnpm type-check --app extractor` and verify a real export. The extractor type
+checks and World test suite include all three data workflow packages. Run
+`pnpm --filter @atlos/world-data check` for a focused check of that package.
+For UI integration, exercise **5173 detail → 5176 route** with the same
+release served on 5199. Record
 actual checks, input bindings and unresolved failures with the change.
